@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from flask import jsonify, request
+from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
@@ -20,6 +20,21 @@ from ...utils.validation import (
     validate_choice,
 )
 from . import api_v1
+
+
+def _queue_assignment_email(task_id, assignee_id):
+    """
+    Queue the assignment email. Call it only after the commit: the worker may run
+    before an earlier call would have committed, and would then read a task that
+    is not there or still has the old assignee. A broker failure is logged, not
+    raised: the change is already saved and must not turn into a 500.
+    """
+    from ...tasks.email_tasks import send_task_assignment_email
+
+    try:
+        send_task_assignment_email.delay(task_id, assignee_id)
+    except Exception:
+        current_app.logger.exception("Could not queue the assignment email for task %s", task_id)
 
 
 @api_v1.route("/tasks", methods=["GET"])
@@ -233,9 +248,7 @@ def create_task():
     db.session.commit()
 
     if task.assignee_id:
-        from ...tasks.email_tasks import send_task_assignment_email
-
-        send_task_assignment_email.delay(task.id, task.assignee_id)
+        _queue_assignment_email(task.id, task.assignee_id)
 
     return jsonify(task.to_dict()), 201
 
@@ -303,6 +316,7 @@ def update_task(task_id):
         return jsonify({"error": e.message}), 400
 
     changes = {}
+    notify_assignee = None
 
     if "title" in data:
         changes["title"] = {"old": task.title, "new": data["title"]}
@@ -332,9 +346,7 @@ def update_task(task_id):
         changes["assignee_id"] = {"old": old_assignee, "new": data["assignee_id"]}
 
         if data["assignee_id"] and data["assignee_id"] != old_assignee:
-            from ...tasks.email_tasks import send_task_assignment_email
-
-            send_task_assignment_email.delay(task.id, data["assignee_id"])
+            notify_assignee = data["assignee_id"]
 
     db.session.flush()  # persist changes without committing
 
@@ -348,6 +360,9 @@ def update_task(task_id):
     )
     db.session.add(audit)
     db.session.commit()
+
+    if notify_assignee:
+        _queue_assignment_email(task.id, notify_assignee)
 
     return jsonify(task.to_dict()), 200
 

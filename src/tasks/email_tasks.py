@@ -16,6 +16,12 @@ def send_task_assignment_email(task_id, user_id):
         current_app.logger.warning(f"send_task_assignment_email: task {task_id} or user {user_id} not found")
         return
 
+    # Delivery is at least once (late acks), and the task may run after a later
+    # reassignment: notify only the person who is the assignee now.
+    if task.assignee_id != user.id:
+        current_app.logger.info(f"send_task_assignment_email: task {task_id} is no longer assigned to user {user_id}")
+        return
+
     # No real email provider is wired in yet — this only logs. Wording is
     # deliberately "logged", not "sent", so the return value can never be
     # mistaken for delivery evidence once a real provider lands.

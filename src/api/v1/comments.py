@@ -1,4 +1,4 @@
-from flask import jsonify, request
+from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
@@ -87,6 +87,10 @@ def create_comment(task_id):
     if task.assignee_id and task.assignee_id != user_id:
         from ...tasks.email_tasks import send_comment_notification
 
-        send_comment_notification.delay(comment.id, task.assignee_id)
+        # After the commit above; a broker failure must not fail a saved comment.
+        try:
+            send_comment_notification.delay(comment.id, task.assignee_id)
+        except Exception:
+            current_app.logger.exception("Could not queue the comment notification for comment %s", comment.id)
 
     return jsonify(comment.to_dict()), 201
