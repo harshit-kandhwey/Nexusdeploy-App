@@ -10,14 +10,17 @@ from ...models.task import Task
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.validation import (
+    DESCRIPTION_MAX,
     TASK_PRIORITIES,
     TASK_STATUSES,
+    TITLE_MAX,
     ValidationError,
     get_json_body,
     parse_datetime,
     require_fields,
     resolve_entity,
     validate_choice,
+    validate_text,
 )
 from . import api_v1
 
@@ -211,6 +214,11 @@ def create_task():
         priority = validate_choice(data.get("priority", "medium"), TASK_PRIORITIES, "priority")
         status = validate_choice(data.get("status", "todo"), TASK_STATUSES, "status")
 
+        title = validate_text(data["title"], "title", TITLE_MAX)
+        description = validate_text(
+            data.get("description", ""), "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+        )
+
         assignee_id = None
         if data.get("assignee_id") is not None:
             assignee_id = resolve_entity(db.session, User, data["assignee_id"], "assignee_id").id
@@ -223,8 +231,8 @@ def create_task():
         return jsonify({"error": "Access denied"}), 403
 
     task = Task(
-        title=data["title"],
-        description=data.get("description", ""),
+        title=title,
+        description=description,
         priority=priority,
         status=status,
         project_id=project.id,
@@ -304,6 +312,12 @@ def update_task(task_id):
 
         # Validate everything before mutating the task, so a bad field late in
         # the body cannot leave the task half-updated.
+        if "title" in data:
+            data["title"] = validate_text(data["title"], "title", TITLE_MAX)
+        if "description" in data:
+            data["description"] = validate_text(
+                data["description"], "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+            )
         if "status" in data:
             validate_choice(data["status"], TASK_STATUSES, "status")
         if "priority" in data:
@@ -311,7 +325,7 @@ def update_task(task_id):
         if "due_date" in data and data["due_date"] is not None:
             parse_datetime(data["due_date"], "due_date")
         if data.get("assignee_id") is not None:
-            resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
+            data["assignee_id"] = resolve_entity(db.session, User, data["assignee_id"], "assignee_id").id
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 

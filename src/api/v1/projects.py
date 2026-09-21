@@ -7,12 +7,15 @@ from ...models.project import Project
 from ...models.team import Team
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.validation import (
+    DESCRIPTION_MAX,
+    PROJECT_NAME_MAX,
     PROJECT_STATUSES,
     ValidationError,
     get_json_body,
     require_fields,
     resolve_entity,
     validate_choice,
+    validate_text,
 )
 from . import api_v1
 
@@ -131,6 +134,10 @@ def create_project():
         # An unknown team_id would otherwise reach the DB as a foreign-key
         # violation — an IntegrityError and a 500 rather than a 400.
         team = resolve_entity(db.session, Team, data["team_id"], "team_id")
+        name = validate_text(data["name"], "name", PROJECT_NAME_MAX)
+        description = validate_text(
+            data.get("description", ""), "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+        )
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
@@ -141,8 +148,8 @@ def create_project():
         return jsonify({"error": "Access denied"}), 403
 
     project = Project(
-        name=data["name"],
-        description=data.get("description", ""),
+        name=name,
+        description=description,
         team_id=team.id,
     )
 
@@ -206,6 +213,12 @@ def update_project(project_id):
 
     try:
         data = get_json_body(request, required=True)
+        if "name" in data:
+            data["name"] = validate_text(data["name"], "name", PROJECT_NAME_MAX)
+        if "description" in data:
+            data["description"] = validate_text(
+                data["description"], "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+            )
         if "status" in data:
             validate_choice(data["status"], PROJECT_STATUSES, "status")
     except ValidationError as e:

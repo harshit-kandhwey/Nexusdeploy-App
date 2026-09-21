@@ -5,7 +5,15 @@ from ...extensions import db
 from ...models.team import Team
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401, role_required
-from ...utils.validation import USER_ROLES, ValidationError, get_json_body, validate_password
+from ...utils.validation import (
+    FULL_NAME_MAX,
+    USER_ROLES,
+    ValidationError,
+    get_json_body,
+    parse_int,
+    validate_password,
+    validate_text,
+)
 from . import api_v1
 
 
@@ -110,6 +118,10 @@ def update_user(user_id):
         # at this entry point too — otherwise it is trivially sidestepped.
         if "password" in data:
             validate_password(data["password"], current_app.config["MIN_PASSWORD_LENGTH"])
+        if "full_name" in data:
+            data["full_name"] = validate_text(
+                data["full_name"], "full_name", FULL_NAME_MAX, required=False, allow_null=True
+            )
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
@@ -147,9 +159,9 @@ def update_user(user_id):
             if team_id is not None:
                 # Validate team_id is an integer
                 try:
-                    team_id = int(team_id)
-                except (ValueError, TypeError):
-                    return jsonify({"error": "team_id must be an integer"}), 400
+                    team_id = parse_int(team_id, "team_id")
+                except ValidationError as e:
+                    return jsonify({"error": e.message}), 400
 
                 team = db.session.get(Team, team_id)
                 if not team:

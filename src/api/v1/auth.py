@@ -16,7 +16,14 @@ from ...extensions import db, limiter, redis_client
 from ...models.audit_log import AuditLog
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401
-from ...utils.validation import ValidationError, get_json_body, require_fields, validate_password
+from ...utils.validation import (
+    FULL_NAME_MAX,
+    ValidationError,
+    get_json_body,
+    require_fields,
+    validate_password,
+    validate_text,
+)
 from . import api_v1
 
 
@@ -70,6 +77,9 @@ def register():
         data = get_json_body(request, required=True)
         require_fields(data, "email", "username", "password")
         validate_password(data["password"], current_app.config["MIN_PASSWORD_LENGTH"])
+        full_name = validate_text(
+            data.get("full_name", ""), "full_name", FULL_NAME_MAX, required=False, allow_null=True
+        )
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
@@ -82,7 +92,7 @@ def register():
     user = User(
         email=data["email"],
         username=data["username"],
-        full_name=data.get("full_name", ""),
+        full_name=full_name,
     )
     user.set_password(data["password"])
 
@@ -146,6 +156,8 @@ def login():
     try:
         data = get_json_body(request, required=True)
         require_fields(data, "username", "password")
+        if not isinstance(data["username"], str) or not isinstance(data["password"], str):
+            raise ValidationError("username and password must be strings")
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 

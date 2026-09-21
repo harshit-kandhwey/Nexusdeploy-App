@@ -38,7 +38,12 @@ class User(db.Model):
 
     def check_password(self, password):
         """Verify password"""
-        return bcrypt.checkpw(password.encode("utf-8"), self.password_hash.encode("utf-8"))
+        encoded = password.encode("utf-8")
+        if len(encoded) > 72:
+            # bcrypt raises on more than 72 bytes; no stored password is that long
+            # (registration rejects it), so it cannot match.
+            return False
+        return bcrypt.checkpw(encoded, self.password_hash.encode("utf-8"))
 
     def to_dict(self, include_email=False):
         data = {

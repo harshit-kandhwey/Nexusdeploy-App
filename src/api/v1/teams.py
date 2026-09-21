@@ -5,7 +5,14 @@ from sqlalchemy.exc import IntegrityError
 from ...extensions import db
 from ...models.team import Team
 from ...utils.decorators import role_required
-from ...utils.validation import ValidationError, get_json_body, require_fields
+from ...utils.validation import (
+    DESCRIPTION_MAX,
+    TEAM_NAME_MAX,
+    ValidationError,
+    get_json_body,
+    require_fields,
+    validate_text,
+)
 from . import api_v1
 
 
@@ -80,10 +87,14 @@ def create_team():
     try:
         data = get_json_body(request, required=True)
         require_fields(data, "name")
+        name = validate_text(data["name"], "name", TEAM_NAME_MAX)
+        description = validate_text(
+            data.get("description", ""), "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+        )
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
-    team = Team(name=data["name"], description=data.get("description", ""))
+    team = Team(name=name, description=description)
     db.session.add(team)
     try:
         db.session.commit()
@@ -102,6 +113,12 @@ def update_team(team_id):
 
     try:
         data = get_json_body(request, required=True)
+        if "name" in data:
+            data["name"] = validate_text(data["name"], "name", TEAM_NAME_MAX)
+        if "description" in data:
+            data["description"] = validate_text(
+                data["description"], "description", DESCRIPTION_MAX, required=False, allow_null=True, strip=False
+            )
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 

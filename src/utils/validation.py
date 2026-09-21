@@ -55,6 +55,38 @@ def require_fields(data, *fields):
         raise ValidationError(f'Missing required fields: {", ".join(missing)}')
 
 
+# Length limits. They equal the String columns they guard (models/*.py); on PostgreSQL
+# a longer value is a DataError and a 500, and SQLite would store it silently.
+TITLE_MAX = 200  # tasks.title
+PROJECT_NAME_MAX = 200  # projects.name
+TEAM_NAME_MAX = 100  # teams.name
+FULL_NAME_MAX = 200  # users.full_name
+# Text columns have no database limit; these keep one field from being a megabyte.
+DESCRIPTION_MAX = 10000
+COMMENT_MAX = 10000
+
+
+def validate_text(value, field, max_length, required=True, allow_null=False, strip=True):
+    """
+    Validate a free-text field and return the value to store.
+
+    Rejects anything that is not a string (a list or dict otherwise reaches the
+    database as a driver error and a 500; a number or boolean would be stored as
+    text), empty or whitespace-only text when `required`, and text longer than
+    `max_length`. `strip` also trims the stored value.
+    """
+    if value is None and allow_null:
+        return None
+    if not isinstance(value, str):
+        raise ValidationError(f"{field} must be a string")
+    if required and not value.strip():
+        raise ValidationError(f"{field} must not be empty")
+    text = value.strip() if strip else value
+    if len(text) > max_length:
+        raise ValidationError(f"{field} must be at most {max_length} characters")
+    return text
+
+
 def validate_choice(value, allowed, field):
     """Raise unless value is one of `allowed`."""
     if value not in allowed:

@@ -5,7 +5,7 @@ from ...extensions import db
 from ...models.comment import Comment
 from ...models.task import Task
 from ...utils.decorators import get_current_user_or_401
-from ...utils.validation import ValidationError, get_json_body, require_fields
+from ...utils.validation import COMMENT_MAX, ValidationError, get_json_body, require_fields, validate_text
 from . import api_v1
 
 
@@ -75,10 +75,11 @@ def create_comment(task_id):
     try:
         data = get_json_body(request, required=True)
         require_fields(data, "content")
+        content = validate_text(data["content"], "content", COMMENT_MAX, strip=False)
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
-    comment = Comment(content=data["content"], task_id=task_id, author_id=user_id)
+    comment = Comment(content=content, task_id=task_id, author_id=user_id)
 
     db.session.add(comment)
     db.session.commit()

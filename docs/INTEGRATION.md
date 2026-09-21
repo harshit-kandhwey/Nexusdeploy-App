@@ -143,6 +143,8 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Tasks | `GET/POST /tasks`, `GET/PUT/DELETE /tasks/{id}` |
 | Comments | `GET/POST /tasks/{id}/comments` |
 
+**Text fields are validated** (`400 {"error": "<field> ..."}`, never a `500`). A field must be a JSON string (a number, boolean, list or object is rejected). Task `title`, project `name`, team `name` and comment `content` must not be blank, and title and names are stored trimmed. Maximum lengths in characters: task `title` 200, project `name` 200, team `name` 100, `full_name` 200, `description` 10000 (tasks, projects, teams), comment `content` 10000. `description` and `full_name` may be blank or `null`. Login requires string `username` and `password` (`400` otherwise); a password longer than 72 bytes is simply an invalid credential (`401`). Numeric ids must be integers (a boolean is rejected).
+
 Roles: `admin`, `manager`, `developer`. Every mutation writes to `audit_logs`. The last active admin cannot be deactivated (`PUT /users/{id}` with `is_active: false`, or `DELETE`) or demoted, by themselves or by another admin: the request fails with `409 {"error": "Cannot remove the last active admin"}` and nothing in it is saved. Two admins acting on each other at the same moment cannot both succeed (the admin rows are locked in the transaction on PostgreSQL), so at least one active admin always remains.
 
 ### Rate limits
