@@ -25,12 +25,17 @@ def get_teams():
       200:
         description: List of teams
     """
-    _, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
 
+    query = Team.query
+    if user.role != "admin":
+        # Everyone else sees only their own team. A primary key is never NULL, so with no team nothing matches.
+        query = query.filter(Team.id == user.team_id)
+
     page, per_page = parse_pagination(request.args)
-    teams = Team.query.order_by(Team.created_at.desc(), Team.id.desc()).paginate(
+    teams = query.order_by(Team.created_at.desc(), Team.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
     return (
@@ -50,11 +55,13 @@ def get_teams():
 @jwt_required()
 def get_team(team_id):
     """Get team by ID"""
-    _, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
 
     team = db.get_or_404(Team, team_id)
+    if user.role != "admin" and team.id != user.team_id:
+        return jsonify({"error": "Access denied"}), 403
     return jsonify(team.to_dict()), 200
 
 

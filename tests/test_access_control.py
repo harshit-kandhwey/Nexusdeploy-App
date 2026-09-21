@@ -321,7 +321,7 @@ def test_only_an_admin_can_change_a_role_and_a_developer_cannot_promote_themselv
         assert db.session.get(User, ids["developer"]).role == "developer"
 
 
-def test_email_is_shown_to_staff_and_to_the_user_but_not_to_other_developers(client, world):
+def test_email_is_shown_to_staff_and_to_the_user_but_not_to_teammates_who_are_developers(client, world):
     ids = world["ids"]["user_ids"]
     show = (
         lambda who, target: "email"
@@ -329,28 +329,148 @@ def test_email_is_shown_to_staff_and_to_the_user_but_not_to_other_developers(cli
     )
 
     assert show("developer", "developer") and show("manager", "developer") and show("admin", "developer")
-    assert not show("developer_b", "developer")
+    assert not show("developer", "manager")  # a teammate, so readable, but the address is for staff and the user
 
 
-# Policy that is deliberately permissive today, pinned so that tightening it is a decision, not an accident.
+# ── the directory: your own team and nothing else, unless you are an admin ────
+
+TEAM_A = {"admin_a", "manager_a", "dev_a", "sleeper"}
+TEAM_B = {"manager_b", "dev_b"}
 
 
-def test_pinned_a_manager_lists_every_user_of_every_team_with_emails(client, world):
-    r = client.get("/api/v1/users", headers=world["auth"]["manager_b"])
+def _names(client, world, who, path="/api/v1/users"):
+    return {u["username"] for u in client.get(path, headers=world["auth"][who]).json["users"]}
 
-    assert r.status_code == 200 and {u["username"] for u in r.json["users"]} >= {"admin_a", "dev_a", "dev_b"}
+
+def test_a_manager_lists_only_their_own_teams_users_with_emails(client, world):
+    r = client.get("/api/v1/users", headers=world["auth"]["manager"])
+
+    assert {u["username"] for u in r.json["users"]} == TEAM_A and r.json["total"] == len(TEAM_A)
     assert all("email" in u for u in r.json["users"])
+    assert _names(client, world, "manager_b") == TEAM_B
 
 
-def test_pinned_any_user_can_read_any_teams_and_any_profile(client, world):
+def test_an_admin_lists_every_user(client, world):
+    assert _names(client, world, "admin") >= TEAM_A | TEAM_B | {"loner"}
+
+
+def test_a_manager_with_no_team_lists_nobody(app, client, world):
+    with app.app_context():
+        db.session.get(User, world["ids"]["user_ids"]["manager"]).team_id = None
+        db.session.commit()
+
+    r = client.get("/api/v1/users", headers=world["auth"]["manager"])
+
+    assert r.status_code == 200 and r.json["users"] == [] and r.json["total"] == 0
+
+
+def test_teams_are_listed_and_read_only_for_your_own(client, world):
     ids = world["ids"]
-    assert client.get(f"/api/v1/teams/{ids['team_id']}", headers=world["auth"]["developer_b"]).status_code == 200
-    assert len(client.get("/api/v1/teams", headers=world["auth"]["loner"]).json["teams"]) == 2
-    assert client.get(f"/api/v1/users/{ids['user_id']}", headers=world["auth"]["developer_b"]).status_code == 200
+
+    def own(who):
+        return [t["id"] for t in client.get("/api/v1/teams", headers=world["auth"][who]).json["teams"]]
+
+    assert own("developer") == [ids["team_id"]] and own("manager_b") == [ids["team_b"]]
+    assert own("loner") == []
+    assert len(own("admin")) == 2
+
+    read = lambda who, team: client.get(f"/api/v1/teams/{team}", headers=world["auth"][who])  # noqa: E731
+    assert read("developer", ids["team_id"]).status_code == 200
+    for who in ("developer_b", "manager_b", "loner"):
+        r = read(who, ids["team_id"])
+        assert r.status_code == 403 and r.json == {"error": "Access denied"}
+    assert read("admin", ids["team_b"]).status_code == 200
 
 
-def test_pinned_a_task_can_be_assigned_to_a_user_of_another_team(client, world):
+def test_profiles_are_readable_for_yourself_and_your_own_team_only(client, world):
+    ids = world["ids"]["user_ids"]
+    read = lambda who, target: client.get(f"/api/v1/users/{ids[target]}", headers=world["auth"][who])  # noqa: E731
+
+    assert read("developer", "developer").status_code == 200  # yourself
+    assert read("developer", "manager").status_code == 200  # a teammate
+    assert read("loner", "loner").status_code == 200  # yourself, with no team
+    for who, target in (
+        ("developer_b", "developer"),
+        ("manager_b", "developer"),
+        ("manager", "developer_b"),
+        ("loner", "developer"),
+    ):
+        r = read(who, target)
+        assert r.status_code == 403 and r.json == {"error": "Access denied"}, (who, target)
+    assert read("admin", "developer_b").status_code == 200
+
+
+def test_a_user_with_no_team_cannot_read_other_users_with_no_team(app, client, world):
+    with app.app_context():
+        other = User(email="l2@x.com", username="loner2", full_name="L2", team_id=None)
+        other.set_password("password123")
+        db.session.add(other)
+        db.session.commit()
+        other_id = other.id
+
+    assert client.get(f"/api/v1/users/{other_id}", headers=world["auth"]["loner"]).status_code == 403
+
+
+# ── assignment stays inside the project's team ───────────────────────────────
+
+
+def _task_body(world, who):
     ids = world["ids"]
-    body = {"title": "T", "project_id": ids["project_id"], "assignee_id": ids["user_ids"]["developer_b"]}
+    return {"title": "T", "project_id": ids["project_id"], "assignee_id": ids["user_ids"][who]}
 
-    assert client.post("/api/v1/tasks", json=body, headers=world["auth"]["developer"]).status_code == 201
+
+def test_a_task_can_be_assigned_to_a_member_of_the_projects_team(client, world):
+    r = client.post("/api/v1/tasks", json=_task_body(world, "manager"), headers=world["auth"]["developer"])
+
+    assert r.status_code == 201 and r.json["assignee"]["username"] == "manager_a"
+
+
+@pytest.mark.parametrize("assignee", ["developer_b", "manager_b", "loner"])
+def test_a_task_cannot_be_assigned_to_someone_outside_the_projects_team(app, client, world, assignee):
+    expected = {"error": "assignee_id must belong to the project's team"}
+
+    create = client.post("/api/v1/tasks", json=_task_body(world, assignee), headers=world["auth"]["developer"])
+    update = client.put(
+        f"/api/v1/tasks/{world['ids']['task_id']}",
+        json={"assignee_id": world["ids"]["user_ids"][assignee]},
+        headers=world["auth"]["developer"],
+    )
+
+    assert create.status_code == 400 and create.json == expected
+    assert update.status_code == 400 and update.json == expected
+    with app.app_context():
+        assert db.session.get(Task, world["ids"]["task_id"]).assignee_id is None
+        assert Task.query.count() == 1
+
+
+def test_an_admin_is_held_to_the_same_rule(client, world):
+    r = client.post("/api/v1/tasks", json=_task_body(world, "developer_b"), headers=world["auth"]["admin"])
+
+    assert r.status_code == 400
+
+
+def test_a_task_that_already_has_an_outside_assignee_can_still_be_edited(app, client, world):
+    """The rule applies when the assignee is set, so older data does not block unrelated edits."""
+    with app.app_context():
+        db.session.get(Task, world["ids"]["task_id"]).assignee_id = world["ids"]["user_ids"]["developer_b"]
+        db.session.commit()
+
+    r = client.put(
+        f"/api/v1/tasks/{world['ids']['task_id']}", json={"title": "Renamed"}, headers=world["auth"]["developer"]
+    )
+
+    assert r.status_code == 200 and r.json["title"] == "Renamed"
+
+
+def test_unassigning_is_always_allowed(client, world):
+    client.put(
+        f"/api/v1/tasks/{world['ids']['task_id']}",
+        json={"assignee_id": world["ids"]["user_ids"]["manager"]},
+        headers=world["auth"]["developer"],
+    )
+
+    r = client.put(
+        f"/api/v1/tasks/{world['ids']['task_id']}", json={"assignee_id": None}, headers=world["auth"]["developer"]
+    )
+
+    assert r.status_code == 200 and r.json["assignee"] is None

@@ -11,8 +11,14 @@ from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
-from ...utils.validation import resolve_entity
+from ...utils.validation import ValidationError, resolve_entity
 from . import api_v1
+
+
+def _check_assignee_team(assignee, project):
+    """A task can only be assigned to a member of its project's team: anyone else could not see it."""
+    if assignee.team_id is None or assignee.team_id != project.team_id:
+        raise ValidationError("assignee_id must belong to the project's team")
 
 
 def _queue_assignment_email(task_id, assignee_id):
@@ -200,7 +206,9 @@ def create_task():
     project = resolve_entity(db.session, Project, data["project_id"], "project_id")
     assignee_id = None
     if data.get("assignee_id") is not None:
-        assignee_id = resolve_entity(db.session, User, data["assignee_id"], "assignee_id").id
+        assignee = resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
+        _check_assignee_team(assignee, project)
+        assignee_id = assignee.id
 
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
@@ -284,7 +292,9 @@ def update_task(task_id):
     # cannot leave it half-updated.
     data = load_body(TaskUpdate, partial=True)
     if data.get("assignee_id") is not None:
-        data["assignee_id"] = resolve_entity(db.session, User, data["assignee_id"], "assignee_id").id
+        assignee = resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
+        _check_assignee_team(assignee, task.project)
+        data["assignee_id"] = assignee.id
 
     changes = {}
     notify_assignee = None

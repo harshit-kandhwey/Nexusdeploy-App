@@ -62,8 +62,21 @@ def get_users():
       200:
         description: List of users
     """
+    current_user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    query = User.query
+    if current_user.role != "admin":
+        # A manager sees their own team; with no team there is no one to list.
+        query = (
+            query.filter(User.team_id == current_user.team_id)
+            if current_user.team_id
+            else query.filter(User.id.is_(None))
+        )
+
     page, per_page = parse_pagination(request.args)
-    users = User.query.order_by(User.created_at.desc(), User.id.desc()).paginate(
+    users = query.order_by(User.created_at.desc(), User.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
     return (
@@ -88,6 +101,10 @@ def get_user(user_id):
         return error_response
     current_user_id = current_user.id
     user = db.get_or_404(User, user_id)
+    # Admins read anyone; everyone else reads themselves and the members of their own team.
+    own_team = current_user.team_id is not None and user.team_id == current_user.team_id
+    if current_user.role != "admin" and current_user_id != user_id and not own_team:
+        return jsonify({"error": "Access denied"}), 403
     # Only include email for admins/managers or the user themselves
     include_email = current_user.role in ("admin", "manager") or current_user_id == user_id
     return jsonify(user.to_dict(include_email=include_email)), 200
