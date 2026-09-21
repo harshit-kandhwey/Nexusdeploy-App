@@ -34,11 +34,10 @@ def _queue_depth(redis_url, queue_name):
 
 def _in_flight_count(redis_url, queue_name):
     """Tasks the queue's worker has already pulled off the list but not yet
-    finished. LLEN alone can't see these: this project's Celery config never
-    sets task_acks_late, so the default (early ack) removes a message from
-    Redis the moment a worker's prefetch buffer takes it — before the task
-    body has actually run. A worker mid-task, or holding a prefetched task,
-    would otherwise read as "queue empty" here.
+    finished. LLEN alone can't see these: once a worker's prefetch buffer takes
+    a message it leaves the Redis list (early ack removes it outright; with
+    task_acks_late it moves to the unacked set), so a worker mid-task, or
+    holding a prefetched task, would otherwise read as "queue empty" here.
 
     The broker is shared across slots, so inspect() sees every connected
     worker. A reply from another slot's worker says nothing about this

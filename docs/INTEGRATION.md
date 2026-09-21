@@ -72,6 +72,10 @@ The app refuses to start and logs every missing variable at once.
 | `DB_POOL_TIMEOUT` | No | `30` | Seconds a request waits for a free connection before failing. At least 1. |
 | `DB_POOL_RECYCLE` | No | `1800` | Seconds after which a connection is replaced; `-1` disables. |
 | `DB_POOL_PRE_PING` | No | `true` | Test a pooled connection before use, so a connection killed by a database restart or an idle timeout is replaced instead of failing a request. |
+| `CELERY_TASK_SOFT_TIME_LIMIT` | No | `30` | Seconds after which a task gets `SoftTimeLimitExceeded` so it can clean up. Must be lower than the hard limit. |
+| `CELERY_TASK_TIME_LIMIT` | No | `60` | Seconds after which the task's child process is killed. |
+| `CELERY_PREFETCH_MULTIPLIER` | No | `1` | Messages each worker process reserves ahead of running them. |
+| `CELERY_VISIBILITY_TIMEOUT` | No | `3600` | Seconds Redis waits for an acknowledgement before redelivering an unacknowledged task. Must exceed the hard time limit, or a running task is redelivered. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
@@ -203,8 +207,8 @@ Run to completion, then exit. Override the container command:
 Facts from the installed library versions (gunicorn 26.2.0, Celery 5.6.3) and the code. Nothing here sets a termination deadline for you.
 
 - **api (gunicorn).** `SIGTERM` to the gunicorn master starts a graceful stop: it closes its listening sockets, sends `SIGTERM` to the workers, waits up to `graceful_timeout`, then sends `SIGKILL` to any worker still running. `graceful_timeout` is gunicorn's default of 30 s; the `Dockerfile` does not set it. The 120 s `--timeout` is the worker's request timeout, a separate setting. `SIGINT` and `SIGQUIT` start a quick shutdown instead.
-- **worker (Celery).** `entrypoint_worker.py` replaces itself with the Celery process (`os.execv`), so Celery is the container's main process and receives `SIGTERM` directly. `SIGTERM` starts Celery's warm shutdown (it sets the worker's `should_stop` state). Celery documents this as finishing the tasks it is currently executing before exiting; that was not exercised here. If the environment variable `REMAP_SIGTERM` is set to `SIGQUIT`, `SIGTERM` becomes a cold shutdown instead.
-- **Acknowledgement.** The app leaves `task_acks_late` off (`False`) and the prefetch multiplier at Celery's default of 4. Messages are therefore acknowledged when a worker receives them, before the task runs, so a task that was received but not finished is not redelivered if the worker process is killed. The `queue_depth_check` module documents the same behaviour.
+- **worker (Celery).** `entrypoint_worker.py` replaces itself with the Celery process (`os.execv`), so Celery is the container's main process and receives `SIGTERM` directly. `SIGTERM` starts Celery's warm shutdown: **verified in the built worker image** with a 15 s task running, the worker logged `Warm shutdown`, let the task finish, and exited `0`. Set the orchestrator's termination grace period longer than your longest task (the hard time limit, 60 s by default). If the environment variable `REMAP_SIGTERM` is set to `SIGQUIT`, `SIGTERM` becomes a cold shutdown instead.
+- **Acknowledgement (Current).** The app sets `task_acks_late` and `task_reject_on_worker_lost`, so a message is acknowledged after the task finishes and goes back on the queue if the process running it dies. Delivery is therefore **at least once**: a task can run twice, and tasks must be idempotent (today's tasks only log). Verified against a real Redis with the built worker image: killing a pool child mid-task (`SIGKILL`) re-ran the task in a new child and it completed. Killing the **whole worker container** with `SIGKILL` mid-task re-ran it on a fresh worker only after the visibility timeout (about 93 s with `CELERY_VISIBILITY_TIMEOUT=60`); at the default of 3600 s that is up to an hour. Prefetch is 1 by default, so a worker holds at most one unstarted task per process.
 - **beat.** `SIGTERM` and `SIGINT` save the schedule and exit. Verified in the built image: exit code `0` after `SIGTERM`.
 
 ### Migrations
@@ -233,6 +237,12 @@ This repo ships images only; the chart and cluster configuration are owned by [K
 ### docker-compose / VM / on-prem
 
 Run `api`, `worker`, `beat`, Postgres and Redis. The repo's root `docker-compose.yml` is a development file (dev secrets, no bind mount). It runs `-m src.init_db` in a one-shot `init` service that the api, worker and beat wait for, and sets `SKIP_INIT_DB=true` on the worker and beat. Hardened production compose definitions are the consumer's to supply; this repo keeps only the development file.
+
+### Task retries and dead letters
+
+- A task that fails on a fault that can clear on its own (a database `OperationalError` or `InterfaceError`, a Redis connection or timeout error, `ConnectionError`, `TimeoutError`) is retried up to 5 times with exponential backoff (capped at 600 s) and jitter. Any other exception is treated as a bug and fails at once.
+- A task that fails for good (retries used up, a non-retryable error, or a time limit) is logged at `ERROR` and appended as JSON (`task`, `id`, `args`, `kwargs`, `error`, `failed_at`) to the Redis list `dead_letter:<CELERY_TASK_QUEUE>`, newest first, capped at 1000 entries. Redis has no dead-letter queue of its own, so nothing replays these automatically: monitor the list length and inspect or replay by hand. Recording never raises, so a Redis failure cannot hide the task's own failure.
+- Beat must run as a single instance (`replicas: 1`, `strategy: Recreate` on Kubernetes). Two beat processes publish every scheduled task twice; the app does not detect this.
 
 ### Workers of different versions on one queue
 

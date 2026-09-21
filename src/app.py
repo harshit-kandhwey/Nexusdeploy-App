@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import (
     config,
     is_disposable_test_database,
+    parse_celery_options,
     parse_engine_options,
     parse_trusted_proxy_count,
     redact_url,
@@ -88,6 +89,13 @@ def create_app(config_name="default"):
         app.logger.critical("STARTUP FAILED: %s", exc)
         raise RuntimeError(f"Startup failed: {exc}") from exc
     app.config["TRUSTED_PROXY_COUNT"] = proxy_count
+
+    celery_options, celery_errors = parse_celery_options(os.environ)
+    if celery_errors:
+        for error in celery_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in celery_errors))
+    app.config["CELERY_OPTIONS"] = celery_options
 
     # Pool options do not apply to SQLite (in-memory uses one shared connection).
     if not str(app.config.get("SQLALCHEMY_DATABASE_URI") or "").startswith("sqlite"):
