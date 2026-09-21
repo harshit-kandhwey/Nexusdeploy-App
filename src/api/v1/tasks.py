@@ -98,7 +98,9 @@ def get_tasks():
 
     page, per_page = parse_pagination(request.args)
 
-    tasks = query.order_by(Task.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    tasks = query.order_by(Task.created_at.desc(), Task.id.desc()).paginate(
+        page=page, per_page=per_page, error_out=False
+    )
 
     return (
         jsonify(

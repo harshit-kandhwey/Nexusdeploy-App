@@ -63,7 +63,9 @@ def get_users():
         description: List of users
     """
     page, per_page = parse_pagination(request.args)
-    users = User.query.order_by(User.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    users = User.query.order_by(User.created_at.desc(), User.id.desc()).paginate(
+        page=page, per_page=per_page, error_out=False
+    )
     return (
         jsonify(
             {

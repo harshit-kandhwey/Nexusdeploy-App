@@ -30,7 +30,7 @@ def get_teams():
         return error_response
 
     page, per_page = parse_pagination(request.args)
-    teams = Team.query.order_by(Team.created_at.desc()).paginate(
+    teams = Team.query.order_by(Team.created_at.desc(), Team.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
     return (
