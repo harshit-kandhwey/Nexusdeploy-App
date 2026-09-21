@@ -143,7 +143,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Tasks | `GET/POST /tasks`, `GET/PUT/DELETE /tasks/{id}` |
 | Comments | `GET/POST /tasks/{id}/comments` |
 
-Roles: `admin`, `manager`, `developer`. Every mutation writes to `audit_logs`.
+Roles: `admin`, `manager`, `developer`. Every mutation writes to `audit_logs`. The last active admin cannot be deactivated (`PUT /users/{id}` with `is_active: false`, or `DELETE`) or demoted, by themselves or by another admin: the request fails with `409 {"error": "Cannot remove the last active admin"}` and nothing in it is saved. Two admins acting on each other at the same moment cannot both succeed (the admin rows are locked in the transaction on PostgreSQL), so at least one active admin always remains.
 
 ### Rate limits
 

@@ -16,6 +16,35 @@ def _set_active(user, active):
     user.is_active = active
 
 
+def _active_admin_ids():
+    """Ids of the active admins, row-locked until the transaction ends (Postgres)."""
+    stmt = db.select(User.id).where(User.role == "admin", User.is_active.is_(True)).with_for_update()
+    return set(db.session.execute(stmt).scalars())
+
+
+def _last_admin_conflict(user, new_role, new_active):
+    """
+    A 409 response if the change would leave no active admin, else None.
+
+    The check and the change share one transaction and the admin rows are locked
+    (FOR UPDATE) first, so two admins demoting each other concurrently cannot both
+    pass: the second waits, then sees the first's change and is refused. Locking
+    first also means the target is read after any concurrent change.
+    """
+    if user.role != "admin" or not user.is_active:
+        return None
+    if new_role == "admin" and new_active:
+        return None
+    admins = _active_admin_ids()
+    # Column read, not refresh(): the handler may already hold unsaved edits to this user.
+    role, active = db.session.execute(db.select(User.role, User.is_active).where(User.id == user.id)).one()
+    if role == "admin" and active and admins <= {user.id}:
+        # Drop edits already made in this request (a rename, a password) and the row locks.
+        db.session.rollback()
+        return jsonify({"error": "Cannot remove the last active admin"}), 409
+    return None
+
+
 @api_v1.route("/users", methods=["GET"])
 @jwt_required()
 @role_required(["admin", "manager"])
@@ -92,18 +121,26 @@ def update_user(user_id):
 
     # Only admins may change roles or active status
     if current_user.role == "admin":
+        new_role, new_active = user.role, user.is_active
         if "role" in data:
             if data["role"] not in USER_ROLES:
                 return (
                     jsonify({"error": f'Invalid role. Must be one of: {", ".join(USER_ROLES)}'}),
                     400,
                 )
-            user.role = data["role"]
+            new_role = data["role"]
 
         if "is_active" in data:
             if not isinstance(data["is_active"], bool):
                 return jsonify({"error": "is_active must be a boolean"}), 400
-            _set_active(user, data["is_active"])
+            new_active = data["is_active"]
+
+        conflict = _last_admin_conflict(user, new_role, new_active)
+        if conflict:
+            return conflict
+        user.role = new_role
+        if "is_active" in data:
+            _set_active(user, new_active)
 
         if "team_id" in data:
             team_id = data["team_id"]
@@ -132,6 +169,9 @@ def update_user(user_id):
 def delete_user(user_id):
     """Deactivate a user (admin only) — soft delete"""
     user = User.query.get_or_404(user_id)
+    conflict = _last_admin_conflict(user, user.role, False)
+    if conflict:
+        return conflict
     _set_active(user, False)
     db.session.commit()
     return jsonify({"message": "User deactivated"}), 200
