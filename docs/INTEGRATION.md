@@ -53,8 +53,8 @@ The app refuses to start and logs every missing variable at once.
 | --- | --- | --- |
 | `ENV` | No | `production` \| `development` \| `testing`. Note `wsgi.py` defaults to **production** if unset; `celery_worker.py` and `init_db.py` default to **development**. Always set it explicitly. |
 | `DATABASE_URL` | May embed credentials | SQLAlchemy URL, e.g. `postgresql://user:pass@host:5432/db` |
-| `SECRET_KEY` | Secret | Flask secret. ≥ 32 random bytes. |
-| `JWT_SECRET_KEY` | Secret | JWT signing key. Falls back to `SECRET_KEY` if unset; set separately in production. |
+| `SECRET_KEY` | Secret | Flask secret. At least 32 characters of random data (for example `openssl rand -hex 32`). In production, startup fails if it is unset, shorter than 32 characters, or a placeholder (contains `change-me`, `changeme`, `do-not-use`, `not-used-anywhere`, `your-secret` or `example`). |
+| `JWT_SECRET_KEY` | Secret | JWT signing key, HS256. In production it is **required**, must pass the same checks, and must **differ** from `SECRET_KEY`; there is no fallback to `SECRET_KEY` there (development and test configs still fall back). Every violation is reported in one startup error, naming the variable and never the value. |
 
 ### Common
 

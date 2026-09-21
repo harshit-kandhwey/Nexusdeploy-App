@@ -43,6 +43,22 @@ def parse_trusted_proxy_count(raw):
     return count
 
 
+# Values that ship in .env.example, docker-compose.yml or the dev/test configs.
+# A production secret containing any of these was copied, not generated.
+_PLACEHOLDER_MARKERS = ("change-me", "changeme", "do-not-use", "not-used-anywhere", "your-secret", "example")
+MIN_SECRET_LENGTH = 32
+
+
+def secret_problems(name, value):
+    """Reasons a production secret is unacceptable; empty when it is fine. Never echoes the value."""
+    problems = []
+    if any(marker in value.lower() for marker in _PLACEHOLDER_MARKERS):
+        problems.append(f"{name} is a placeholder value; generate a random one (for example `openssl rand -hex 32`)")
+    if len(value) < MIN_SECRET_LENGTH:
+        problems.append(f"{name} is shorter than {MIN_SECRET_LENGTH} characters")
+    return problems
+
+
 def is_disposable_test_database(uri):
     """
     True only for a database the test suite may create and drop tables in:
@@ -126,6 +142,10 @@ class Config:
     CELERY_TASK_QUEUE = os.environ.get("CELERY_TASK_QUEUE") or "celery"
 
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY")
+    # Pinned rather than left to the library default, so the accepted signing
+    # algorithm is a stated decision: a token signed with any other one is rejected.
+    JWT_ALGORITHM = "HS256"
+    JWT_DECODE_ALGORITHMS = ["HS256"]
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
 
@@ -212,9 +232,8 @@ class ProductionConfig(Config):
     # of resolving to None and letting create_app()'s validation block name
     # every missing variable at once.
     SECRET_KEY = os.environ.get("SECRET_KEY")  # validated in app.py
-    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get(  # validated in app.py
-        "SECRET_KEY"
-    )  # acceptable fallback: same key, different claim
+    # No SECRET_KEY fallback: production requires a JWT key of its own, checked in app.py.
+    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY")
 
     # No SQLite fallback. None here causes SQLAlchemy to raise at startup
     # rather than silently connecting to a local file — validated in app.py.

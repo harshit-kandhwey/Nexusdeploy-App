@@ -1,0 +1,113 @@
+import logging
+
+import jwt as pyjwt
+import pytest
+
+from src import create_app
+from src.config import ProductionConfig, secret_problems
+
+GOOD_SECRET = "a" * 32 + "1b2c3d4e"
+GOOD_JWT = "z" * 32 + "9y8x7w6v"
+
+
+@pytest.fixture
+def prod(monkeypatch):
+    """Set the production config's secrets; ProductionConfig reads env at import, so patch the class."""
+
+    def _set(secret=GOOD_SECRET, jwt_secret=GOOD_JWT, db_uri="sqlite:///:memory:"):
+        monkeypatch.setattr(ProductionConfig, "SECRET_KEY", secret)
+        monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", jwt_secret)
+        monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", db_uri)
+
+    return _set
+
+
+def _startup_error():
+    with pytest.raises(RuntimeError) as exc:
+        create_app("production")
+    return str(exc.value)
+
+
+def test_distinct_random_secrets_start(prod):
+    prod()
+    assert create_app("production").config["JWT_SECRET_KEY"] == GOOD_JWT
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [
+        "change-me-in-production",
+        "dev-secret-key-DO-NOT-USE-IN-PROD-32b",
+        "testing-secret-key-not-used-anywhere-else",
+        "please-CHANGEME-" + "x" * 32,
+    ],
+)
+def test_placeholder_secret_key_is_rejected(prod, placeholder):
+    prod(secret=placeholder)
+    message = _startup_error()
+    assert "SECRET_KEY is a placeholder" in message
+
+
+def test_placeholder_jwt_key_is_rejected(prod):
+    prod(jwt_secret="change-me-in-production")
+    assert "JWT_SECRET_KEY is a placeholder" in _startup_error()
+
+
+def test_short_secret_is_rejected_at_the_boundary(prod):
+    prod(secret="s" * 31)
+    assert "SECRET_KEY is shorter than 32" in _startup_error()
+    prod(secret="s" * 32)
+    create_app("production")
+
+
+def test_jwt_key_must_differ_from_secret_key(prod):
+    prod(jwt_secret=GOOD_SECRET)
+    assert "JWT_SECRET_KEY must differ from SECRET_KEY" in _startup_error()
+
+
+def test_jwt_key_has_no_secret_key_fallback(prod):
+    prod(jwt_secret=None)
+    message = _startup_error()
+    assert "  - JWT_SECRET_KEY\n" in message + "\n"
+
+
+def test_every_violation_is_reported_at_once(prod):
+    prod(secret="change-me-in-production", jwt_secret="change-me-in-production", db_uri=None)
+    message = _startup_error()
+    for expected in (
+        "SECRET_KEY is a placeholder",
+        "SECRET_KEY is shorter than 32",
+        "JWT_SECRET_KEY is a placeholder",
+        "JWT_SECRET_KEY must differ from SECRET_KEY",
+        "SQLALCHEMY_DATABASE_URI",
+    ):
+        assert expected in message
+
+
+def test_secret_values_never_reach_the_error_or_the_log(prod, caplog):
+    leaked = "change-me-LEAKCHECK"
+    prod(secret=leaked, jwt_secret=leaked)
+    with caplog.at_level(logging.CRITICAL):
+        message = _startup_error()
+    assert leaked not in message
+    assert leaked not in caplog.text
+
+
+def test_secret_problems_accepts_a_generated_key():
+    assert secret_problems("SECRET_KEY", "0123456789abcdef" * 4) == []
+
+
+def test_jwt_algorithm_is_pinned(app):
+    assert app.config["JWT_ALGORITHM"] == "HS256"
+    assert app.config["JWT_DECODE_ALGORITHMS"] == ["HS256"]
+
+
+def test_token_signed_with_another_algorithm_is_rejected(client, auth_headers, app):
+    valid = auth_headers["Authorization"].split()[1]
+    assert client.get("/api/v1/auth/me", headers=auth_headers).status_code == 200
+
+    claims = pyjwt.decode(valid, options={"verify_signature": False})
+    forged = pyjwt.encode(claims, app.config["JWT_SECRET_KEY"], algorithm="HS512")
+    response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
+
+    assert response.status_code in (401, 422)

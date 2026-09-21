@@ -7,7 +7,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .config import config, is_disposable_test_database, parse_trusted_proxy_count, redact_url
+from .config import config, is_disposable_test_database, parse_trusted_proxy_count, redact_url, secret_problems
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .otel import instrument, setup_tracing
 
@@ -35,29 +35,39 @@ def create_app(config_name="default"):
             "or a server database whose name contains a 'test' token (e.g. nexusdeploy_test)."
         )
 
-    # Collects every missing var before raising, so a fresh deploy reports all
+    # Collects every problem before raising, so a fresh deploy reports all
     # of them at once instead of one restart-fix-restart cycle per variable.
     if config_name == "production":
-        missing = []
+        problems = []
 
-        if not app.config.get("SECRET_KEY"):
-            missing.append("SECRET_KEY")
+        secret_key = app.config.get("SECRET_KEY")
+        jwt_secret_key = app.config.get("JWT_SECRET_KEY")
 
-        if not app.config.get("JWT_SECRET_KEY"):
-            missing.append("JWT_SECRET_KEY (or SECRET_KEY as fallback)")
+        if not secret_key:
+            problems.append("SECRET_KEY")
+        else:
+            problems.extend(secret_problems("SECRET_KEY", secret_key))
+
+        if not jwt_secret_key:
+            problems.append("JWT_SECRET_KEY")
+        else:
+            problems.extend(secret_problems("JWT_SECRET_KEY", jwt_secret_key))
+            if jwt_secret_key == secret_key:
+                problems.append("JWT_SECRET_KEY must differ from SECRET_KEY")
 
         if not app.config.get("SQLALCHEMY_DATABASE_URI"):
-            missing.append(
+            problems.append(
                 "SQLALCHEMY_DATABASE_URI (set via DATABASE_URL env var) — "
                 "without this the app has no database. "
                 "Check that ECS Secrets Manager injection is configured correctly."
             )
 
-        if missing:
-            for var in missing:
-                app.logger.critical("STARTUP FAILED: missing required env var: %s", var)
+        if problems:
+            for var in problems:
+                app.logger.critical("STARTUP FAILED: %s", var)
             raise RuntimeError(
-                "Production startup failed. Missing environment variables:\n" + "\n".join(f"  - {v}" for v in missing)
+                "Production startup failed. Fix these environment variables:\n"
+                + "\n".join(f"  - {v}" for v in problems)
             )
 
     # Forwarded headers are trusted only for as many hops as the deployment

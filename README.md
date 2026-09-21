@@ -138,8 +138,8 @@ Everything is an environment variable. Production fails fast at startup and list
 | --- | --- | --- |
 | `ENV` | Yes | `development` \| `production` \| `testing` |
 | `DATABASE_URL` | Production | PostgreSQL connection string |
-| `SECRET_KEY` | Production | Flask secret (32+ random bytes) |
-| `JWT_SECRET_KEY` | Recommended | JWT signing key (falls back to `SECRET_KEY`) |
+| `SECRET_KEY` | Production | Flask secret, 32+ random characters; placeholders are rejected in production |
+| `JWT_SECRET_KEY` | Production | JWT signing key; must differ from `SECRET_KEY` in production (no fallback there) |
 | `REDIS_URL` | No | Cache and token blocklist (default `redis://localhost:6379/0`) |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | No | Celery (default Redis) |
 | `CELERY_TASK_QUEUE` | No | Queue name for this deployment or slot |
