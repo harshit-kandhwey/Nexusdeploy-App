@@ -1,20 +1,13 @@
-from flask import current_app, jsonify, request
+from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
 from ...models.team import Team
 from ...models.user import User
+from ...schemas import load_body
+from ...schemas.users import AdminUserUpdate, UserUpdate
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
-from ...utils.validation import (
-    FULL_NAME_MAX,
-    USER_ROLES,
-    ValidationError,
-    get_json_body,
-    parse_int,
-    validate_password,
-    validate_text,
-)
 from . import api_v1
 
 
@@ -112,18 +105,9 @@ def update_user(user_id):
     if current_user_id != user_id and current_user.role != "admin":
         return jsonify({"error": "Insufficient permissions"}), 403
 
-    try:
-        data = get_json_body(request, required=True)
-        # Password changes here bypass /auth/register, so the policy is enforced
-        # at this entry point too — otherwise it is trivially sidestepped.
-        if "password" in data:
-            validate_password(data["password"], current_app.config["MIN_PASSWORD_LENGTH"])
-        if "full_name" in data:
-            data["full_name"] = validate_text(
-                data["full_name"], "full_name", FULL_NAME_MAX, required=False, allow_null=True
-            )
-    except ValidationError as e:
-        return jsonify({"error": e.message}), 400
+    # Password changes here bypass /auth/register, so the schema applies the same policy. Only an
+    # admin's body is checked for role, is_active and team_id; for anyone else they are ignored.
+    data = load_body(AdminUserUpdate if current_user.role == "admin" else UserUpdate, partial=True)
 
     if "full_name" in data:
         user.full_name = data["full_name"]
@@ -139,16 +123,9 @@ def update_user(user_id):
     if current_user.role == "admin":
         new_role, new_active = user.role, user.is_active
         if "role" in data:
-            if data["role"] not in USER_ROLES:
-                return (
-                    jsonify({"error": f'Invalid role. Must be one of: {", ".join(USER_ROLES)}'}),
-                    400,
-                )
             new_role = data["role"]
 
         if "is_active" in data:
-            if not isinstance(data["is_active"], bool):
-                return jsonify({"error": "is_active must be a boolean"}), 400
             new_active = data["is_active"]
 
         conflict = _last_admin_conflict(user, new_role, new_active)
@@ -161,12 +138,6 @@ def update_user(user_id):
         if "team_id" in data:
             team_id = data["team_id"]
             if team_id is not None:
-                # Validate team_id is an integer
-                try:
-                    team_id = parse_int(team_id, "team_id")
-                except ValidationError as e:
-                    return jsonify({"error": e.message}), 400
-
                 team = db.session.get(Team, team_id)
                 if not team:
                     return (

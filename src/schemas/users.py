@@ -1,0 +1,18 @@
+from ..utils.validation import FULL_NAME_MAX, USER_ROLES
+from . import BodySchema
+from .fields import Boolean, Choice, Integer, Password, Text
+
+
+class UserUpdate(BodySchema):
+    """What any user may change about themselves. Load with partial=True."""
+
+    password = Password()
+    full_name = Text(FULL_NAME_MAX, non_empty=False, allow_null=True)
+
+
+class AdminUserUpdate(UserUpdate):
+    """What an admin may also change. Loaded instead of UserUpdate only for an admin caller."""
+
+    role = Choice(USER_ROLES)
+    is_active = Boolean()
+    team_id = Integer(allow_null=True)
