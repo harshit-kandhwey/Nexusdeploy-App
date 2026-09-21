@@ -1,41 +1,44 @@
 """
-Database initialisation script
-================================
-Handles two responsibilities:
-  1. Schema creation   — runs Alembic migrations (app/migrations/) via
-                         flask_migrate.upgrade(), which is idempotent: a
-                         database already at head is a no-op, and unlike
-                         db.create_all() it can actually apply column/type
-                         changes to existing tables, not just create new
-                         ones. Safe to run on every deployment.
+Database initialisation, run as a one-shot task
+================================================
+Three steps, in order:
+  1. App DB user   — optional. Creates the limited-privilege role the app connects as,
+                     using master credentials. Skipped when DB_APP_USER or DB_APP_PASSWORD
+                     is unset (local development connects with DATABASE_URL directly).
 
-  2. Sample data seed  — only runs when SEED_DB=true AND the database is empty.
-                         Never runs in production unless explicitly forced.
+  2. Schema        — runs the Alembic migrations (migrations/) via flask_migrate.upgrade()
+                     under a Postgres advisory lock. Idempotent: a database already at
+                     head is a no-op, and unlike db.create_all() it applies column and
+                     type changes to existing tables. Safe to run on every deployment.
+
+  3. Sample data   — seeds demo users only when the database has no users, and never when
+                     ENV=production unless SEED_DB=true. Outside ENV=development it fails
+                     closed unless every SEED_*_PASSWORD is provided.
 
 Two-user DB pattern
 -------------------
-RDS is provisioned with a master user (nexusadmin) via Terraform using
-credentials from SSM Parameter Store. That master user has superuser rights
-and is only used for admin operations.
+The database is provisioned with a master (admin) user whose credentials are used only
+for admin operations, here. The app connects as a separate app user, DB_APP_USER, which
+step 1 creates if it does not exist. The app user is not a superuser and cannot create
+databases or roles. It may create objects in the public schema (it runs the migrations,
+so it owns the tables), which means it can also drop the tables it owns. Migrations
+running as the app user is why CREATE is granted; run them as the master user instead
+and CREATE could be withdrawn.
 
-The app connects as a limited-privilege app user (nexusapp) whose credentials
-also come from SSM / Secrets Manager. This script creates the app user if it
-doesn't already exist, using the master credentials that are available at
-container startup via environment variables injected by ECS.
-
-Usage (local):
-    python -m src.init_db
-
-Usage (ECS one-off task, called by deploy.yml before service starts):
-    ENV=production python -m src.init_db
+Usage:
+    python -m src.init_db                    (local)
+    ENV=production python -m src.init_db     (deployed: the orchestrator runs this once
+                                              before the service starts)
 
 Environment variables read:
-    DATABASE_URL      → app user connection string (used by Flask)
-    DB_MASTER_USER    → master username (nexusadmin)  injected from Secrets Manager
-    DB_APP_USER       → app username   (nexusapp)     injected from Secrets Manager
-    DB_APP_PASSWORD   → app password                  injected from Secrets Manager
-    SEED_DB           → set to "true" to seed sample data (default: false)
-    ENV               → "production" blocks seeding unless SEED_DB=true is explicit
+    ENV                → selects the config; unset means production
+    DATABASE_URL       → app user connection string (used by Flask); also names the database
+    DB_MASTER_USER     → master username, for step 1
+    DB_MASTER_PASSWORD → master password, for step 1
+    DB_APP_USER        → app username to create
+    DB_APP_PASSWORD    → app password
+    SEED_DB            → "true" allows seeding when ENV=production (default: false)
+    SEED_*_PASSWORD    → admin / manager / developer seed passwords (required outside development)
 """
 
 import os
@@ -45,6 +48,8 @@ from urllib.parse import urlparse
 import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+
+from .config import environment_name
 
 # Arbitrary fixed bigint identifying "schema migration" to pg_advisory_lock.
 _MIGRATION_LOCK_KEY = 7263559001
@@ -88,9 +93,7 @@ def _get_master_conn():
     master_password = os.environ.get("DB_MASTER_PASSWORD")
 
     if not master_user or not master_password:
-        raise RuntimeError(
-            "DB_MASTER_USER and DB_MASTER_PASSWORD must be set " "(injected from Secrets Manager by ECS)"
-        )
+        raise RuntimeError("DB_MASTER_USER and DB_MASTER_PASSWORD must be set " "(injected by the orchestrator)")
 
     conn = psycopg2.connect(
         host=parsed.hostname,
@@ -108,8 +111,9 @@ def _get_master_conn():
 def create_app_user():
     """
     Create the limited-privilege app DB user if it doesn't already exist.
-    The app user can SELECT/INSERT/UPDATE/DELETE but cannot DROP tables
-    or create new users — principle of least privilege.
+    The app user is not a superuser and cannot create databases or roles. It has
+    SELECT/INSERT/UPDATE/DELETE on every table and CREATE on the public schema
+    (it runs the migrations, so it owns the tables it creates and can drop them).
 
     Idempotent: safe to run multiple times.
     """
@@ -151,6 +155,7 @@ def create_app_user():
             sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(dbname), sql.Identifier(app_user))
         )
 
+        # CREATE is what lets the app user run the migrations; see the module docstring.
         cursor.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(sql.Identifier(app_user)))
         cursor.execute(
             sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE " "ON ALL TABLES IN SCHEMA public TO {}").format(
@@ -181,21 +186,21 @@ def create_app_user():
         raise
     finally:
         # Guaranteed to run even if an exception is raised mid-way,
-        # preventing a connection leak on the RDS master user connection.
+        # preventing a leaked master-user connection.
         if conn is not None:
             conn.close()
 
 
 def create_schema(app):
     """
-    Bring the schema to the latest Alembic revision (app/migrations/).
+    Bring the schema to the latest Alembic revision (migrations/).
     flask_migrate.upgrade() is idempotent — a database already at head is a
     no-op — and, unlike db.create_all(), applies real schema changes
     (new/altered columns) to existing tables, not just new tables.
 
-    Alembic takes no lock of its own, and every worker container calls this at
-    startup, so two blue-green slots (or a scaled-out worker) can race the same
-    DDL. On PostgreSQL the upgrade is serialized with a session-level advisory
+    Alembic takes no lock of its own, and the one-shot task and a worker's
+    start-up init can run at the same time, and would race the same DDL. On
+    PostgreSQL the upgrade is serialized with a session-level advisory
     lock: a second caller blocks until the first finishes, then finds the
     database already at head and no-ops. SQLite (tests/local) has no concurrent
     writers here, so it skips the lock.
@@ -248,7 +253,7 @@ def _seed_sample_data(app):
     from .models.team import Team
     from .models.user import User
 
-    env = os.environ.get("ENV", "development")
+    env = environment_name()
     force_seed = os.environ.get("SEED_DB", "false").lower() == "true"
 
     if env == "production" and not force_seed:
@@ -270,8 +275,8 @@ def _seed_sample_data(app):
                 raise RuntimeError(
                     "Refusing to seed a deployed database with default credentials. "
                     f"Missing injected seed passwords: {', '.join(missing)}. "
-                    "They come from Secrets Manager (seed-secrets) via the worker "
-                    "task definition — check that wiring before retrying."
+                    "Inject them from your secret store into the environment of this "
+                    "task — check that wiring before retrying."
                 )
 
         admin_password = os.environ.get("SEED_ADMIN_PASSWORD", "ChangeMe-Admin-2024!")
@@ -363,8 +368,8 @@ def _seed_sample_data(app):
         print("✓ Sample data seeded successfully")
         print("=" * 60)
         print("\n  Users created: admin, manager, developer1, developer2")
-        # Passwords are never logged. In deployed environments they come from
-        # Secrets Manager (seed-secrets); for local docker-compose they are the
+        # Passwords are never logged. In deployed environments they are injected
+        # from a secret store; for local docker-compose they are the
         # SEED_*_PASSWORD env vars, or the documented dev defaults if unset.
         print("  Login: POST /api/v1/auth/login")
         print("=" * 60 + "\n")
@@ -374,7 +379,7 @@ def init_database():
     """Main entry point — runs all init steps in order."""
     from . import create_app
 
-    env = os.environ.get("ENV", "development")
+    env = environment_name()
     print(f'\n{"=" * 60}')
     print(f"  NexusDeploy DB Init  |  ENV={env}")
     print(f'{"=" * 60}\n')

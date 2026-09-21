@@ -33,8 +33,11 @@ MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
 
 def create_app(config_name="default"):
     """Application factory"""
+    if config_name not in config:
+        raise RuntimeError(f"Unknown ENV {config_name!r}: expected one of {', '.join(sorted(config))}")
     app = Flask(__name__)
     app.config.from_object(config[config_name])
+    app.config["ENV"] = "development" if config_name == "default" else config_name
 
     # Flask's app.logger inherits root's level (WARNING by default), so any
     # INFO diagnostic emitted before this call is dropped — including the

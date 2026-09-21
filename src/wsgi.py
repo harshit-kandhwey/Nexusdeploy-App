@@ -13,10 +13,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.app import create_app  # noqa: E402
+from src.config import environment_name  # noqa: E402
 
-# Get environment from ENV variable, default to production
-config_name = os.getenv("ENV", "production")
-app = create_app(config_name)
+app = create_app(environment_name())
 
 if __name__ == "__main__":
     app.run()

@@ -136,7 +136,7 @@ Everything is an environment variable. Production fails fast at startup and list
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `ENV` | Yes | `development` \| `production` \| `testing` |
+| `ENV` | No | `development` \| `production` \| `testing`; unset means `production` |
 | `DATABASE_URL` | Production | PostgreSQL connection string |
 | `SECRET_KEY` | Production | Flask secret, 32+ random characters; placeholders are rejected in production |
 | `JWT_SECRET_KEY` | Production | JWT signing key; must differ from `SECRET_KEY` in production (no fallback there) |

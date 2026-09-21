@@ -8,10 +8,12 @@ import os
 import subprocess
 import sys
 
+from src.config import environment_name
+
 
 def main() -> None:
     print("=== Worker Entrypoint ===")
-    print(f"ENV: {os.environ.get('ENV', 'development')}")
+    print(f"ENV: {environment_name()}")
 
     skip_init_db = os.environ.get("SKIP_INIT_DB", "").lower() == "true"
     db_master_user = os.environ.get("DB_MASTER_USER", "")

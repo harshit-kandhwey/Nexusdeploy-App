@@ -334,7 +334,6 @@ class Config:
     # give a false sense of strength.
     MIN_PASSWORD_LENGTH = 8
 
-    ENV = os.environ.get("ENV", "development")
     VERSION = os.environ.get("VERSION", "unknown")
 
     # Enabled per-config below; deployed dev must not run with DEBUG on.
@@ -432,3 +431,12 @@ config = {
     "testing": TestingConfig,
     "default": DevelopmentConfig,
 }
+
+
+def environment_name():
+    """
+    The deployment environment named by ENV. Unset or blank means production, in every
+    entrypoint: a deploy that forgot ENV must not run development settings or seed
+    default credentials. Local development sets ENV=development explicitly.
+    """
+    return (os.environ.get("ENV") or "").strip() or "production"
