@@ -12,7 +12,8 @@ from flask_jwt_extended import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from ...extensions import db, limiter, redis_client
+from ... import extensions
+from ...extensions import db, limiter
 from ...models.audit_log import AuditLog
 from ...models.user import User
 from ...schemas import load_body
@@ -30,7 +31,7 @@ def _revoke_token(payload):
     """
     jti = payload["jti"]
     ttl = max(math.ceil(payload["exp"] - time.time()), 1)
-    redis_client.setex(f"jti_blocklist:{jti}", ttl, "revoked")
+    extensions.redis_client.setex(f"jti_blocklist:{jti}", ttl, "revoked")
 
 
 @api_v1.route("/auth/register", methods=["POST"])
@@ -311,10 +312,6 @@ def logout():
       400:
         description: Malformed refresh token
     """
-    if redis_client is None:
-        current_app.logger.error("Redis unavailable; cannot revoke JWT")
-        return jsonify({"error": "Logout temporarily unavailable"}), 503
-
     # get_json returns the parsed value as-is for valid non-object JSON (e.g.
     # [] or "token"), so guard the type before calling .get() to avoid a 500.
     body = request.get_json(silent=True) or {}

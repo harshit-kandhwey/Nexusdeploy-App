@@ -175,8 +175,6 @@ def test_promoting_a_user_is_never_blocked(app, client, sole_admin):
 def test_two_admins_demoting_each_other_at_once_leave_one(app, two_admins):
     """Without the lock both requests see two admins, both pass, and nobody is admin."""
     (a_id, a_headers), (b_id, b_headers) = two_admins
-    # Imported here, not at module level: importing src.api.v1 during collection binds
-    # auth.py's `redis_client` to None before any app has created it.
     from src.api.v1 import users as users_module
 
     meet = threading.Barrier(2)

@@ -2,7 +2,12 @@ import json
 
 from flask import current_app
 
-from ..extensions import redis_client
+from .. import extensions
+
+
+def _redis():
+    # Looked up on every call: the client is created when the app is built, after this module is imported.
+    return extensions.redis_client
 
 
 class CacheService:
@@ -10,7 +15,7 @@ class CacheService:
     def get(key):
         """Get value from cache"""
         try:
-            value = redis_client.get(key)
+            value = _redis().get(key)
             return json.loads(value) if value else None
         except Exception as e:
             # cache is best-effort; a Redis blip must never fail the request
@@ -21,7 +26,7 @@ class CacheService:
     def set(key, value, expiration=3600):
         """Set value in cache with expiration (default 1 hour)"""
         try:
-            redis_client.setex(key, expiration, json.dumps(value))
+            _redis().setex(key, expiration, json.dumps(value))
             return True
         except Exception as e:
             # cache is best-effort; a Redis blip must never fail the request
@@ -32,7 +37,7 @@ class CacheService:
     def delete(key):
         """Delete key from cache"""
         try:
-            redis_client.delete(key)
+            _redis().delete(key)
             return True
         except Exception as e:
             # cache is best-effort; a Redis blip must never fail the request
@@ -43,9 +48,9 @@ class CacheService:
     def invalidate_pattern(pattern):
         """Delete all keys matching pattern"""
         try:
-            keys = redis_client.keys(pattern)
+            keys = _redis().keys(pattern)
             if keys:
-                redis_client.delete(*keys)
+                _redis().delete(*keys)
             return True
         except Exception as e:
             # cache is best-effort; a Redis blip must never fail the request
