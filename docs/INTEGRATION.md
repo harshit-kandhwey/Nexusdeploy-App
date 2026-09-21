@@ -76,6 +76,10 @@ The app refuses to start and logs every missing variable at once.
 | `CELERY_TASK_TIME_LIMIT` | No | `60` | Seconds after which the task's child process is killed. |
 | `CELERY_PREFETCH_MULTIPLIER` | No | `1` | Messages each worker process reserves ahead of running them. |
 | `CELERY_VISIBILITY_TIMEOUT` | No | `3600` | Seconds Redis waits for an acknowledgement before redelivering an unacknowledged task. Must exceed the hard time limit, or a running task is redelivered. |
+| `WEB_CONCURRENCY` | No | `2` | api only: gunicorn worker processes. |
+| `GUNICORN_THREADS` | No | `2` | api only: threads per worker. Requests served at once = workers x threads. |
+| `GUNICORN_TIMEOUT` | No | `120` | api only: seconds a worker may spend on one request before it is killed. |
+| `GUNICORN_GRACEFUL_TIMEOUT` | No | `30` | api only: seconds workers get to finish in-flight requests after `SIGTERM`. Keep the orchestrator's termination grace period longer. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
@@ -144,7 +148,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 - The app is served by gunicorn on plain HTTP, port `5000`. Terminate TLS at the proxy.
 - **Request ID (Current):** every response carries `X-Request-ID`. The app keeps an incoming `X-Request-ID` if it is 1 to 64 characters from `A-Z a-z 0-9 . _ -`, and otherwise generates a 32-character hex ID, so a proxy or client can supply its own trace ID. The ID appears on each log line of that request and in `audit_logs.request_id`. It is not yet propagated to Celery tasks.
 - **Client IP (Current):** rate limiting and the audit log use `request.remote_addr`. By default forwarded headers are ignored, so behind a proxy every client appears as the proxy's address and rate limits are shared across all users. Set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front of the app (for example `1` for a single ingress); the app then takes the client address from `X-Forwarded-For` counting that many hops from the right, and honours `X-Forwarded-Proto` and `X-Forwarded-Host` the same way. Anything a client put to the left of your proxies is ignored. Too high a value lets a client choose its own address; `X-Forwarded-Prefix` is never trusted.
-- Request timeout: gunicorn `--timeout 120`. Set proxy timeouts ≥ this.
+- Request timeout: gunicorn's `GUNICORN_TIMEOUT`, 120 s by default. Set proxy timeouts ≥ this.
 - Set a request-body limit at the proxy. Attachment upload limits are **Planned**.
 - CORS is enforced by the app via `CORS_ORIGINS`; do not add a permissive CORS layer at the proxy.
 
@@ -156,7 +160,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 | User | uid/gid `65532` (non-root) |
 | API port | `5000` |
 | Entrypoint | The distroless Python interpreter. **A command override must start with `-m <module>` or a script path, never `python`.** |
-| Default API command | `-m gunicorn --chdir src --bind 0.0.0.0:5000 --workers 2 --threads 2 --worker-class gthread --timeout 120 wsgi:app` |
+| Default API command | `-m gunicorn --chdir src -c /app/gunicorn.conf.py wsgi:app` |
 | Default worker command | `/entrypoint_worker.py celery -A src.celery_worker:celery worker --loglevel=info --concurrency=2` |
 | Beat command (worker image, command override) | `/entrypoint_worker.py celery -A src.celery_worker:celery beat --loglevel=info`. Verified: it starts in the built `Dockerfile.worker` image. |
 | Beat schedule | None is defined today (`beat_schedule` is empty), so beat starts and runs no jobs. |
@@ -164,13 +168,13 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 | Signals | `SIGTERM` for shutdown; see "Shutdown behaviour" below |
 | Logs | stdout/stderr, plain text, each line carrying the request ID as `[<id>]` (`-` outside a request). JSON logs are **Planned**. |
 
-The image `CMD` starts gunicorn with 2 workers, 2 threads per worker (`gthread` worker class) and a 120 s worker timeout. These are fixed in the `Dockerfile`; no environment variable changes them. Override the command to change them until env-driven tuning (**Planned**) lands.
+The image `CMD` starts gunicorn with `-c /app/gunicorn.conf.py`, which binds `0.0.0.0:5000`, uses the `gthread` worker class, and reads the four settings below from the environment (defaults are the values the image always shipped with). The image has no shell, so the `CMD` itself cannot expand variables. An invalid value stops the boot; `gunicorn.conf.py` reports every bad value it owns at once, but gunicorn itself rejects a non-integer `WEB_CONCURRENCY` first, with its own message. A consumer that overrides the command with explicit gunicorn flags keeps working, but then bypasses these variables.
 
 **Read-only root filesystem.** Verified for beat: with `docker run --read-only` it exits with `OSError: [Errno 30] Read-only file system: 'celerybeat-schedule'`, because its state file goes to `/app`. Not verified (open items): api and worker on a read-only root filesystem, and whether beat's state file path can be moved. Assume `/tmp` writes for api and worker.
 
 **Probes for worker and beat.** `Dockerfile.worker` declares no `EXPOSE` and no `HEALTHCHECK`, and neither process serves an HTTP endpoint. The images have no shell, so a probe can only be a command that runs an executable present in the image, or be omitted. Whether a particular command (for example `celery inspect ping`) is a reliable liveness signal has not been verified.
 
-**Database connections.** Each process holds up to `DB_POOL_SIZE + DB_MAX_OVERFLOW` connections. The api runs 2 gunicorn processes (their 2 threads share a process's pool) and the worker runs 2 Celery child processes, so with the defaults one api replica can open up to 30 and one worker replica up to 30. Keep replicas x processes x (`DB_POOL_SIZE + DB_MAX_OVERFLOW`) under the database's `max_connections`, or put a pooler in front. Invalid values stop startup, all reported at once. The settings do not apply to SQLite.
+**Database connections.** Each process holds up to `DB_POOL_SIZE + DB_MAX_OVERFLOW` connections. The api runs `WEB_CONCURRENCY` gunicorn processes, 2 by default (their `GUNICORN_THREADS` threads share a process's pool; keep threads at or below `DB_POOL_SIZE + DB_MAX_OVERFLOW`) and the worker runs 2 Celery child processes, so with the defaults one api replica can open up to 30 and one worker replica up to 30. Keep replicas x processes x (`DB_POOL_SIZE + DB_MAX_OVERFLOW`) under the database's `max_connections`, or put a pooler in front. Invalid values stop startup, all reported at once. The settings do not apply to SQLite.
 
 **Sizing.** CPU and memory needs of api, worker and beat have not been measured, and the images set no limits. This repo publishes no sizing figures.
 
@@ -206,7 +210,7 @@ Run to completion, then exit. Override the container command:
 
 Facts from the installed library versions (gunicorn 26.2.0, Celery 5.6.3) and the code. Nothing here sets a termination deadline for you.
 
-- **api (gunicorn).** `SIGTERM` to the gunicorn master starts a graceful stop: it closes its listening sockets, sends `SIGTERM` to the workers, waits up to `graceful_timeout`, then sends `SIGKILL` to any worker still running. `graceful_timeout` is gunicorn's default of 30 s; the `Dockerfile` does not set it. The 120 s `--timeout` is the worker's request timeout, a separate setting. `SIGINT` and `SIGQUIT` start a quick shutdown instead.
+- **api (gunicorn).** `SIGTERM` to the gunicorn master starts a graceful stop: it closes its listening sockets, sends `SIGTERM` to the workers, waits up to `graceful_timeout`, then sends `SIGKILL` to any worker still running. `graceful_timeout` is `GUNICORN_GRACEFUL_TIMEOUT` (30 s by default). `GUNICORN_TIMEOUT` (120 s by default) is the worker's request timeout, a separate setting. `SIGINT` and `SIGQUIT` start a quick shutdown instead.
 - **worker (Celery).** `entrypoint_worker.py` replaces itself with the Celery process (`os.execv`), so Celery is the container's main process and receives `SIGTERM` directly. `SIGTERM` starts Celery's warm shutdown: **verified in the built worker image** with a 15 s task running, the worker logged `Warm shutdown`, let the task finish, and exited `0`. Set the orchestrator's termination grace period longer than your longest task (the hard time limit, 60 s by default). If the environment variable `REMAP_SIGTERM` is set to `SIGQUIT`, `SIGTERM` becomes a cold shutdown instead.
 - **Acknowledgement (Current).** The app sets `task_acks_late` and `task_reject_on_worker_lost`, so a message is acknowledged after the task finishes and goes back on the queue if the process running it dies. Delivery is therefore **at least once**: a task can run twice, and tasks must be idempotent (today's tasks only log). Verified against a real Redis with the built worker image: killing a pool child mid-task (`SIGKILL`) re-ran the task in a new child and it completed. Killing the **whole worker container** with `SIGKILL` mid-task re-ran it on a fresh worker only after the visibility timeout (about 93 s with `CELERY_VISIBILITY_TIMEOUT=60`); at the default of 3600 s that is up to an hour. Prefetch is 1 by default, so a worker holds at most one unstarted task per process.
 - **beat.** `SIGTERM` and `SIGINT` save the schedule and exit. Verified in the built image: exit code `0` after `SIGTERM`.

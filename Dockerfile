@@ -44,24 +44,16 @@ EXPOSE 5000
 #                      This makes 'wsgi' resolve to /app/src/wsgi.py correctly,
 #                      which is what works both locally AND in ECS (no volume mount).
 #
-# --workers 2        → Formula: (2 x vCPU) + 1. On 0.25 vCPU Fargate task,
-#                      4 workers would OOM (512MB shared across 4 processes).
-#                      2 workers is the safe value for this task size.
-#
-# --threads 2        → Each worker handles 2 concurrent requests via threading.
-#                      Total concurrency = 2 workers x 2 threads = 4 req at once.
-#
-# --worker-class gthread → Required when using --threads > 1. Default 'sync'
-#                           worker ignores the --threads flag entirely.
+# -c gunicorn.conf.py → bind, worker class, workers (2), threads (2), timeout
+#                      (120 s) and graceful_timeout (30 s). The image has no
+#                      shell to expand variables in this CMD, so the file reads
+#                      WEB_CONCURRENCY, GUNICORN_THREADS, GUNICORN_TIMEOUT and
+#                      GUNICORN_GRACEFUL_TIMEOUT. Defaults match the values
+#                      that used to be flags here. 2 workers is the safe value
+#                      for a 0.25 vCPU / 512 MB task; gthread is what makes
+#                      --threads take effect (the default 'sync' ignores it).
 # ─────────────────────────────────────────────────────────────────────────────
 CMD ["-m", "gunicorn", \
     "--chdir", "src", \
-    "--bind", "0.0.0.0:5000", \
-    "--workers", "2", \
-    "--threads", "2", \
-    "--worker-class", "gthread", \
-    "--timeout", "120", \
-    "--access-logfile", "-", \
-    "--error-logfile", "-", \
-    "--log-level", "info", \
+    "-c", "/app/gunicorn.conf.py", \
     "wsgi:app"]
