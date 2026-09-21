@@ -14,6 +14,29 @@ env:
   PYTHON_VERSION: "3.11"
 
 jobs:
+  # Docs-only changes skip the expensive jobs. Skipped jobs count as passed in ci-summary.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if [ -n "$BASE" ] && ! [[ "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if ! git diff --name-only "$BASE" "$GITHUB_SHA" | grep -qvE '^(docs/|LICENSE$)|\.md$'; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   lint:
     name: Lint & Static Analysis
     runs-on: ubuntu-latest
@@ -28,18 +51,20 @@ jobs:
       - run: black --check .
       - run: isort --check .
       - run: flake8 . --max-line-length=120 --exclude=migrations/
-      - name: bandit (non-blocking, visibility only)
+      # Blocking at medium severity and above. A finding that is reviewed and accepted
+      # gets an inline `# nosec Bxxx` with the reason (bandit) or `--ignore-vuln ID` on the
+      # next line, with the reason in a comment (pip-audit); never a blanket skip.
+      - name: bandit
         run: bandit -r src/ -ll
-        continue-on-error: true
-      - name: pip-audit (non-blocking, visibility only)
+      - name: pip-audit
         run: pip-audit --requirement requirements.txt --desc
-        continue-on-error: true
 
   test:
     name: Run Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
     services:
       postgres:
         image: postgres:15-alpine
@@ -77,7 +102,8 @@ jobs:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +120,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint, test, docker-build]
+    needs: [changes, lint, test, docker-build]
     steps:
       - name: Fail if any required job failed
         run: |
