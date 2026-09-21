@@ -9,6 +9,7 @@ from ...models.project import Project
 from ...models.task import Task
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.pagination import parse_pagination
 from ...utils.validation import (
     DESCRIPTION_MAX,
     TASK_PRIORITIES,
@@ -106,8 +107,7 @@ def get_tasks():
         team_project_ids = [p.id for p in user.team.projects] if user.team else []
         query = query.filter(Task.project_id.in_(team_project_ids))
 
-    page = max(request.args.get("page", 1, type=int) or 1, 1)
-    per_page = max(1, min(request.args.get("per_page", 20, type=int) or 20, 100))
+    page, per_page = parse_pagination(request.args)
 
     tasks = query.order_by(Task.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
 

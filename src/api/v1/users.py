@@ -5,6 +5,7 @@ from ...extensions import db
 from ...models.team import Team
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.pagination import parse_pagination
 from ...utils.validation import (
     FULL_NAME_MAX,
     USER_ROLES,
@@ -68,8 +69,7 @@ def get_users():
       200:
         description: List of users
     """
-    page = max(request.args.get("page", 1, type=int), 1)
-    per_page = max(1, min(request.args.get("per_page", 20, type=int), 100))
+    page, per_page = parse_pagination(request.args)
     users = User.query.order_by(User.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
     return (
         jsonify(

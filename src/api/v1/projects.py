@@ -6,6 +6,7 @@ from ...models.audit_log import AuditLog
 from ...models.project import Project
 from ...models.team import Team
 from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.pagination import parse_pagination
 from ...utils.validation import (
     DESCRIPTION_MAX,
     PROJECT_NAME_MAX,
@@ -49,8 +50,7 @@ def get_projects():
     if error_response:
         return error_response
 
-    page = max(request.args.get("page", 1, type=int), 1)
-    per_page = max(1, min(request.args.get("per_page", 20, type=int), 100))
+    page, per_page = parse_pagination(request.args)
 
     if user.role == "admin":
         query = Project.query
