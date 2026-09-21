@@ -25,7 +25,9 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Users, teams, projects, tasks, comments | Current |
 | Roles (`admin`, `manager`, `developer`) enforced per endpoint | Current |
 | Audit log of every mutation and failed login | Current |
-| Redis-backed rate limiting, caching and token revocation | Current |
+| Redis-backed rate limiting (per IP when anonymous, per user when signed in), token revocation and session state | Current |
+| Session security: single-use refresh tokens with reuse detection, login lockout with backoff, sessions ended on password change | Current |
+| Request validation with schemas, request IDs, dependency-aware `/ready` | Current |
 | Celery workers, per-slot queues | Current |
 | Email notifications | Stub only (logs, sends nothing) |
 | Prometheus metrics, OpenTelemetry tracing, Swagger UI | Current |
@@ -49,8 +51,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
         │  api (Flask, │───────▶│ PostgreSQL│
         │  gunicorn)   │        └───────────┘
         └──┬────────┬──┘        ┌───────────┐
-           │        └──────────▶│   Redis   │  cache · JWT blocklist ·
-           │ enqueue            └─────▲─────┘  rate limits · Celery broker
+           │        └──────────▶│   Redis   │  JWT blocklist · sessions ·
+           │ enqueue            └─────▲─────┘  lockout · rate limits · Celery broker
         ┌──▼───────┐                  │
         │  worker  │──────────────────┘
         │ (Celery) │
@@ -67,11 +69,14 @@ One codebase, three long-running roles (`api`, `worker`, `beat`) and one-shot op
 ```
 src/
   app.py            application factory, health, metrics
+  readiness.py      /live and /ready checks
+  request_id.py     X-Request-ID and the log field
   config.py         environment-driven configuration
   extensions.py     Flask/Celery/Redis extension objects
   api/v1/           auth, users, teams, projects, tasks, comments
+  schemas/          request-body schemas
   models/           SQLAlchemy models
-  services/         cache and S3 helpers
+  services/         sessions, login lockout, cache and S3 helpers
   tasks/            Celery tasks
   utils/            validation, pagination, decorators
   init_db.py        DB role + migrations + seed (one-shot)
@@ -81,6 +86,7 @@ migrations/         Alembic
 tests/              pytest suite
 Dockerfile          api image
 Dockerfile.worker   worker/beat image
+gunicorn.conf.py    API server settings (from the environment)
 docs/               integration contract
 ```
 
@@ -140,7 +146,7 @@ Everything is an environment variable. Production fails fast at startup and list
 | `DATABASE_URL` | Production | PostgreSQL connection string |
 | `SECRET_KEY` | Production | Flask secret, 32+ random characters; placeholders are rejected in production |
 | `JWT_SECRET_KEY` | Production | JWT signing key; must differ from `SECRET_KEY` in production (no fallback there) |
-| `REDIS_URL` | No | Cache and token blocklist (default `redis://localhost:6379/0`) |
+| `REDIS_URL` | No | Token blocklist, sessions, login lockout (default `redis://localhost:6379/0`) |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | No | Celery (default Redis) |
 | `CELERY_TASK_QUEUE` | No | Queue name for this deployment or slot |
 | `CORS_ORIGINS` | No | Comma-separated allowed browser origins |
@@ -167,7 +173,7 @@ Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.
 ## Development
 
 ```bash
-# tests: in-memory SQLite, and Redis on localhost:6379 (DB 15)
+# tests: in-memory SQLite (or TEST_DATABASE_URL, a Postgres database with a `test` token in its name), and Redis on localhost:6379 (DB 15)
 pip install -r requirements-dev.txt   # adds pytest; the images never install it
 pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
@@ -214,4 +220,4 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 
 ## Roadmap
 
-Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 finishes attachments, notifications, scheduled jobs and auth hardening. Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
+Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 finishes attachments, notifications and scheduled jobs. Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
