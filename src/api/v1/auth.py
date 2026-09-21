@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from ...extensions import db, limiter, redis_client
 from ...models.audit_log import AuditLog
 from ...models.user import User
+from ...services import sessions
 from ...utils.decorators import get_current_user_or_401
 from ...utils.validation import (
     FULL_NAME_MAX,
@@ -194,7 +195,8 @@ def login():
     if not user.is_active:
         return jsonify({"error": "Account is disabled"}), 403
 
-    claims = {"tv": user.token_version}
+    # Every login starts a token family; see services/sessions.py.
+    claims = {"tv": user.token_version, "fid": sessions.new_family_id()}
     access_token = create_access_token(identity=str(user.id), additional_claims=claims)
     refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
 
@@ -225,7 +227,11 @@ def login():
 @jwt_required(refresh=True)
 def refresh():
     """
-    Refresh access token
+    Exchange a refresh token for a new access token and a new refresh token
+
+    A refresh token works once. The response carries its replacement, which the client
+    must use next; presenting a consumed refresh token again revokes every token from
+    that login.
     ---
     tags:
       - Authentication
@@ -241,8 +247,28 @@ def refresh():
     user = db.session.get(User, user_id)
     if not user or not user.is_active:
         return jsonify({"error": "Account is disabled"}), 403
-    access_token = create_access_token(identity=str(user_id), additional_claims={"tv": user.token_version})
-    return jsonify({"access_token": access_token}), 200
+
+    payload = get_jwt()
+    # Tokens issued before rotation existed have no family; this refresh starts one.
+    fid = payload.get("fid") or sessions.new_family_id()
+    if not sessions.claim_refresh(payload, fid):
+        # A concurrent request consumed this token first: a replay, or a double click.
+        reuse = sessions.handle_reuse(payload, current_app.config["REFRESH_REUSE_GRACE_SECONDS"])
+        if reuse and reuse[1]:
+            sessions.record_reuse(user_id)
+        return jsonify({"msg": "Token has been revoked"}), 401
+    _revoke_token(payload)
+
+    claims = {"tv": user.token_version, "fid": fid}
+    return (
+        jsonify(
+            {
+                "access_token": create_access_token(identity=str(user_id), additional_claims=claims),
+                "refresh_token": create_refresh_token(identity=str(user_id), additional_claims=claims),
+            }
+        ),
+        200,
+    )
 
 
 @api_v1.route("/auth/logout", methods=["POST"])
@@ -310,6 +336,16 @@ def logout():
     except Exception:
         current_app.logger.exception("Failed to revoke JWT")
         return jsonify({"error": "Logout temporarily unavailable"}), 503
+
+    # Ending the session ends the whole family, so a copy of the refresh token that the client
+    # did not send (or did not have) cannot outlive the logout.
+    fid = get_jwt().get("fid")
+    if fid:
+        try:
+            sessions.revoke_family(fid, int(current_app.config["JWT_REFRESH_TOKEN_EXPIRES"].total_seconds()))
+        except Exception:
+            current_app.logger.exception("Failed to revoke the token family on logout")
+            return jsonify({"error": "Logout temporarily unavailable"}), 503
 
     if refresh_invalid:
         return jsonify({"error": "Invalid refresh token"}), 400

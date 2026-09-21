@@ -153,6 +153,7 @@ _SECURITY_SETTINGS = {
     "BCRYPT_ROUNDS": ("BCRYPT_ROUNDS", 12, 4, 20),
     "JWT_ACCESS_TOKEN_EXPIRES_SECONDS": ("access_seconds", 3600, 60, None),
     "JWT_REFRESH_TOKEN_EXPIRES_SECONDS": ("refresh_seconds", 30 * 24 * 3600, 60, None),
+    "REFRESH_REUSE_GRACE_SECONDS": ("refresh_reuse_grace", 10, 0, 300),
 }
 PRODUCTION_MIN_BCRYPT_ROUNDS = 10
 

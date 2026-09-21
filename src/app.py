@@ -22,6 +22,7 @@ from .config import (
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .otel import instrument, setup_tracing
 from .request_id import LOG_FORMAT, init_request_id
+from .services import sessions
 
 # Defined at module level so they survive across requests; exposed at /metrics.
 REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
@@ -114,6 +115,7 @@ def create_app(config_name="default"):
     app.config["BCRYPT_ROUNDS"] = security["BCRYPT_ROUNDS"]
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=security["access_seconds"])
     app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=security["refresh_seconds"])
+    app.config["REFRESH_REUSE_GRACE_SECONDS"] = security["refresh_reuse_grace"]
 
     try:
         app.config["METRICS_PORT"] = parse_metrics_port(os.environ.get("METRICS_PORT"))
@@ -184,6 +186,10 @@ def create_app(config_name="default"):
             if rc.exists(f"jti_blocklist:{jwt_payload['jti']}"):
                 return True
 
+            # A family is revoked when one of its refresh tokens was replayed, or on logout.
+            if sessions.is_family_revoked(jwt_payload.get("fid")):
+                return True
+
             # A token minted before the user's token_version was last bumped
             # (deactivation) is revoked. Tokens predating the "tv" claim count
             # as version 0, so they survive a rolling deploy. The same
@@ -193,6 +199,20 @@ def create_app(config_name="default"):
         except Exception:
             app.logger.exception("Failed to check JWT blocklist")
             return True
+
+    @jwt.revoked_token_loader
+    def revoked_token(jwt_header, jwt_payload):
+        # Same body as flask-jwt-extended's default, so clients see no difference. A refresh
+        # token that was already consumed is the signal of a replay: see services/sessions.py.
+        if jwt_payload.get("type") == "refresh":
+            try:
+                reuse = sessions.handle_reuse(jwt_payload, app.config["REFRESH_REUSE_GRACE_SECONDS"])
+            except Exception:
+                app.logger.exception("Failed to check for refresh-token reuse")
+                reuse = None
+            if reuse and reuse[1]:
+                sessions.record_reuse(int(jwt_payload["sub"]))
+        return jsonify({"msg": "Token has been revoked"}), 401
 
     # Off in production by default — /apidocs advertises every route and schema.
     # Set ENABLE_SWAGGER=true to expose it deliberately (e.g. a staging demo).

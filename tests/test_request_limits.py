@@ -36,6 +36,7 @@ def test_defaults():
         "BCRYPT_ROUNDS": 12,
         "access_seconds": 3600,
         "refresh_seconds": 30 * 24 * 3600,
+        "refresh_reuse_grace": 10,
     }
 
 
