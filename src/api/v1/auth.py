@@ -21,8 +21,10 @@ from ...utils.validation import (
     ValidationError,
     get_json_body,
     require_fields,
+    validate_email,
     validate_password,
     validate_text,
+    validate_username,
 )
 from . import api_v1
 
@@ -76,6 +78,8 @@ def register():
     try:
         data = get_json_body(request, required=True)
         require_fields(data, "email", "username", "password")
+        email = validate_email(data["email"])
+        username = validate_username(data["username"])
         validate_password(data["password"], current_app.config["MIN_PASSWORD_LENGTH"])
         full_name = validate_text(
             data.get("full_name", ""), "full_name", FULL_NAME_MAX, required=False, allow_null=True
@@ -83,15 +87,17 @@ def register():
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
-    if User.query.filter_by(email=data["email"]).first():
+    # Compared case-insensitively: rows written before identifiers were lowercased may
+    # still be mixed case (the migration lowercases them, the code does not rely on it).
+    if User.query.filter(db.func.lower(User.email) == email).first():
         return jsonify({"error": "Email already registered"}), 409
 
-    if User.query.filter_by(username=data["username"]).first():
+    if User.query.filter(db.func.lower(User.username) == username).first():
         return jsonify({"error": "Username already taken"}), 409
 
     user = User(
-        email=data["email"],
-        username=data["username"],
+        email=email,
+        username=username,
         full_name=full_name,
     )
     user.set_password(data["password"])
@@ -161,7 +167,7 @@ def login():
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
-    user = User.query.filter_by(username=data["username"]).first()
+    user = User.query.filter(db.func.lower(User.username) == data["username"].strip().lower()).first()
 
     if not user or not user.check_password(data["password"]):
         # Audit failed attempts too — a trail that only records successes cannot

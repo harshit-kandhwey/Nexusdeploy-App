@@ -7,6 +7,7 @@ returns the parsed value or raises ValidationError, which the API layer converts
 into a clean JSON error response.
 """
 
+import re
 from datetime import datetime
 
 # Allowed values, mirroring the columns they guard (see models/task.py and
@@ -85,6 +86,35 @@ def validate_text(value, field, max_length, required=True, allow_null=False, str
     if len(text) > max_length:
         raise ValidationError(f"{field} must be at most {max_length} characters")
     return text
+
+
+EMAIL_MAX = 120  # users.email
+USERNAME_MIN = 3
+USERNAME_MAX = 50  # the column is 80; registration is stricter
+# ASCII only: a Cyrillic "а" or a zero-width character would otherwise register as an
+# account that looks identical to an existing one.
+_USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+
+
+def validate_username(value):
+    """Return the lowercased username, or raise. Identifiers are stored lowercase."""
+    username = validate_text(value, "username", USERNAME_MAX)
+    if len(username) < USERNAME_MIN:
+        raise ValidationError(f"username must be at least {USERNAME_MIN} characters")
+    if not _USERNAME.match(username):
+        raise ValidationError(
+            "username may only contain letters, digits, '.', '_' and '-', and must start with a letter or digit"
+        )
+    return username.lower()
+
+
+def validate_email(value):
+    """Return the lowercased email address, or raise."""
+    email = validate_text(value, "email", EMAIL_MAX)
+    if not _EMAIL.match(email) or ".." in email:
+        raise ValidationError("email must be a valid address such as name@example.com")
+    return email.lower()
 
 
 def validate_choice(value, allowed, field):

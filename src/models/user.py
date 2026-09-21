@@ -30,6 +30,13 @@ class User(db.Model):
     assigned_tasks = db.relationship("Task", back_populates="assignee", foreign_keys="Task.assignee_id")
     comments = db.relationship("Comment", back_populates="author", cascade="all, delete-orphan")
 
+    # Case-insensitive uniqueness, whatever wrote the row (the columns' own unique
+    # constraints are case-sensitive). Migration e7a3b1c94d05 creates them.
+    __table_args__ = (
+        db.Index("ix_users_username_lower", db.func.lower(username), unique=True),
+        db.Index("ix_users_email_lower", db.func.lower(email), unique=True),
+    )
+
     def set_password(self, password):
         """Hash and set password"""
         self.password_hash = bcrypt.hashpw(
