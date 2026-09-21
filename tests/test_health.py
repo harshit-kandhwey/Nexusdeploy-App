@@ -40,12 +40,6 @@ def test_health_redis_up_returns_200(client):
     assert response.json["redis"] == "healthy"
 
 
-def test_ready_endpoint(client):
-    response = client.get("/ready")
-    assert response.status_code == 200
-    assert response.json["ready"] is True
-
-
 def test_home_endpoint(client):
     response = client.get("/")
     assert response.status_code == 200

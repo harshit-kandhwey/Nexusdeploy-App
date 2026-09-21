@@ -39,7 +39,7 @@ Beat must never run with more than one replica: duplicate schedulers enqueue dup
 | Celery results | `CELERY_RESULT_BACKEND` | `/0` |
 | Rate-limit counters | `RATELIMIT_REDIS_URL` (falls back to `REDIS_URL` with the DB index replaced by `/1`) | `/1` |
 
-If Redis is unavailable: every request carrying a JWT is **rejected** (the blocklist cannot be checked, so auth fails closed), logout returns 503, `/health` returns 503, and the rate limiter fails **open**.
+If Redis is unavailable: every request carrying a JWT is **rejected** (the blocklist cannot be checked, so auth fails closed), logout returns 503, `/health` and `/ready` return 503 (`/live` stays 200), and the rate limiter fails **open**.
 
 ## 3. Configuration (environment variables)
 
@@ -76,7 +76,7 @@ The app refuses to start and logs every missing variable at once.
 
 **Sensitive:** **Secret** = a credential or signing key. **May embed credentials** = a URL that can carry a password in its userinfo (the app redacts these when it logs them). **No** = plain configuration. Treat the first two kinds as secrets.
 
-`S3_BUCKET` and `AWS_REGION` are optional: with `S3_BUCKET` unset the app starts, and `/health` and `/ready` return 200. No API endpoint calls S3 today.
+`S3_BUCKET` and `AWS_REGION` are optional: with `S3_BUCKET` unset the app starts, and `/health` returns 200 (when Postgres and Redis are up). No API endpoint calls S3 today.
 
 ### Database initialisation (`init_db`)
 
@@ -103,12 +103,13 @@ Base path for the API: `/api/v1`. JSON in, JSON out. Authentication is `Authoriz
 | Path | Behaviour | Use for |
 | --- | --- | --- |
 | `GET /health` | `200` only if the database **and** Redis respond, else `503`. Body: `{status, database, redis, version, environment}` | Dependency health, monitoring, smoke tests |
-| `GET /ready` | Always `200 {"ready": true}`. Does not check dependencies. | Current readiness probe |
+| `GET /live` | Always `200 {"alive": true}`. Touches no dependency. | Liveness probe |
+| `GET /ready` | `200` only if the database and Redis respond **and** the schema is at the migration head this build ships; else `503`. Body: `{ready, database, redis, migrations}` where `migrations` is `at_head`, `ahead`, `behind` or `unknown`. `ahead` (the database is at a revision this build does not know, as after a rollback to an older image) counts as ready because migrations are expand-only. | Readiness probe, traffic gating |
 | `GET /metrics` | Prometheus text format | Prometheus scrape |
 | `GET /` | Service info | Sanity check |
 | `GET /apidocs` | Swagger UI, only if `ENABLE_SWAGGER=true` | Humans |
 
-**Probe guidance (important).** Do not use `/health` as a Kubernetes _liveness_ probe: it fails when Postgres or Redis is down, so a dependency outage would restart every pod and make recovery worse. Use a TCP or `/ready` check for liveness. Use `/health` for readiness/traffic gating and for external monitors. A dedicated `/live` and a dependency-aware `/ready` are **Planned**.
+**Probe guidance (important).** Use `/live` for liveness: it touches nothing, so a Postgres or Redis outage never restarts a healthy pod. Use `/ready` for readiness and traffic gating: a pod whose schema is behind (the one-shot `-m src.init_db` has not run yet) or whose dependencies are down is taken out of rotation without being restarted. Never use `/health` or `/ready` as a liveness probe. `/health` remains the dependency check for monitors and smoke tests. **Change from earlier builds:** `/ready` used to return `200` unconditionally; a consumer that used it for liveness must switch to `/live`.
 
 The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests `http://localhost:5000/health`. The `HEALTHCHECK` parameters in the `Dockerfile` are: interval 30 s, timeout 5 s, start period 60 s, 3 retries. Orchestrators that ignore `HEALTHCHECK` (Kubernetes, Nomad) must define their own probes.
 
@@ -214,7 +215,7 @@ This repo ships images only; the chart and cluster configuration are owned by [K
 - Three workloads: `api`, `worker`, `beat` (beat: `replicas: 1`, `strategy: Recreate`).
 - A one-shot Job (for example a Helm pre-install/pre-upgrade hook) running `-m src.init_db`.
 - Workers and beat: `SKIP_INIT_DB=true`.
-- `api`: readiness `GET /health` on `5000`; liveness a TCP socket or `/ready`; a startup probe allowing ~60s.
+- `api`: readiness `GET /ready` on `5000`; liveness `GET /live`; a startup probe allowing ~60s.
 - Run as uid `65532`, `runAsNonRoot`, drop all capabilities, `seccompProfile: RuntimeDefault`.
 - A `PodDisruptionBudget` on `api` and `worker`, and a `preStop` sleep of a few seconds.
 - Scale workers on Celery queue length (e.g. KEDA Redis scaler on the `CELERY_TASK_QUEUE` list).

@@ -90,7 +90,7 @@ Three related repos, one owner each:
 
 | Repo | Owns |
 | --- | --- |
-| **Nexusdeploy-App** (this repo) | All application code: the Flask API, Celery worker and beat, migrations, the Dockerfile, the image build, and the workload contract (entrypoints, `/health`, `/ready`, `/metrics`, env vars, one-shot tasks such as `src.init_db`, `src.smoke_test`, `src.queue_depth_check`) |
+| **Nexusdeploy-App** (this repo) | All application code: the Flask API, Celery worker and beat, migrations, the Dockerfile, the image build, and the workload contract (entrypoints, `/health`, `/live`, `/ready`, `/metrics`, env vars, one-shot tasks such as `src.init_db`, `src.smoke_test`, `src.queue_depth_check`) |
 | [Ephemeral-Deploy](https://github.com/harshit-kandhwey/Ephemeral-Deploy) | The AWS ECS infrastructure code (Terraform, blue-green, CI/CD, monitoring) that deploys this workload |
 | [Kubeforge](https://github.com/harshit-kandhwey/Kubeforge) | The Kubernetes infrastructure code (Terraform, Helm chart, GitOps, cluster config) that deploys this workload |
 
@@ -162,7 +162,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Tasks | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` |
 | Comments | `GET/POST /tasks/{id}/comments` |
 
-Operational endpoints: `GET /health`, `/ready`, `/metrics`.
+Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.
 
 ## Development
 

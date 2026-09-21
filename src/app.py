@@ -213,11 +213,23 @@ def create_app(config_name="default"):
             }
         ), (200 if overall == "healthy" else 503)
 
-    # See docs/design-decisions.md#health-vs-ready
+    # Process-only liveness: no dependency is touched, so a database or Redis
+    # outage never gets a healthy pod restarted.
+    @app.route("/live")
+    @limiter.exempt
+    def live():
+        return jsonify({"alive": True}), 200
+
+    # Readiness: database, Redis and migrations at head. Failing it takes the
+    # instance out of rotation without restarting it.
     @app.route("/ready")
     @limiter.exempt
     def ready():
-        return jsonify({"ready": True}), 200
+        from .extensions import redis_client
+        from .readiness import check_ready
+
+        is_ready, details = check_ready(redis_client)
+        return jsonify({"ready": is_ready, **details}), (200 if is_ready else 503)
 
     # Scraped by Prometheus running on the monitoring EC2.
     @app.route("/metrics")
