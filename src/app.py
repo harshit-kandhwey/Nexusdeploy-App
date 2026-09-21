@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import config, is_disposable_test_database, parse_trusted_proxy_count, redact_url, secret_problems
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .otel import instrument, setup_tracing
+from .request_id import LOG_FORMAT, init_request_id
 
 # Defined at module level so they survive across requests; exposed at /metrics.
 REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
@@ -26,7 +27,8 @@ def create_app(config_name="default"):
     # Flask's app.logger inherits root's level (WARNING by default), so any
     # INFO diagnostic emitted before this call is dropped — including the
     # rate-limiter storage line below. basicConfig must precede it.
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    init_request_id(app)
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
 
     if config_name == "testing" and not is_disposable_test_database(app.config["SQLALCHEMY_DATABASE_URI"]):
         raise RuntimeError(

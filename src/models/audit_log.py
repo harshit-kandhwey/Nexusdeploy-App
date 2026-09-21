@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from ..extensions import db
+from ..request_id import current_request_id
 
 
 class AuditLog(db.Model):
@@ -14,6 +15,8 @@ class AuditLog(db.Model):
     entity_type = db.Column(db.String(50), nullable=False)
     entity_id = db.Column(db.Integer, nullable=False)
     changes = db.Column(db.JSON)  # Store what changed
+    # Correlates the row with the request's logs and response header (X-Request-ID).
+    request_id = db.Column(db.String(64), default=current_request_id)
     ip_address = db.Column(db.String(45))
     user_agent = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)

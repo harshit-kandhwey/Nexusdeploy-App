@@ -133,6 +133,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 ### Reverse proxy / ingress requirements
 
 - The app is served by gunicorn on plain HTTP, port `5000`. Terminate TLS at the proxy.
+- **Request ID (Current):** every response carries `X-Request-ID`. The app keeps an incoming `X-Request-ID` if it is 1 to 64 characters from `A-Z a-z 0-9 . _ -`, and otherwise generates a 32-character hex ID, so a proxy or client can supply its own trace ID. The ID appears on each log line of that request and in `audit_logs.request_id`. It is not yet propagated to Celery tasks.
 - **Client IP (Current):** rate limiting and the audit log use `request.remote_addr`. By default forwarded headers are ignored, so behind a proxy every client appears as the proxy's address and rate limits are shared across all users. Set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front of the app (for example `1` for a single ingress); the app then takes the client address from `X-Forwarded-For` counting that many hops from the right, and honours `X-Forwarded-Proto` and `X-Forwarded-Host` the same way. Anything a client put to the left of your proxies is ignored. Too high a value lets a client choose its own address; `X-Forwarded-Prefix` is never trusted.
 - Request timeout: gunicorn `--timeout 120`. Set proxy timeouts ≥ this.
 - Set a request-body limit at the proxy. Attachment upload limits are **Planned**.
@@ -152,7 +153,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 | Beat schedule | None is defined today (`beat_schedule` is empty), so beat starts and runs no jobs. |
 | Beat state file | `celerybeat-schedule.db`, written to the working directory `/app`. Verified in the built image: `/app` is owned by uid `65532` and writable. |
 | Signals | `SIGTERM` for shutdown; see "Shutdown behaviour" below |
-| Logs | stdout/stderr, plain text (JSON logs are **Planned**) |
+| Logs | stdout/stderr, plain text, each line carrying the request ID as `[<id>]` (`-` outside a request). JSON logs are **Planned**. |
 
 The image `CMD` starts gunicorn with 2 workers, 2 threads per worker (`gthread` worker class) and a 120 s worker timeout. These are fixed in the `Dockerfile`; no environment variable changes them. Override the command to change them until env-driven tuning (**Planned**) lands.
 

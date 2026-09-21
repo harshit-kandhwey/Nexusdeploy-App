@@ -81,8 +81,9 @@ def test_downgrade_to_base_removes_every_table(migration_app):
 def test_downgrade_one_step_then_upgrade_again(migration_app):
     upgrade()
 
+    head = _script().get_current_head()
     downgrade(revision="-1")
-    assert _current_revision() == INITIAL_REVISION
+    assert _current_revision() == _script().get_revision(head).down_revision
     upgrade()
 
     assert _current_revision() == _script().get_current_head()
