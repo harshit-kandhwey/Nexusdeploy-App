@@ -29,7 +29,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Celery workers, per-slot queues | Current |
 | Email notifications | Stub only (logs, sends nothing) |
 | Prometheus metrics, OpenTelemetry tracing, Swagger UI | Current |
-| Alembic migrations with concurrency-safe upgrade | Current |
+| Alembic migrations with concurrency-safe upgrade and seeding | Current |
 | Attachments, notifications, scheduled jobs, search, webhooks, analytics | Planned |
 | Pluggable storage / email / search backends (cloud-neutral) | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |

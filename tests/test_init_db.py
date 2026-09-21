@@ -243,3 +243,31 @@ def test_create_schema_holds_advisory_lock_around_upgrade_on_postgres(app):
         create_schema(app)
 
     assert calls == ["SELECT pg_advisory_lock(:k)", "upgrade", "SELECT pg_advisory_unlock(:k)"]
+
+
+def test_seed_holds_advisory_lock_around_the_check_and_inserts_on_postgres(app):
+    """The empty-database check and the inserts are one check-then-act step: two
+    simultaneous initialisers must not both pass the check (real race verified in
+    test_init_db_concurrency.py)."""
+    calls = []
+    conn = MagicMock()
+    conn.execute.side_effect = lambda stmt, params=None: calls.append(str(stmt))
+
+    with (
+        patch("src.extensions.db") as fake_db,
+        patch("src.init_db._seed_sample_data", side_effect=lambda a: calls.append("seed")),
+    ):
+        fake_db.engine.dialect.name = "postgresql"
+        fake_db.engine.connect.return_value.__enter__.return_value = conn
+        seed_sample_data(app)
+
+    assert calls == ["SELECT pg_advisory_lock(:k)", "seed", "SELECT pg_advisory_unlock(:k)"]
+
+
+def test_seed_treats_a_unique_violation_as_already_seeded(app, capsys):
+    from sqlalchemy.exc import IntegrityError
+
+    with patch("src.init_db._seed_sample_data", side_effect=IntegrityError("stmt", {}, Exception("dup"))):
+        seed_sample_data(app)  # must not raise
+
+    assert "another process seeded" in capsys.readouterr().out

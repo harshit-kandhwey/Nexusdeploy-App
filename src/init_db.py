@@ -39,6 +39,7 @@ Environment variables read:
 """
 
 import os
+from contextlib import contextmanager
 from urllib.parse import urlparse
 
 import psycopg2
@@ -47,6 +48,29 @@ from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
 # Arbitrary fixed bigint identifying "schema migration" to pg_advisory_lock.
 _MIGRATION_LOCK_KEY = 7263559001
+
+
+@contextmanager
+def _init_lock(db):
+    """
+    Serialize initialisers on PostgreSQL with a session-level advisory lock held
+    on a dedicated connection, so a second caller blocks until the first
+    finishes. Used for the schema upgrade and for seeding: both are
+    check-then-act sequences that two simultaneous initialisers (a worker's
+    start-up init and a pipeline's one-off task) would otherwise race. SQLite
+    (tests/local) has no concurrent writers here, so it takes no lock.
+    """
+    if db.engine.dialect.name != "postgresql":
+        yield
+        return
+    from sqlalchemy import text
+
+    with db.engine.connect() as lock_conn:
+        lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _MIGRATION_LOCK_KEY})
+        try:
+            yield
+        finally:
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _MIGRATION_LOCK_KEY})
 
 
 def _get_master_conn():
@@ -177,24 +201,38 @@ def create_schema(app):
     writers here, so it skips the lock.
     """
     from flask_migrate import upgrade
-    from sqlalchemy import text
 
     from .extensions import db
 
     with app.app_context():
-        if db.engine.dialect.name != "postgresql":
+        with _init_lock(db):
             upgrade()
-        else:
-            with db.engine.connect() as lock_conn:
-                lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _MIGRATION_LOCK_KEY})
-                try:
-                    upgrade()
-                finally:
-                    lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _MIGRATION_LOCK_KEY})
         print("✓ Database schema upgraded to latest revision (flask db upgrade)")
 
 
 def seed_sample_data(app):
+    """
+    Seed under the same advisory lock as the schema upgrade. Without it two
+    simultaneous initialisers both pass the "no users yet" check and the slower
+    one dies on a unique constraint (seen on a real deploy). Under the lock the
+    second one waits, then takes the "already has users" skip path.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from .extensions import db
+
+    with app.app_context():
+        with _init_lock(db):
+            try:
+                _seed_sample_data(app)
+            except IntegrityError:
+                # Defence in depth: the lock is the fix; if another writer still got
+                # in, its rows are the seed, so this run has nothing left to do.
+                db.session.rollback()
+                print("⏭  Skipping seed: another process seeded the database first")
+
+
+def _seed_sample_data(app):
     """
     Insert sample data for demo purposes.
     Only runs when:

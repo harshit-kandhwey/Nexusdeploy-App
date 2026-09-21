@@ -203,7 +203,7 @@ Facts from the installed library versions (gunicorn 26.2.0, Celery 5.6.3) and th
 ### Migrations
 
 - Alembic via Flask-Migrate, in `migrations/`. Applied by `-m src.init_db`.
-- On PostgreSQL the upgrade runs under a session advisory lock, so concurrent callers are safe: the second waits, then no-ops.
+- On PostgreSQL the upgrade and the seeding each run under a session advisory lock, so two initialisers started together are safe (for example a worker's start-up init and a pipeline's one-off `-m src.init_db`): the second waits, then finds the schema at head and the users present, and both exit `0`. Verified with two concurrent processes against a real Postgres.
 - **Current behaviour:** the worker entrypoint also runs `init_db` on start when `DB_MASTER_USER`/`DB_MASTER_PASSWORD` are present, unless `SKIP_INIT_DB=true`. A Kubernetes consumer (such as Kubeforge) should run a single pre-release Job and set `SKIP_INIT_DB=true` on workers and beat, so pods never need master DB credentials.
 - Migrations are forward-only. Deploy schema changes compatible with the previous app version (expand, then contract) if you roll back or run blue/green.
 
