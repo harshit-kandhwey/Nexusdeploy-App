@@ -1,11 +1,12 @@
-from flask import current_app, jsonify, request
+from flask import current_app, jsonify
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
 from ...models.comment import Comment
 from ...models.task import Task
+from ...schemas import load_body
+from ...schemas.comments import CommentCreate
 from ...utils.decorators import get_current_user_or_401
-from ...utils.validation import COMMENT_MAX, ValidationError, get_json_body, require_fields, validate_text
 from . import api_v1
 
 
@@ -72,14 +73,9 @@ def create_comment(task_id):
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
 
-    try:
-        data = get_json_body(request, required=True)
-        require_fields(data, "content")
-        content = validate_text(data["content"], "content", COMMENT_MAX, strip=False)
-    except ValidationError as e:
-        return jsonify({"error": e.message}), 400
+    data = load_body(CommentCreate)
 
-    comment = Comment(content=content, task_id=task_id, author_id=user_id)
+    comment = Comment(content=data["content"], task_id=task_id, author_id=user_id)
 
     db.session.add(comment)
     db.session.commit()
