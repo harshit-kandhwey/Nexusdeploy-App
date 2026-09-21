@@ -67,6 +67,11 @@ The app refuses to start and logs every missing variable at once.
 | `RATELIMIT_REDIS_URL` | May embed credentials | derived from `REDIS_URL` | Rate-limit storage |
 | `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist. Empty = no cross-origin access. |
 | `TRUSTED_PROXY_COUNT` | No | `0` | Number of reverse proxies in front of the app whose `X-Forwarded-For/Proto/Host` are trusted. `0` ignores those headers. A value that is not a non-negative integer stops startup. See _Reverse proxy / ingress requirements_. |
+| `DB_POOL_SIZE` | No | `5` | Connections kept open per process. At least 1. |
+| `DB_MAX_OVERFLOW` | No | `10` | Extra connections a process may open under load. At least 0. |
+| `DB_POOL_TIMEOUT` | No | `30` | Seconds a request waits for a free connection before failing. At least 1. |
+| `DB_POOL_RECYCLE` | No | `1800` | Seconds after which a connection is replaced; `-1` disables. |
+| `DB_POOL_PRE_PING` | No | `true` | Test a pooled connection before use, so a connection killed by a database restart or an idle timeout is replaced instead of failing a request. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
@@ -160,6 +165,8 @@ The image `CMD` starts gunicorn with 2 workers, 2 threads per worker (`gthread` 
 **Read-only root filesystem.** Verified for beat: with `docker run --read-only` it exits with `OSError: [Errno 30] Read-only file system: 'celerybeat-schedule'`, because its state file goes to `/app`. Not verified (open items): api and worker on a read-only root filesystem, and whether beat's state file path can be moved. Assume `/tmp` writes for api and worker.
 
 **Probes for worker and beat.** `Dockerfile.worker` declares no `EXPOSE` and no `HEALTHCHECK`, and neither process serves an HTTP endpoint. The images have no shell, so a probe can only be a command that runs an executable present in the image, or be omitted. Whether a particular command (for example `celery inspect ping`) is a reliable liveness signal has not been verified.
+
+**Database connections.** Each process holds up to `DB_POOL_SIZE + DB_MAX_OVERFLOW` connections. The api runs 2 gunicorn processes (their 2 threads share a process's pool) and the worker runs 2 Celery child processes, so with the defaults one api replica can open up to 30 and one worker replica up to 30. Keep replicas x processes x (`DB_POOL_SIZE + DB_MAX_OVERFLOW`) under the database's `max_connections`, or put a pooler in front. Invalid values stop startup, all reported at once. The settings do not apply to SQLite.
 
 **Sizing.** CPU and memory needs of api, worker and beat have not been measured, and the images set no limits. This repo publishes no sizing figures.
 

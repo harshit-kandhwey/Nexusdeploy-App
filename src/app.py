@@ -7,7 +7,14 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .config import config, is_disposable_test_database, parse_trusted_proxy_count, redact_url, secret_problems
+from .config import (
+    config,
+    is_disposable_test_database,
+    parse_engine_options,
+    parse_trusted_proxy_count,
+    redact_url,
+    secret_problems,
+)
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .otel import instrument, setup_tracing
 from .request_id import LOG_FORMAT, init_request_id
@@ -81,6 +88,15 @@ def create_app(config_name="default"):
         app.logger.critical("STARTUP FAILED: %s", exc)
         raise RuntimeError(f"Startup failed: {exc}") from exc
     app.config["TRUSTED_PROXY_COUNT"] = proxy_count
+
+    # Pool options do not apply to SQLite (in-memory uses one shared connection).
+    if not str(app.config.get("SQLALCHEMY_DATABASE_URI") or "").startswith("sqlite"):
+        engine_options, pool_errors = parse_engine_options(os.environ)
+        if pool_errors:
+            for error in pool_errors:
+                app.logger.critical("STARTUP FAILED: %s", error)
+            raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in pool_errors))
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {**engine_options, **app.config.get("SQLALCHEMY_ENGINE_OPTIONS", {})}
 
     # Before db.init_app(): SQLAlchemy instrumentation patches engine
     # creation itself, so it must run before Flask-SQLAlchemy creates one.
