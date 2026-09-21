@@ -30,6 +30,13 @@ WORKDIR /app
 # nonroot base already runs as uid 65532 — no separate useradd/USER step.
 COPY --chown=65532:65532 . /app/
 
+# Stamped at build time (--build-arg VERSION=<tag or git describe>) so /health and
+# / report the build. A runtime VERSION environment variable still overrides it.
+# After the source COPY so a new stamp does not invalidate the dependency layers.
+ARG VERSION=unknown
+ENV VERSION=${VERSION}
+LABEL org.opencontainers.image.version=${VERSION}
+
 # Exec-form only: no shell to run `curl ... || exit 1` in.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python3", "/app/healthcheck.py"]

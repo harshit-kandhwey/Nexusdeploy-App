@@ -30,6 +30,13 @@ WORKDIR /app
 # nonroot base already runs as uid 65532 — no separate useradd/USER step.
 COPY --chown=65532:65532 . /app/
 
+# Stamped at build time (--build-arg VERSION=<tag or git describe>) so /health and
+# / report the build. A runtime VERSION environment variable still overrides it.
+# After the source COPY so a new stamp does not invalidate the dependency layers.
+ARG VERSION=unknown
+ENV VERSION=${VERSION}
+LABEL org.opencontainers.image.version=${VERSION}
+
 # Entrypoint lives outside /app so it is not shadowed by the source copy.
 # Not exec'd directly (no shell to resolve a shebang) — passed as a script
 # argument to the base image's own python3 entrypoint, see CMD below.

@@ -114,7 +114,19 @@ jobs:
             dockerfile: Dockerfile.worker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: docker build -f ${{ matrix.dockerfile }} -t nexusdeploy-${{ matrix.image }}:ci .
+        with:
+          fetch-depth: 0
+      - name: Build
+        run: |
+          VERSION=$(git describe --tags --always)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker build -f ${{ matrix.dockerfile }} --build-arg VERSION="$VERSION" -t nexusdeploy-${{ matrix.image }}:ci .
+      # A stamped build must report its version, never "unknown".
+      - name: Check the image reports its version
+        run: |
+          reported=$(docker run --rm --entrypoint python3 nexusdeploy-${{ matrix.image }}:ci -c "import os; print(os.environ['VERSION'])")
+          echo "reported: $reported, expected: $VERSION"
+          [ "$reported" = "$VERSION" ] && [ "$reported" != "unknown" ]
 
   ci-summary:
     name: CI Summary

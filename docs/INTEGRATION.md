@@ -87,7 +87,7 @@ The app refuses to start and logs every missing variable at once.
 | `METRICS_PORT` | No | _(unset)_ | api only: serve `/metrics` on this internal port (1024 to 65535, not 5000) from the gunicorn master, and return `404` for `/metrics` on port 5000. |
 | `PROMETHEUS_MULTIPROC_DIR` | No | `<tmp>/nexusdeploy-prometheus` | api only: where gunicorn workers keep their metric files. Must be writable; wiped at gunicorn start. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
-| `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
+| `VERSION` | No | the image's build stamp, else `unknown` | Reported by `/`, `/health`. Both Dockerfiles take `--build-arg VERSION=<tag or git describe>`, bake it in as the default and as the `org.opencontainers.image.version` label; an image built without the argument reports `unknown`. Setting `VERSION` at runtime overrides the stamp. Images built by this repo's CI are stamped with `git describe --tags --always`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
 | `OTEL_SERVICE_NAME` | No | `nexusdeploy` | Service name reported in traces. Read only when tracing is enabled. |
 | `FLASK_DEBUG`, `SQLALCHEMY_ECHO` | No | on | Read only when `ENV=development`; both default to **on**. `SQLALCHEMY_ECHO` logs every SQL statement with its bind parameters, which include password hashes and emails. |
