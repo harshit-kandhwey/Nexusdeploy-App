@@ -169,7 +169,10 @@ def login():
 
     user = User.query.filter(db.func.lower(User.username) == data["username"].strip().lower()).first()
 
-    if not user or not user.check_password(data["password"]):
+    # An unknown username still costs a full password check, so timing does not reveal it.
+    password_ok = user.check_password(data["password"]) if user else User.burn_password_check(data["password"])
+
+    if not password_ok:
         # Audit failed attempts too — a trail that only records successes cannot
         # evidence a brute-force attempt. user_id is nullable, but entity_id is
         # NOT NULL, so an unknown username uses 0 as the "no such user" sentinel

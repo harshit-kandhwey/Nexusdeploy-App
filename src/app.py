@@ -140,6 +140,13 @@ def create_app(config_name="default"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=proxy_count, x_host=proxy_count)
 
     db.init_app(app)
+
+    # Make the throwaway hash used for unknown logins now, so the first such login
+    # does not take twice as long as the rest.
+    from .models.user import User
+
+    with app.app_context():
+        User.dummy_hash()
     # Absolute: gunicorn runs with --chdir src, where a relative "migrations" does not exist.
     migrate.init_app(app, db, directory=MIGRATIONS_DIR)
     jwt.init_app(app)

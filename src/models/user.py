@@ -1,9 +1,13 @@
+import secrets
 from datetime import datetime
 
 import bcrypt
 from flask import current_app
 
 from ..extensions import db
+
+# One throwaway hash per bcrypt cost, made on first use from a random password nobody knows.
+_DUMMY_HASHES = {}
 
 
 class User(db.Model):
@@ -42,6 +46,28 @@ class User(db.Model):
         self.password_hash = bcrypt.hashpw(
             password.encode("utf-8"), bcrypt.gensalt(rounds=current_app.config["BCRYPT_ROUNDS"])
         ).decode("utf-8")
+
+    @staticmethod
+    def burn_password_check(password):
+        """
+        Do the work of a real password check against a throwaway hash, and return False.
+
+        Login calls this for a username that does not exist. Without it that request
+        returns in about a millisecond while a real user's takes a full bcrypt round,
+        so the response time tells an attacker which usernames exist.
+        """
+        encoded = password.encode("utf-8")
+        if len(encoded) > 72:  # check_password skips bcrypt for these too; keep the two alike
+            return False
+        bcrypt.checkpw(encoded, User.dummy_hash())
+        return False
+
+    @staticmethod
+    def dummy_hash():
+        rounds = current_app.config["BCRYPT_ROUNDS"]
+        if rounds not in _DUMMY_HASHES:
+            _DUMMY_HASHES[rounds] = bcrypt.hashpw(secrets.token_hex(16).encode(), bcrypt.gensalt(rounds=rounds))
+        return _DUMMY_HASHES[rounds]
 
     def check_password(self, password):
         """Verify password"""
