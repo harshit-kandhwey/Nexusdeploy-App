@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 
 from celery import Celery, Task
 from flasgger import Swagger
+from flask import current_app, request
 from flask_cors import CORS
-from flask_jwt_extended import JWTManager
+from flask_jwt_extended import JWTManager, decode_token
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_migrate import Migrate
@@ -20,12 +21,55 @@ db = SQLAlchemy()
 migrate = Migrate()
 jwt = JWTManager()
 
-# Default limits apply to every route that does not set its own, so the
-# operational endpoints (/health, /ready, /metrics) are marked @limiter.exempt
-# in app.py — ECS and Prometheus poll them far above these ceilings.
-# Storage is Redis (RATELIMIT_STORAGE_URI in config.py); without it the limiter
-# silently degrades to per-process memory and the limits stop being global.
-limiter = Limiter(key_func=get_remote_address, default_limits=["200 per day", "50 per hour"])
+
+_USER_KEY_CACHE = "nexusdeploy.rate_limit_user_key"
+
+
+def user_key():
+    """
+    "user:<id>" for a request carrying a valid access token, else None.
+
+    Only the signature and expiry are checked (no database or Redis lookup), so this is cheap
+    enough to run for rate limiting, and a forged token cannot mint rate-limit keys. A token
+    that was revoked but has not expired still counts: the route rejects it, and it is limited
+    like its owner.
+    """
+    # Cached on the request's environ, not on `g`: `g` lives as long as the app context, which
+    # can span several requests (tests, or any caller that holds a context open).
+    if _USER_KEY_CACHE in request.environ:
+        return request.environ[_USER_KEY_CACHE]
+    key = None
+    header = request.headers.get("Authorization", "")
+    if header[:7].lower() == "bearer ":
+        try:
+            payload = decode_token(header[7:].strip())
+            if payload.get("type") == "access" and payload.get("sub"):
+                key = f"user:{payload['sub']}"
+        except Exception:
+            key = None
+    request.environ[_USER_KEY_CACHE] = key
+    return key
+
+
+def rate_limit_key():
+    """The user for a request with a valid access token, else the client address."""
+    return user_key() or get_remote_address()
+
+
+def default_limit():
+    """Authenticated requests get the per-user budget; everyone else the per-IP default."""
+    config = current_app.config
+    return config["RATELIMIT_PER_USER"] if user_key() else config["RATELIMIT_DEFAULT"]
+
+
+# Requests without a valid access token share per-IP limits (RATELIMIT_DEFAULT); a request with
+# one is counted per user instead (RATELIMIT_PER_USER), so people behind one shared address do
+# not use up each other's budget. Routes that set their own limit (login, register) keep it,
+# counted per user when there is one and per IP otherwise.
+# Not applied to the operational endpoints, which are marked @limiter.exempt in app.py: ECS and
+# Prometheus poll them far above these ceilings. Storage is Redis (RATELIMIT_STORAGE_URI in
+# config.py); without it the limiter silently degrades to per-process memory.
+limiter = Limiter(key_func=rate_limit_key, default_limits=[default_limit])
 cors = CORS()
 redis_client = None
 swagger = Swagger()

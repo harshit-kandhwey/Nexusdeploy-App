@@ -69,6 +69,8 @@ The app refuses to start and logs every missing variable at once.
 | `MAX_CONTENT_LENGTH` | No | `1048576` | Largest accepted request body in bytes (at least 1024). A larger body gets `413 {"error": "Request body too large", "max_bytes": N}`. |
 | `BCRYPT_ROUNDS` | No | `12` | Password-hashing cost, 4 to 20; each +1 doubles the time to hash and to check a password. Production requires at least 10. Existing hashes keep their own cost and keep working. |
 | `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | No | `3600` | Access-token lifetime, at least 60. |
+| `RATELIMIT_DEFAULT` | No | `200 per day;50 per hour` | Per-IP limits for requests without a valid access token. |
+| `RATELIMIT_PER_USER` | No | `1000 per hour` | Per-user limits for requests with one. |
 | `LOGIN_LOCKOUT_THRESHOLD` | No | `5` | Consecutive failed logins for a username before it is locked; `0` disables lockout (0 to 100). |
 | `LOGIN_LOCKOUT_BASE_SECONDS` | No | `60` | Length of the first lock; it doubles with each further failure (1 to 3600). |
 | `LOGIN_LOCKOUT_MAX_SECONDS` | No | `900` | Cap on a lock, and how long a quiet username keeps its failure count (not below the base; up to 86400). |
@@ -165,7 +167,7 @@ Roles: `admin`, `manager`, `developer`. Every mutation writes to `audit_logs`. T
 
 ### Rate limits
 
-Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, register 5/hour). Keys use the request's remote address.
+Two budgets. A request **without** a valid access token is counted per client IP against `RATELIMIT_DEFAULT` (default `200 per day;50 per hour`). A request **with** one is counted per user against `RATELIMIT_PER_USER` (default `1000 per hour`, a starting value, not a measured one), whatever address it comes from: two people behind one shared address no longer spend each other's budget, and one user cannot multiply their budget by changing address. Only a token with a valid signature, not expired, of the access type counts as a user; a forged, expired or refresh token is limited as anonymous, so nobody can mint their own rate-limit keys. Routes with their own limit (`login` 10/min, `register` 5/hour) keep it, per user when there is one and otherwise per IP. The operational endpoints are exempt. Both variables take Flask-Limiter syntax, several limits separated by `;` (`100 per minute;2000 per hour`); an invalid value stops startup. **Change from earlier builds:** authenticated requests used to share the per-IP 50-per-hour budget; behind a shared address, set `RATELIMIT_DEFAULT` for anonymous traffic and `TRUSTED_PROXY_COUNT` so client addresses are real.
 
 ### Reverse proxy / ingress requirements
 

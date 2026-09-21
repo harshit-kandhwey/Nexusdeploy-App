@@ -128,6 +128,24 @@ def create_app(config_name="default"):
         app.logger.critical("STARTUP FAILED: %s", exc)
         raise RuntimeError(f"Startup failed: {exc}") from exc
 
+    # Rate limits: per-IP defaults for anonymous requests, a per-user budget for authenticated ones.
+    from limits import parse_many
+
+    limit_errors = []
+    for var, default in (("RATELIMIT_DEFAULT", "200 per day;50 per hour"), ("RATELIMIT_PER_USER", "1000 per hour")):
+        value = (os.environ.get(var) or "").strip() or default
+        try:
+            parse_many(value)
+        except Exception:
+            limit_errors.append(
+                f"{var} is not a valid rate limit, got {value!r} (for example '100 per hour;1000 per day')"
+            )
+        app.config[var] = value
+    if limit_errors:
+        for error in limit_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in limit_errors))
+
     # Pool options do not apply to SQLite (in-memory uses one shared connection).
     if not str(app.config.get("SQLALCHEMY_DATABASE_URI") or "").startswith("sqlite"):
         engine_options, pool_errors = parse_engine_options(os.environ)
