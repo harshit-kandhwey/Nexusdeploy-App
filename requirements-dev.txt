@@ -1,0 +1,7 @@
+# Development and CI only. The Dockerfiles install requirements.txt alone, so
+# nothing here ships in an image.
+-r requirements.txt
+
+# Testing
+pytest==9.1.1
+pytest-cov==7.1.0

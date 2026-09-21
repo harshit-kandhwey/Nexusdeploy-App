@@ -61,7 +61,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
       - name: Run tests with coverage
         env:
           # TEST_DATABASE_URL, not DATABASE_URL: TestingConfig ignores DATABASE_URL by design,

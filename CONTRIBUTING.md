@@ -3,7 +3,7 @@
 ## Setup
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 docker compose up -d          # postgres + redis + api + worker + beat + redis-commander
 ```
 
@@ -30,3 +30,9 @@ flake8 . --max-line-length=120 --exclude=migrations/ && black --check . && isort
 - A model change needs `flask db migrate -m "..."`; commit the generated revision.
 - A new guard/test isn't trusted until you have watched it fail on the bug it catches (plant the bug, see red, remove it, see green).
 - Changes to the contract with the infrastructure repo (image entrypoints, env vars, health endpoints, the one-shot `src.*` tasks — see `README.md`) must land in both repos together.
+
+## Dependencies
+
+- `requirements.txt` is what the images install; `requirements-dev.txt` adds the test tools on top of it (`-r requirements.txt`), so `pytest` never ships in an image. Add a runtime library to the first and a test-only tool to the second.
+- Every version is pinned exactly. To update one, change its pin, run the suite, and build both images. Keep `boto3` and `botocore` on the same version. CI's `pip-audit` reports known vulnerabilities in `requirements.txt` without failing the build.
+- Hash pinning (`--require-hashes`) is not used.

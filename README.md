@@ -167,6 +167,7 @@ Operational endpoints: `GET /health`, `/ready`, `/metrics`.
 
 ```bash
 # tests: in-memory SQLite, and Redis on localhost:6379 (DB 15)
+pip install -r requirements-dev.txt   # adds pytest; the images never install it
 pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
 # a single test
