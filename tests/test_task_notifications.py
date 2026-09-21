@@ -23,13 +23,6 @@ DELAY_ASSIGN = "src.tasks.email_tasks.send_task_assignment_email.delay"
 DELAY_COMMENT = "src.tasks.email_tasks.send_comment_notification.delay"
 
 
-@pytest.fixture(autouse=True)
-def app_logging_enabled(app):
-    # migrations/env.py runs logging.config.fileConfig, which disables loggers that already
-    # exist (app.logger among them) for the rest of the process once any test has migrated.
-    app.logger.disabled = False
-
-
 @pytest.fixture
 def me(client, auth_headers):
     return client.get("/api/v1/auth/me", headers=auth_headers).json["id"]

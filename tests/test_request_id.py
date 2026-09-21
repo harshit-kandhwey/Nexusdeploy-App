@@ -37,9 +37,6 @@ def test_the_id_is_on_error_responses_too(client):
 
 
 def test_log_records_carry_the_request_id(app, client, caplog):
-    # A logger created here: migrations/env.py runs logging.config.fileConfig, which
-    # disables every logger that already exists (including app.logger) for the rest
-    # of the process, whichever test ran the migration first.
     logger = logging.getLogger(f"test.request_id.{id(app)}")
 
     @app.route("/_log")
