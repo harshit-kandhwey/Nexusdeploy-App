@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import bcrypt
+from flask import current_app
 
 from ..extensions import db
 
@@ -31,7 +32,9 @@ class User(db.Model):
 
     def set_password(self, password):
         """Hash and set password"""
-        self.password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+        self.password_hash = bcrypt.hashpw(
+            password.encode("utf-8"), bcrypt.gensalt(rounds=current_app.config["BCRYPT_ROUNDS"])
+        ).decode("utf-8")
 
     def check_password(self, password):
         """Verify password"""

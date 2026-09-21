@@ -65,7 +65,11 @@ The app refuses to start and logs every missing variable at once.
 | `CELERY_RESULT_BACKEND` | May embed credentials | `redis://localhost:6379/0` | Celery results |
 | `CELERY_TASK_QUEUE` | No | `celery` | Queue this deployment publishes to and its worker consumes. Set a distinct value per blue/green slot or per tenant to isolate versions. |
 | `RATELIMIT_REDIS_URL` | May embed credentials | derived from `REDIS_URL` | Rate-limit storage |
-| `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist. Empty = no cross-origin access. |
+| `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist for `/api/*`. Empty = no cross-origin access (no `Access-Control-Allow-Origin` header is sent). In production a `*` entry stops startup. |
+| `MAX_CONTENT_LENGTH` | No | `1048576` | Largest accepted request body in bytes (at least 1024). A larger body gets `413 {"error": "Request body too large", "max_bytes": N}`. |
+| `BCRYPT_ROUNDS` | No | `12` | Password-hashing cost, 4 to 20; each +1 doubles the time to hash and to check a password. Production requires at least 10. Existing hashes keep their own cost and keep working. |
+| `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | No | `3600` | Access-token lifetime, at least 60. |
+| `JWT_REFRESH_TOKEN_EXPIRES_SECONDS` | No | `2592000` | Refresh-token lifetime (30 days), at least 60 and not shorter than the access lifetime. |
 | `TRUSTED_PROXY_COUNT` | No | `0` | Number of reverse proxies in front of the app whose `X-Forwarded-For/Proto/Host` are trusted. `0` ignores those headers. A value that is not a non-negative integer stops startup. See _Reverse proxy / ingress requirements_. |
 | `DB_POOL_SIZE` | No | `5` | Connections kept open per process. At least 1. |
 | `DB_MAX_OVERFLOW` | No | `10` | Extra connections a process may open under load. At least 0. |
@@ -149,7 +153,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 - **Request ID (Current):** every response carries `X-Request-ID`. The app keeps an incoming `X-Request-ID` if it is 1 to 64 characters from `A-Z a-z 0-9 . _ -`, and otherwise generates a 32-character hex ID, so a proxy or client can supply its own trace ID. The ID appears on each log line of that request and in `audit_logs.request_id`. It is not yet propagated to Celery tasks.
 - **Client IP (Current):** rate limiting and the audit log use `request.remote_addr`. By default forwarded headers are ignored, so behind a proxy every client appears as the proxy's address and rate limits are shared across all users. Set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front of the app (for example `1` for a single ingress); the app then takes the client address from `X-Forwarded-For` counting that many hops from the right, and honours `X-Forwarded-Proto` and `X-Forwarded-Host` the same way. Anything a client put to the left of your proxies is ignored. Too high a value lets a client choose its own address; `X-Forwarded-Prefix` is never trusted.
 - Request timeout: gunicorn's `GUNICORN_TIMEOUT`, 120 s by default. Set proxy timeouts ≥ this.
-- Set a request-body limit at the proxy. Attachment upload limits are **Planned**.
+- The app rejects request bodies over `MAX_CONTENT_LENGTH` (1 MiB by default) with `413`; also set a body limit at the proxy so oversized uploads are refused before they reach the app. Attachment upload limits are **Planned** and will need a higher, per-route limit.
 - CORS is enforced by the app via `CORS_ORIGINS`; do not add a permissive CORS layer at the proxy.
 
 ## 5. Container contract

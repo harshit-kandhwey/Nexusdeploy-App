@@ -146,6 +146,53 @@ def parse_celery_options(environ):
     return options, errors
 
 
+# name -> (option, default, minimum, maximum). bcrypt's cost is exponential: each
+# +1 doubles the time to hash (and to check) a password. 12 is bcrypt's own default.
+_SECURITY_SETTINGS = {
+    "MAX_CONTENT_LENGTH": ("MAX_CONTENT_LENGTH", 1024 * 1024, 1024, None),
+    "BCRYPT_ROUNDS": ("BCRYPT_ROUNDS", 12, 4, 20),
+    "JWT_ACCESS_TOKEN_EXPIRES_SECONDS": ("access_seconds", 3600, 60, None),
+    "JWT_REFRESH_TOKEN_EXPIRES_SECONDS": ("refresh_seconds", 30 * 24 * 3600, 60, None),
+}
+PRODUCTION_MIN_BCRYPT_ROUNDS = 10
+
+
+def parse_security_options(environ, production=False, bcrypt_default=12):
+    """
+    Request-size limit, password-hashing cost and token lifetimes. Returns
+    (options, errors); every invalid value is reported, none silently defaulted.
+    In production the bcrypt cost has a floor, and a wildcard CORS origin is refused.
+    """
+    options, errors = {}, []
+    for var, (key, default, minimum, maximum) in _SECURITY_SETTINGS.items():
+        if var == "BCRYPT_ROUNDS":
+            default = bcrypt_default
+        raw = environ.get(var)
+        if raw is None or raw.strip() == "":
+            options[key] = default
+            continue
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            errors.append(f"{var} must be an integer, got {raw!r}")
+            continue
+        if value < minimum or (maximum is not None and value > maximum):
+            bound = f"between {minimum} and {maximum}" if maximum is not None else f"at least {minimum}"
+            errors.append(f"{var} must be {bound}, got {value}")
+            continue
+        options[key] = value
+    if "access_seconds" in options and "refresh_seconds" in options:
+        if options["refresh_seconds"] < options["access_seconds"]:
+            errors.append("JWT_REFRESH_TOKEN_EXPIRES_SECONDS must not be shorter than JWT_ACCESS_TOKEN_EXPIRES_SECONDS")
+    if production:
+        rounds = options.get("BCRYPT_ROUNDS")
+        if rounds is not None and rounds < PRODUCTION_MIN_BCRYPT_ROUNDS:
+            errors.append(f"BCRYPT_ROUNDS must be at least {PRODUCTION_MIN_BCRYPT_ROUNDS} in production")
+        if "*" in [o.strip() for o in environ.get("CORS_ORIGINS", "").split(",")]:
+            errors.append("CORS_ORIGINS must list origins explicitly in production, not '*'")
+    return options, errors
+
+
 def is_disposable_test_database(uri):
     """
     True only for a database the test suite may create and drop tables in:

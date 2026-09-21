@@ -1,6 +1,7 @@
 import logging
 import os
 import time
+from datetime import timedelta
 
 from flask import Flask, jsonify
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
@@ -12,6 +13,7 @@ from .config import (
     is_disposable_test_database,
     parse_celery_options,
     parse_engine_options,
+    parse_security_options,
     parse_trusted_proxy_count,
     redact_url,
     secret_problems,
@@ -96,6 +98,21 @@ def create_app(config_name="default"):
             app.logger.critical("STARTUP FAILED: %s", error)
         raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in celery_errors))
     app.config["CELERY_OPTIONS"] = celery_options
+
+    security, security_errors = parse_security_options(
+        os.environ,
+        production=config_name == "production",
+        # Testing hashes at bcrypt's minimum cost: the suite creates hundreds of users.
+        bcrypt_default=4 if config_name == "testing" else 12,
+    )
+    if security_errors:
+        for error in security_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in security_errors))
+    app.config["MAX_CONTENT_LENGTH"] = security["MAX_CONTENT_LENGTH"]
+    app.config["BCRYPT_ROUNDS"] = security["BCRYPT_ROUNDS"]
+    app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=security["access_seconds"])
+    app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=security["refresh_seconds"])
 
     # Pool options do not apply to SQLite (in-memory uses one shared connection).
     if not str(app.config.get("SQLALCHEMY_DATABASE_URI") or "").startswith("sqlite"):
@@ -289,6 +306,10 @@ def create_app(config_name="default"):
             ),
             200,
         )
+
+    @app.errorhandler(413)
+    def payload_too_large(error):
+        return jsonify({"error": "Request body too large", "max_bytes": app.config["MAX_CONTENT_LENGTH"]}), 413
 
     @app.errorhandler(404)
     def not_found(error):
