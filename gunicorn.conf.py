@@ -61,6 +61,10 @@ graceful_timeout = _values["graceful_timeout"]
 accesslog = "-"
 errorlog = "-"
 loglevel = "info"
+# gunicorn's control socket (for the gunicornc CLI, unused here) is created under the
+# home directory, which is read-only when the root filesystem is: the boot logged an
+# ERROR and carried on. Nothing uses it, so turn it off.
+control_socket_disable = True
 
 # Must be set before any worker imports the app: prometheus_client picks its storage
 # when it is first imported, and the app defines its metrics at import time.

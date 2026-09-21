@@ -70,3 +70,7 @@ def test_every_invalid_value_is_reported_at_once(monkeypatch):
 
     message = str(exc.value)
     assert "WEB_CONCURRENCY" in message and "GUNICORN_THREADS" in message and "GUNICORN_GRACEFUL_TIMEOUT" in message
+
+
+def test_the_control_socket_is_off_so_a_read_only_home_causes_no_error():
+    assert load().control_socket_disable is True
