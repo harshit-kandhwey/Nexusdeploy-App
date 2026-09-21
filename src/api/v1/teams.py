@@ -6,7 +6,7 @@ from ...extensions import db
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
-from ...utils.decorators import role_required
+from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
 from . import api_v1
 
@@ -25,8 +25,14 @@ def get_teams():
       200:
         description: List of teams
     """
+    _, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
     page, per_page = parse_pagination(request.args)
-    teams = Team.query.order_by(Team.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    teams = Team.query.order_by(Team.created_at.desc()).paginate(
+        page=page, per_page=per_page, error_out=False
+    )
     return (
         jsonify(
             {
@@ -44,6 +50,10 @@ def get_teams():
 @jwt_required()
 def get_team(team_id):
     """Get team by ID"""
+    _, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
     team = db.get_or_404(Team, team_id)
     return jsonify(team.to_dict()), 200
 
