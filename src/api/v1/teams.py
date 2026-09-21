@@ -50,7 +50,7 @@ def get_teams():
 @jwt_required()
 def get_team(team_id):
     """Get team by ID"""
-    team = Team.query.get_or_404(team_id)
+    team = db.get_or_404(Team, team_id)
     return jsonify(team.to_dict()), 200
 
 
@@ -109,7 +109,7 @@ def create_team():
 @role_required(["admin"])
 def update_team(team_id):
     """Update team (admin only)"""
-    team = Team.query.get_or_404(team_id)
+    team = db.get_or_404(Team, team_id)
 
     try:
         data = get_json_body(request, required=True)

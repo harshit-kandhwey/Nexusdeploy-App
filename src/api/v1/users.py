@@ -92,7 +92,7 @@ def get_user(user_id):
     if error_response:
         return error_response
     current_user_id = current_user.id
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     # Only include email for admins/managers or the user themselves
     include_email = current_user.role in ("admin", "manager") or current_user_id == user_id
     return jsonify(user.to_dict(include_email=include_email)), 200
@@ -106,7 +106,7 @@ def update_user(user_id):
     if error_response:
         return error_response
     current_user_id = current_user.id
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     # Users can only update themselves; admins can update anyone
     if current_user_id != user_id and current_user.role != "admin":
@@ -180,7 +180,7 @@ def update_user(user_id):
 @role_required(["admin"])
 def delete_user(user_id):
     """Deactivate a user (admin only) — soft delete"""
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     conflict = _last_admin_conflict(user, user.role, False)
     if conflict:
         return conflict

@@ -149,7 +149,7 @@ def get_task(task_id):
     if error_response:
         return error_response
 
-    task = Task.query.get_or_404(task_id)
+    task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
@@ -300,7 +300,7 @@ def update_task(task_id):
         return error_response
 
     user_id = user.id
-    task = Task.query.get_or_404(task_id)
+    task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
@@ -406,7 +406,7 @@ def delete_task(task_id):
         return error_response
 
     user_id = user.id
-    task = Task.query.get_or_404(task_id)
+    task = db.get_or_404(Task, task_id)
 
     # role_required already gate-kept admin/manager, but a manager may only act
     # within their own team — otherwise a manager of one team can delete another

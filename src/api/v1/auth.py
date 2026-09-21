@@ -238,7 +238,7 @@ def refresh():
         description: Account disabled
     """
     user_id = int(get_jwt_identity())
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user or not user.is_active:
         return jsonify({"error": "Account is disabled"}), 403
     access_token = create_access_token(identity=str(user_id), additional_claims={"tv": user.token_version})
