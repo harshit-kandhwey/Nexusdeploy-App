@@ -130,6 +130,10 @@ def update_user(user_id):
 
     if "password" in data:
         user.set_password(data["password"])
+        # A new password ends every session opened with the old one, including the
+        # caller's own when they change theirs: whoever held the old password (or a
+        # stolen token) must not stay signed in. The user logs in again.
+        user.token_version += 1
 
     # Only admins may change roles or active status
     if current_user.role == "admin":
