@@ -193,6 +193,23 @@ def parse_security_options(environ, production=False, bcrypt_default=12):
     return options, errors
 
 
+def parse_metrics_port(raw):
+    """
+    METRICS_PORT: an internal port on which the gunicorn master serves /metrics.
+    None (unset or empty) keeps /metrics on the public port. Anything but an
+    integer in 1024..65535 other than 5000 raises ValueError.
+    """
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        port = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"METRICS_PORT must be an integer, got {raw!r}") from None
+    if not 1024 <= port <= 65535 or port == 5000:
+        raise ValueError(f"METRICS_PORT must be between 1024 and 65535 and not 5000, got {port}")
+    return port
+
+
 def is_disposable_test_database(uri):
     """
     True only for a database the test suite may create and drop tables in:

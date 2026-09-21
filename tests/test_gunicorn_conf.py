@@ -11,6 +11,11 @@ VARS = ("WEB_CONCURRENCY", "GUNICORN_THREADS", "GUNICORN_TIMEOUT", "GUNICORN_GRA
 def clean_env(monkeypatch):
     for name in VARS:
         monkeypatch.delenv(name, raising=False)
+    # gunicorn.conf.py defaults this variable at import. setenv-then-delenv makes
+    # monkeypatch remove it again at teardown, so it cannot leak into other tests
+    # (the /metrics endpoint changes behaviour when it is set).
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", "unused")
+    monkeypatch.delenv("PROMETHEUS_MULTIPROC_DIR")
 
 
 def load():

@@ -84,6 +84,8 @@ The app refuses to start and logs every missing variable at once.
 | `GUNICORN_THREADS` | No | `2` | api only: threads per worker. Requests served at once = workers x threads. |
 | `GUNICORN_TIMEOUT` | No | `120` | api only: seconds a worker may spend on one request before it is killed. |
 | `GUNICORN_GRACEFUL_TIMEOUT` | No | `30` | api only: seconds workers get to finish in-flight requests after `SIGTERM`. Keep the orchestrator's termination grace period longer. |
+| `METRICS_PORT` | No | _(unset)_ | api only: serve `/metrics` on this internal port (1024 to 65535, not 5000) from the gunicorn master, and return `404` for `/metrics` on port 5000. |
+| `PROMETHEUS_MULTIPROC_DIR` | No | `<tmp>/nexusdeploy-prometheus` | api only: where gunicorn workers keep their metric files. Must be writable; wiped at gunicorn start. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
@@ -122,7 +124,7 @@ Base path for the API: `/api/v1`. JSON in, JSON out. Authentication is `Authoriz
 | `GET /health` | `200` only if the database **and** Redis respond, else `503`. Body: `{status, database, redis, version, environment}` | Dependency health, monitoring, smoke tests |
 | `GET /live` | Always `200 {"alive": true}`. Touches no dependency. | Liveness probe |
 | `GET /ready` | `200` only if the database and Redis respond **and** the schema is at the migration head this build ships; else `503`. Body: `{ready, database, redis, migrations}` where `migrations` is `at_head`, `ahead`, `behind` or `unknown`. `ahead` (the database is at a revision this build does not know, as after a rollback to an older image) counts as ready because migrations are expand-only. | Readiness probe, traffic gating |
-| `GET /metrics` | Prometheus text format | Prometheus scrape |
+| `GET /metrics` | Prometheus text format, aggregated across the api's worker processes. Returns `404` on the public port when `METRICS_PORT` is set (it is then served on that internal port). | Prometheus scrape |
 | `GET /` | Service info | Sanity check |
 | `GET /apidocs` | Swagger UI, only if `ENABLE_SWAGGER=true` | Humans |
 
@@ -262,7 +264,7 @@ Give each slot its own `CELERY_TASK_QUEUE`. Each slot's worker is then the only 
 
 ## 7. Observability
 
-- **Metrics** (`/metrics`): `app_requests_total{method,endpoint,status}`, `app_request_latency_seconds{endpoint}`. Note: gunicorn runs multiple processes and multiprocess-mode Prometheus is **not** configured, so each scrape sees one worker's counters. Treat metric values as approximate until this is fixed (**Planned**).
+- **Metrics** (`/metrics`): `app_requests_total{method,endpoint,status}`, `app_request_latency_seconds{endpoint}`. **Aggregated across gunicorn's worker processes** (Prometheus multiprocess mode): each worker writes to files under `PROMETHEUS_MULTIPROC_DIR` (default `<tmp>/nexusdeploy-prometheus`, wiped when gunicorn starts) and a scrape sums them, so every scrape sees all workers' counts. Verified in the built image with 2 workers: after 40 requests every scrape reported 40. The directory must be writable, so a read-only root filesystem needs a writable `/tmp` (or set `PROMETHEUS_MULTIPROC_DIR` to a writable path). Only the api exposes these metrics; the worker and beat do not. There are no queue-depth metrics yet (**Planned**, K4).
 - **Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP/HTTP). Flask, SQLAlchemy, Redis and Celery are instrumented. It is identical for api, worker and beat.
 - **Logs:** stdout. Passwords in DB/Redis URLs are redacted where the app logs them.
 - **Audit trail:** the `audit_logs` table, including failed logins.
@@ -272,7 +274,7 @@ Give each slot its own `CELERY_TASK_QUEUE`. Each slot's worker is then the only 
 - Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `JWT_SECRET_KEY` invalidates all sessions.
 - Give the app the **least-privilege** DB role (`DB_APP_USER`); keep master credentials out of long-running pods.
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
-- Keep `/metrics` off the public internet.
+- **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.
 - Leave `ENABLE_SWAGGER` off in production unless deliberately exposed.
 
 ## 9. Compatibility and change policy

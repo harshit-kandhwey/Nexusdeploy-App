@@ -4,7 +4,7 @@ import time
 from datetime import timedelta
 
 from flask import Flask, jsonify
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest, multiprocess
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -13,6 +13,7 @@ from .config import (
     is_disposable_test_database,
     parse_celery_options,
     parse_engine_options,
+    parse_metrics_port,
     parse_security_options,
     parse_trusted_proxy_count,
     redact_url,
@@ -113,6 +114,12 @@ def create_app(config_name="default"):
     app.config["BCRYPT_ROUNDS"] = security["BCRYPT_ROUNDS"]
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=security["access_seconds"])
     app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=security["refresh_seconds"])
+
+    try:
+        app.config["METRICS_PORT"] = parse_metrics_port(os.environ.get("METRICS_PORT"))
+    except ValueError as exc:
+        app.logger.critical("STARTUP FAILED: %s", exc)
+        raise RuntimeError(f"Startup failed: {exc}") from exc
 
     # Pool options do not apply to SQLite (in-memory uses one shared connection).
     if not str(app.config.get("SQLALCHEMY_DATABASE_URI") or "").startswith("sqlite"):
@@ -291,6 +298,13 @@ def create_app(config_name="default"):
     @app.route("/metrics")
     @limiter.exempt
     def metrics():
+        if app.config["METRICS_PORT"]:
+            # Served on the internal port by the gunicorn master; not on the public one.
+            return jsonify({"error": "Not found"}), 404
+        if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+            registry = CollectorRegistry()
+            multiprocess.MultiProcessCollector(registry)
+            return generate_latest(registry), 200, {"Content-Type": CONTENT_TYPE_LATEST}
         return generate_latest(), 200, {"Content-Type": CONTENT_TYPE_LATEST}
 
     @app.route("/")
