@@ -1,7 +1,6 @@
-from datetime import datetime
-
 from ..extensions import db
 from ..request_id import current_request_id
+from .types import UTCDateTime, utcnow
 
 
 class AuditLog(db.Model):
@@ -19,7 +18,7 @@ class AuditLog(db.Model):
     request_id = db.Column(db.String(64), default=current_request_id)
     ip_address = db.Column(db.String(45))
     user_agent = db.Column(db.String(255))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    created_at = db.Column(UTCDateTime, default=utcnow, index=True)
 
     user = db.relationship("User")
 

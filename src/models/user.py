@@ -1,10 +1,10 @@
 import secrets
-from datetime import datetime
 
 import bcrypt
 from flask import current_app
 
 from ..extensions import db
+from .types import UTCDateTime, utcnow
 
 # One throwaway hash per bcrypt cost, made on first use from a random password nobody knows.
 _DUMMY_HASHES = {}
@@ -24,8 +24,8 @@ class User(db.Model):
     # Embedded in every JWT as the "tv" claim; bumping it revokes all of the
     # user's outstanding access and refresh tokens at once.
     token_version = db.Column(db.Integer, nullable=False, default=0, server_default="0")
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(UTCDateTime, default=utcnow)
+    updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
     team_id = db.Column(db.Integer, db.ForeignKey("teams.id"))

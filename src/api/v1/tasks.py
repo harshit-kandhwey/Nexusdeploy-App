@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 
@@ -7,6 +5,7 @@ from ...extensions import db
 from ...models.audit_log import AuditLog
 from ...models.project import Project
 from ...models.task import Task
+from ...models.types import utcnow
 from ...models.user import User
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
@@ -345,7 +344,7 @@ def update_task(task_id):
         changes["status"] = {"old": old_status, "new": data["status"]}
 
         if data["status"] == "done" and not task.completed_at:
-            task.completed_at = datetime.utcnow()
+            task.completed_at = utcnow()
 
     if "priority" in data:
         changes["priority"] = {"old": task.priority, "new": data["priority"]}

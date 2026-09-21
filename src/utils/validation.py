@@ -8,7 +8,7 @@ into a clean JSON error response.
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 # Allowed values, mirroring the columns they guard (see models/task.py and
 # models/project.py). Kept here so the API layer is the single place that
@@ -144,9 +144,13 @@ def parse_datetime(value, field):
     if not isinstance(value, str):
         raise ValidationError(f"{field} must be an ISO-8601 datetime string")
     try:
-        return datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value)
     except ValueError as exc:
-        raise ValidationError(f"{field} must be a valid ISO-8601 datetime (e.g. 2026-01-31T14:30:00)") from exc
+        raise ValidationError(f"{field} must be a valid ISO-8601 datetime (e.g. 2026-01-31T14:30:00Z)") from exc
+    # A value without an offset is taken to be UTC; one with an offset is converted to UTC.
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def resolve_entity(session, model, entity_id, field):

@@ -1,6 +1,5 @@
-from datetime import datetime
-
 from ..extensions import db
+from .types import UTCDateTime, utcnow
 
 
 class Task(db.Model):
@@ -20,10 +19,10 @@ class Task(db.Model):
     assignee_id = db.Column(db.Integer, db.ForeignKey("users.id"))
 
     # Dates
-    due_date = db.Column(db.DateTime)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    completed_at = db.Column(db.DateTime)
+    due_date = db.Column(UTCDateTime)
+    created_at = db.Column(UTCDateTime, default=utcnow)
+    updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    completed_at = db.Column(UTCDateTime)
 
     # Relationships
     project = db.relationship("Project", back_populates="tasks")

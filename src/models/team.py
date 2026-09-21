@@ -1,6 +1,5 @@
-from datetime import datetime
-
 from ..extensions import db
+from .types import UTCDateTime, utcnow
 
 
 class Team(db.Model):
@@ -9,8 +8,8 @@ class Team(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False, unique=True)
     description = db.Column(db.Text)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(UTCDateTime, default=utcnow)
+    updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
     members = db.relationship("User", back_populates="team")

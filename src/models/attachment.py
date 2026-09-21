@@ -1,6 +1,5 @@
-from datetime import datetime
-
 from ..extensions import db
+from .types import UTCDateTime, utcnow
 
 
 class Attachment(db.Model):
@@ -13,7 +12,7 @@ class Attachment(db.Model):
     s3_key = db.Column(db.String(500), nullable=False)  # S3 object key
     task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=False)
     uploaded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(UTCDateTime, default=utcnow)
 
     # Relationships
     task = db.relationship("Task", back_populates="attachments")
