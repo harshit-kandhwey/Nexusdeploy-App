@@ -122,6 +122,10 @@ def init_celery(app):
         # no call-site changes needed. See
         # docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
         task_default_queue=app.config["CELERY_TASK_QUEUE"],
+        # The API imports its tasks lazily inside view functions, so nothing in a worker
+        # process would ever register them and every message would be discarded as an
+        # unregistered task. A worker imports these modules at start-up.
+        imports=("src.tasks.email_tasks",),
         # Acknowledge after the task finishes, and put it back if the worker process
         # dies mid-task (OOM kill, pod eviction, hard time limit), so a lost worker
         # does not lose the task. The price is at-least-once delivery: tasks must be
