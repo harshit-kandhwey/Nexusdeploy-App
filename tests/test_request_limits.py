@@ -37,6 +37,9 @@ def test_defaults():
         "access_seconds": 3600,
         "refresh_seconds": 30 * 24 * 3600,
         "refresh_reuse_grace": 10,
+        "lockout_threshold": 5,
+        "lockout_base": 60,
+        "lockout_max": 900,
     }
 
 

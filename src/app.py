@@ -106,6 +106,8 @@ def create_app(config_name="default"):
         production=config_name == "production",
         # Testing hashes at bcrypt's minimum cost: the suite creates hundreds of users.
         bcrypt_default=4 if config_name == "testing" else 12,
+        # Off in tests unless a test turns it on: the counters live in Redis and would carry over.
+        lockout_default=0 if config_name == "testing" else 5,
     )
     if security_errors:
         for error in security_errors:
@@ -116,6 +118,9 @@ def create_app(config_name="default"):
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=security["access_seconds"])
     app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=security["refresh_seconds"])
     app.config["REFRESH_REUSE_GRACE_SECONDS"] = security["refresh_reuse_grace"]
+    app.config["LOGIN_LOCKOUT_THRESHOLD"] = security["lockout_threshold"]
+    app.config["LOGIN_LOCKOUT_BASE_SECONDS"] = security["lockout_base"]
+    app.config["LOGIN_LOCKOUT_MAX_SECONDS"] = security["lockout_max"]
 
     try:
         app.config["METRICS_PORT"] = parse_metrics_port(os.environ.get("METRICS_PORT"))

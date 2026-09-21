@@ -154,11 +154,14 @@ _SECURITY_SETTINGS = {
     "JWT_ACCESS_TOKEN_EXPIRES_SECONDS": ("access_seconds", 3600, 60, None),
     "JWT_REFRESH_TOKEN_EXPIRES_SECONDS": ("refresh_seconds", 30 * 24 * 3600, 60, None),
     "REFRESH_REUSE_GRACE_SECONDS": ("refresh_reuse_grace", 10, 0, 300),
+    "LOGIN_LOCKOUT_THRESHOLD": ("lockout_threshold", 5, 0, 100),
+    "LOGIN_LOCKOUT_BASE_SECONDS": ("lockout_base", 60, 1, 3600),
+    "LOGIN_LOCKOUT_MAX_SECONDS": ("lockout_max", 900, 1, 86400),
 }
 PRODUCTION_MIN_BCRYPT_ROUNDS = 10
 
 
-def parse_security_options(environ, production=False, bcrypt_default=12):
+def parse_security_options(environ, production=False, bcrypt_default=12, lockout_default=5):
     """
     Request-size limit, password-hashing cost and token lifetimes. Returns
     (options, errors); every invalid value is reported, none silently defaulted.
@@ -168,6 +171,8 @@ def parse_security_options(environ, production=False, bcrypt_default=12):
     for var, (key, default, minimum, maximum) in _SECURITY_SETTINGS.items():
         if var == "BCRYPT_ROUNDS":
             default = bcrypt_default
+        if var == "LOGIN_LOCKOUT_THRESHOLD":
+            default = lockout_default
         raw = environ.get(var)
         if raw is None or raw.strip() == "":
             options[key] = default
@@ -185,6 +190,8 @@ def parse_security_options(environ, production=False, bcrypt_default=12):
     if "access_seconds" in options and "refresh_seconds" in options:
         if options["refresh_seconds"] < options["access_seconds"]:
             errors.append("JWT_REFRESH_TOKEN_EXPIRES_SECONDS must not be shorter than JWT_ACCESS_TOKEN_EXPIRES_SECONDS")
+    if "lockout_base" in options and "lockout_max" in options and options["lockout_max"] < options["lockout_base"]:
+        errors.append("LOGIN_LOCKOUT_MAX_SECONDS must not be shorter than LOGIN_LOCKOUT_BASE_SECONDS")
     if production:
         rounds = options.get("BCRYPT_ROUNDS")
         if rounds is not None and rounds < PRODUCTION_MIN_BCRYPT_ROUNDS:

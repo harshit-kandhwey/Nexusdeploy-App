@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from ...extensions import db, limiter, redis_client
 from ...models.audit_log import AuditLog
 from ...models.user import User
-from ...services import sessions
+from ...services import lockout, sessions
 from ...utils.decorators import get_current_user_or_401
 from ...utils.validation import (
     FULL_NAME_MAX,
@@ -168,7 +168,19 @@ def login():
     except ValidationError as e:
         return jsonify({"error": e.message}), 400
 
-    user = User.query.filter(db.func.lower(User.username) == data["username"].strip().lower()).first()
+    name = lockout.name_key(data["username"])
+    config = current_app.config
+
+    # Checked before the password: a correct guess after the lock starts must gain nothing.
+    # The same for a real and an unknown username, so this does not reveal which exist.
+    locked_for = lockout.seconds_locked(name, current_app.logger)
+    if locked_for:
+        response = jsonify({"error": "Too many failed login attempts. Try again later.", "retry_after": locked_for})
+        response.status_code = 429
+        response.headers["Retry-After"] = str(locked_for)
+        return response
+
+    user = User.query.filter(db.func.lower(User.username) == name).first()
 
     # An unknown username still costs a full password check, so timing does not reveal it.
     password_ok = user.check_password(data["password"]) if user else User.burn_password_check(data["password"])
@@ -189,11 +201,32 @@ def login():
             user_agent=request.user_agent.string,
         )
         db.session.add(audit)
+        newly_locked = lockout.register_failure(
+            name,
+            config["LOGIN_LOCKOUT_THRESHOLD"],
+            config["LOGIN_LOCKOUT_BASE_SECONDS"],
+            config["LOGIN_LOCKOUT_MAX_SECONDS"],
+            current_app.logger,
+        )
+        if newly_locked:
+            db.session.add(
+                AuditLog(
+                    user_id=user.id if user else None,
+                    action="login_locked",
+                    entity_type="auth",
+                    entity_id=user.id if user else 0,
+                    changes={"username": data["username"], "locked_seconds": newly_locked},
+                    ip_address=request.remote_addr,
+                    user_agent=request.user_agent.string,
+                )
+            )
         db.session.commit()
         return jsonify({"error": "Invalid credentials"}), 401
 
     if not user.is_active:
         return jsonify({"error": "Account is disabled"}), 403
+
+    lockout.reset(name, current_app.logger)
 
     # Every login starts a token family; see services/sessions.py.
     claims = {"tv": user.token_version, "fid": sessions.new_family_id()}
