@@ -23,6 +23,7 @@ from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate
 from .otel import instrument, setup_tracing
 from .request_id import LOG_FORMAT, init_request_id
 from .services import sessions
+from .utils.validation import ValidationError
 
 # Defined at module level so they survive across requests; exposed at /metrics.
 REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
@@ -373,6 +374,13 @@ def create_app(config_name="default"):
             ),
             200,
         )
+
+    @app.errorhandler(ValidationError)
+    def invalid_request(error):
+        body = {"error": error.message}
+        if error.errors:
+            body["errors"] = error.errors
+        return jsonify(body), 400
 
     @app.errorhandler(413)
     def payload_too_large(error):

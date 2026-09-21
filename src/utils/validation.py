@@ -21,11 +21,15 @@ USER_ROLES = ("admin", "manager", "developer")
 
 
 class ValidationError(Exception):
-    """Raised when request data fails validation. Carries the client-facing message."""
+    """
+    Raised when request data fails validation. Carries the client-facing message and, when
+    a schema produced it, a map of field name to message.
+    """
 
-    def __init__(self, message):
+    def __init__(self, message, errors=None):
         super().__init__(message)
         self.message = message
+        self.errors = errors
 
 
 def get_json_body(request, required=False):
@@ -125,8 +129,12 @@ def validate_choice(value, allowed, field):
 
 
 def parse_int(value, field):
-    """Coerce to int or raise. Booleans are rejected — bool is an int subclass in Python."""
-    if isinstance(value, bool):
+    """
+    Coerce to int or raise. Booleans are rejected (bool is an int subclass in Python), and so are
+    floats with a fractional part or no finite value: int() would truncate 1.9 to 1, and 1e999
+    (JSON parses it to infinity) would raise OverflowError, a 500.
+    """
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
         raise ValidationError(f"{field} must be an integer")
     try:
         return int(value)
