@@ -58,6 +58,19 @@ class Text(_Field):
         )
 
 
+class String(_Field):
+    """Any string, unchanged. `message` replaces the default "<field> must be a string"."""
+
+    def __init__(self, message=None, **kwargs):
+        super().__init__(**kwargs)
+        self.message = message
+
+    def _check(self, value, attr):
+        if not isinstance(value, str):
+            raise ValidationError(self.message or f"{attr} must be a string")
+        return value
+
+
 class Choice(_Field):
     def __init__(self, allowed, **kwargs):
         super().__init__(**kwargs)

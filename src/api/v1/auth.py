@@ -15,18 +15,10 @@ from sqlalchemy.exc import IntegrityError
 from ...extensions import db, limiter, redis_client
 from ...models.audit_log import AuditLog
 from ...models.user import User
+from ...schemas import load_body
+from ...schemas.auth import Login, Register
 from ...services import lockout, sessions
 from ...utils.decorators import get_current_user_or_401
-from ...utils.validation import (
-    FULL_NAME_MAX,
-    ValidationError,
-    get_json_body,
-    require_fields,
-    validate_email,
-    validate_password,
-    validate_text,
-    validate_username,
-)
 from . import api_v1
 
 
@@ -76,17 +68,8 @@ def register():
       409:
         description: Email or username already registered
     """
-    try:
-        data = get_json_body(request, required=True)
-        require_fields(data, "email", "username", "password")
-        email = validate_email(data["email"])
-        username = validate_username(data["username"])
-        validate_password(data["password"], current_app.config["MIN_PASSWORD_LENGTH"])
-        full_name = validate_text(
-            data.get("full_name", ""), "full_name", FULL_NAME_MAX, required=False, allow_null=True
-        )
-    except ValidationError as e:
-        return jsonify({"error": e.message}), 400
+    data = load_body(Register)
+    email, username, full_name = data["email"], data["username"], data["full_name"]
 
     # Compared case-insensitively: rows written before identifiers were lowercased may
     # still be mixed case (the migration lowercases them, the code does not rely on it).
@@ -160,13 +143,7 @@ def login():
       401:
         description: Invalid credentials
     """
-    try:
-        data = get_json_body(request, required=True)
-        require_fields(data, "username", "password")
-        if not isinstance(data["username"], str) or not isinstance(data["password"], str):
-            raise ValidationError("username and password must be strings")
-    except ValidationError as e:
-        return jsonify({"error": e.message}), 400
+    data = load_body(Login)
 
     name = lockout.name_key(data["username"])
     config = current_app.config
