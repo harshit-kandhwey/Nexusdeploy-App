@@ -32,7 +32,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Alembic migrations with concurrency-safe upgrade | Current |
 | Attachments, notifications, scheduled jobs, search, webhooks, analytics | Planned |
 | Pluggable storage / email / search backends (cloud-neutral) | Planned |
-| Proxy-aware config (trusted hop count) | Planned |
+| Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Partial: exists, but does not create the schema yet, so run `python -m src.init_db` against it first |
 
@@ -144,6 +144,7 @@ Everything is an environment variable. Production fails fast at startup and list
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | No | Celery (default Redis) |
 | `CELERY_TASK_QUEUE` | No | Queue name for this deployment or slot |
 | `CORS_ORIGINS` | No | Comma-separated allowed browser origins |
+| `TRUSTED_PROXY_COUNT` | No | Reverse proxies whose forwarded headers are trusted (default `0`) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | Enables tracing |
 
 The complete reference, including database-init and seed variables, is in [docs/INTEGRATION.md](docs/INTEGRATION.md#3-configuration-environment-variables).

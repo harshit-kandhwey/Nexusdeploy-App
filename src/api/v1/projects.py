@@ -18,18 +18,12 @@ from . import api_v1
 
 
 def _get_real_ip():
-    """Return client IP address.
+    """Return the client IP address.
 
-    Behind a load balancer, configure Flask's ProxyFix middleware in app.py:
-        from werkzeug.middleware.proxy_fix import ProxyFix
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
-
-    With ProxyFix configured, request.remote_addr is already set to the real
-    client IP by the time this runs — no manual X-Forwarded-For parsing needed.
-    Without ProxyFix, reading X-Forwarded-For directly is an IP spoofing risk
-    because any client can set that header.
-
-    For this project (ECS behind no public ALB), remote_addr is safe as-is.
+    Behind a reverse proxy, set TRUSTED_PROXY_COUNT to the number of trusted
+    hops: create_app then wraps the app in ProxyFix, and request.remote_addr is
+    already the real client. Never read X-Forwarded-For here; any client can
+    set that header.
     """
     return request.remote_addr
 

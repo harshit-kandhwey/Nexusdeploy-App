@@ -25,6 +25,24 @@ def _get_cors_origins():
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+def parse_trusted_proxy_count(raw):
+    """
+    Number of reverse proxies in front of the app whose forwarded headers are
+    trusted. Unset or empty means 0: forwarded headers are ignored, so a client
+    cannot pick its own address. Anything but a non-negative integer raises
+    ValueError, so a typo never silently widens (or drops) the trust.
+    """
+    if raw is None or raw.strip() == "":
+        return 0
+    try:
+        count = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"TRUSTED_PROXY_COUNT must be a non-negative integer, got {raw!r}") from None
+    if count < 0:
+        raise ValueError(f"TRUSTED_PROXY_COUNT must be a non-negative integer, got {raw!r}")
+    return count
+
+
 def is_disposable_test_database(uri):
     """
     True only for a database the test suite may create and drop tables in:

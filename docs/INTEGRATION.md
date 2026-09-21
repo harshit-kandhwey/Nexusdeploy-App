@@ -66,6 +66,7 @@ The app refuses to start and logs every missing variable at once.
 | `CELERY_TASK_QUEUE` | No | `celery` | Queue this deployment publishes to and its worker consumes. Set a distinct value per blue/green slot or per tenant to isolate versions. |
 | `RATELIMIT_REDIS_URL` | May embed credentials | derived from `REDIS_URL` | Rate-limit storage |
 | `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist. Empty = no cross-origin access. |
+| `TRUSTED_PROXY_COUNT` | No | `0` | Number of reverse proxies in front of the app whose `X-Forwarded-For/Proto/Host` are trusted. `0` ignores those headers. A value that is not a non-negative integer stops startup. See _Reverse proxy / ingress requirements_. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `VERSION` | No | `unknown` | Reported by `/`, `/health`. Set to the image tag / git SHA. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
@@ -131,7 +132,7 @@ Defaults: 200/day and 50/hour per client, plus per-route limits (login 10/min, r
 ### Reverse proxy / ingress requirements
 
 - The app is served by gunicorn on plain HTTP, port `5000`. Terminate TLS at the proxy.
-- **Client IP:** rate limiting and the audit log use `request.remote_addr`. The app does **not** yet trust forwarded headers, so behind a proxy every client currently appears as the proxy's IP, and rate limits become shared across all users. Forwarded-header support (`X-Forwarded-For/Proto/Host`) with a configurable trusted-proxy count is **Planned**; until then, put the proxy in a mode that preserves the source IP, or accept the limitation.
+- **Client IP (Current):** rate limiting and the audit log use `request.remote_addr`. By default forwarded headers are ignored, so behind a proxy every client appears as the proxy's address and rate limits are shared across all users. Set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front of the app (for example `1` for a single ingress); the app then takes the client address from `X-Forwarded-For` counting that many hops from the right, and honours `X-Forwarded-Proto` and `X-Forwarded-Host` the same way. Anything a client put to the left of your proxies is ignored. Too high a value lets a client choose its own address; `X-Forwarded-Prefix` is never trusted.
 - Request timeout: gunicorn `--timeout 120`. Set proxy timeouts ≥ this.
 - Set a request-body limit at the proxy. Attachment upload limits are **Planned**.
 - CORS is enforced by the app via `CORS_ORIGINS`; do not add a permissive CORS layer at the proxy.

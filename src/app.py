@@ -1,11 +1,13 @@
 import logging
+import os
 import time
 
 from flask import Flask, jsonify
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from sqlalchemy import text
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .config import config, is_disposable_test_database, redact_url
+from .config import config, is_disposable_test_database, parse_trusted_proxy_count, redact_url
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .otel import instrument, setup_tracing
 
@@ -56,10 +58,24 @@ def create_app(config_name="default"):
                 "Production startup failed. Missing environment variables:\n" + "\n".join(f"  - {v}" for v in missing)
             )
 
+    # Forwarded headers are trusted only for as many hops as the deployment
+    # declares; with none, X-Forwarded-For is ignored and remote_addr stays the
+    # peer, so rate limits and audit rows cannot be steered by a client.
+    try:
+        proxy_count = parse_trusted_proxy_count(os.environ.get("TRUSTED_PROXY_COUNT"))
+    except ValueError as exc:
+        app.logger.critical("STARTUP FAILED: %s", exc)
+        raise RuntimeError(f"Startup failed: {exc}") from exc
+    app.config["TRUSTED_PROXY_COUNT"] = proxy_count
+
     # Before db.init_app(): SQLAlchemy instrumentation patches engine
     # creation itself, so it must run before Flask-SQLAlchemy creates one.
     setup_tracing()
     instrument(app)
+
+    if proxy_count:
+        # Outermost wrapper, so tracing and everything below see the real client.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=proxy_count, x_host=proxy_count)
 
     db.init_app(app)
     migrate.init_app(app, db)
