@@ -25,6 +25,26 @@ services:
       timeout: 3s
       retries: 5
 
+  # One-shot: creates the schema and seeds the demo users, then exits. The
+  # workloads below wait for it, so `docker compose up` yields a usable stack.
+  init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["-m", "src.init_db"]
+    restart: "no"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/nexusdeploy
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - ENV=development
+      - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
+      - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -43,8 +63,8 @@ services:
       - AWS_REGION=us-east-1
       - S3_BUCKET=nexusdeploy-attachments-local
     depends_on:
-      postgres:
-        condition: service_healthy
+      init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:
@@ -54,8 +74,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    volumes:
-      - .:/app # For development hot-reload
 
   worker:
     build:
@@ -71,13 +89,12 @@ services:
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - AWS_REGION=us-east-1
       - S3_BUCKET=nexusdeploy-attachments-local
+      - SKIP_INIT_DB=true
     depends_on:
-      postgres:
-        condition: service_healthy
+      init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-    volumes:
-      - .:/app
 
   beat:
     build:
@@ -95,12 +112,16 @@ services:
       - ENV=development
       - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
+      - SKIP_INIT_DB=true
     depends_on:
+      init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
   redis-commander:
-    image: rediscommander/redis-commander:latest
+    # Pinned by digest: the project publishes no version tags, only `latest`.
+    image: rediscommander/redis-commander@sha256:19cd0c49f418779fa2822a0496c5e6516d0c792effc39ed20089e6268477e40a
     environment:
       - REDIS_HOSTS=local:redis:6379
     ports:

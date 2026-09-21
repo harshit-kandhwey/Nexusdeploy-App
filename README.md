@@ -34,7 +34,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Pluggable storage / email / search backends (cloud-neutral) | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
-| `docker-compose.yml` for local development | Partial: exists, but does not create the schema yet, so run `python -m src.init_db` against it first |
+| `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
 
 ## Architecture
 
@@ -128,7 +128,7 @@ To run a worker locally:
 celery -A src.celery_worker:celery worker --loglevel=info
 ```
 
-A `docker-compose.yml` (Postgres, Redis, api, worker, beat, redis-commander) exists but does not yet run the schema initialiser, so run `python -m src.init_db` against it yourself for now. Adding an init service, MinIO and MailHog is planned.
+`docker compose up` brings up the whole stack from `docker-compose.yml` (Postgres, Redis, init, api, worker, beat, redis-commander): a one-shot `init` service creates the schema and seeds the demo users, and the api, worker and beat wait for it. The source is not mounted, so rebuild after a code change (`docker compose up --build`). MinIO and MailHog are planned.
 
 ## Configuration
 

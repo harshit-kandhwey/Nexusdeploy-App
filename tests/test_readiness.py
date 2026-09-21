@@ -105,3 +105,14 @@ def test_unreadable_migration_scripts_are_not_ready(migrated_app):
 
     assert response.status_code == 503
     assert response.json["migrations"] == "unknown"
+
+
+def test_ready_does_not_depend_on_the_working_directory(migrated_app, monkeypatch, tmp_path):
+    """The api image runs gunicorn with --chdir src, so a relative migrations path is not found."""
+    monkeypatch.chdir(tmp_path)
+
+    with patch.dict("src.readiness._head", {}, clear=True):
+        response = _ready(migrated_app)
+
+    assert response.status_code == 200
+    assert response.json["migrations"] == "at_head"

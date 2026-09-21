@@ -15,6 +15,8 @@ from .otel import instrument, setup_tracing
 REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
 REQUEST_LATENCY = Histogram("app_request_latency_seconds", "HTTP request latency in seconds", ["endpoint"])
 
+MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "migrations")
+
 
 def create_app(config_name="default"):
     """Application factory"""
@@ -78,7 +80,8 @@ def create_app(config_name="default"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=proxy_count, x_host=proxy_count)
 
     db.init_app(app)
-    migrate.init_app(app, db)
+    # Absolute: gunicorn runs with --chdir src, where a relative "migrations" does not exist.
+    migrate.init_app(app, db, directory=MIGRATIONS_DIR)
     jwt.init_app(app)
     limiter.init_app(app)
 

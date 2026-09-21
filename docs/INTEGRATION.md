@@ -224,7 +224,7 @@ This repo ships images only; the chart and cluster configuration are owned by [K
 
 ### docker-compose / VM / on-prem
 
-Run `api`, `worker`, `beat`, Postgres and Redis. The repo's root `docker-compose.yml` is a development file (bind-mounts the source, dev secrets) and does **not** yet run the schema initialiser; run `-m src.init_db` once before use. Hardened production compose definitions are the consumer's to supply; this repo keeps only the development file.
+Run `api`, `worker`, `beat`, Postgres and Redis. The repo's root `docker-compose.yml` is a development file (dev secrets, no bind mount). It runs `-m src.init_db` in a one-shot `init` service that the api, worker and beat wait for, and sets `SKIP_INIT_DB=true` on the worker and beat. Hardened production compose definitions are the consumer's to supply; this repo keeps only the development file.
 
 ### Workers of different versions on one queue
 
