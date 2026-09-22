@@ -31,6 +31,8 @@ class User(db.Model):
     # models/notification.py) is always written regardless of these.
     notify_email_on_assignment = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     notify_email_on_comment = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    notify_email_on_due_soon = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    notify_email_on_overdue = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
 
     # Relationships
     team_id = db.Column(db.Integer, db.ForeignKey("teams.id"))
@@ -94,6 +96,8 @@ class User(db.Model):
             "created_at": self.created_at.isoformat(),
             "notify_email_on_assignment": self.notify_email_on_assignment,
             "notify_email_on_comment": self.notify_email_on_comment,
+            "notify_email_on_due_soon": self.notify_email_on_due_soon,
+            "notify_email_on_overdue": self.notify_email_on_overdue,
         }
         if include_email:
             data["email"] = self.email
