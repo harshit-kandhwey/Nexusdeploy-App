@@ -7,6 +7,7 @@ changed when it moved.
 """
 
 import os
+import tempfile
 from datetime import timedelta
 
 from .auth import MIN_SECRET_LENGTH, PRODUCTION_MIN_BCRYPT_ROUNDS, parse_security_options, secret_problems
@@ -91,6 +92,14 @@ class Config:
     SMTP_USER = os.environ.get("SMTP_USER") or None
     SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD") or None
     SMTP_USE_TLS = _env_flag("SMTP_USE_TLS", default=False)
+
+    # Malware scanning: SCAN_BACKEND selects the adapter (src/adapters/scan/).
+    # "none" (the default) reports every upload clean without scanning it —
+    # fine for local dev, not for a real deployment. "clamav" speaks clamd's
+    # INSTREAM protocol directly (no client library needed).
+    SCAN_BACKEND = (os.environ.get("SCAN_BACKEND") or "none").strip().lower()
+    CLAMAV_HOST = os.environ.get("CLAMAV_HOST") or "localhost"
+    CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT") or 3310)
 
     # flask-limiter >= 3 reads RATELIMIT_STORAGE_URI. The old RATELIMIT_STORAGE_URL
     # spelling was dropped in 4.x, where it is silently ignored — the limiter then
@@ -194,6 +203,11 @@ class TestingConfig(Config):
     # environments, and the suite drops every table it creates.
     SQLALCHEMY_DATABASE_URI = os.environ.get("TEST_DATABASE_URL") or "sqlite:///:memory:"
     REDIS_URL = "redis://localhost:6379/15"
+
+    # The local storage backend's default root is a repo-relative directory
+    # (./var/storage); tests instead write to the OS temp dir, so a run never
+    # leaves files behind in the working tree.
+    STORAGE_LOCAL_ROOT = os.path.join(tempfile.gettempdir(), "nexusdeploy-test-storage")
 
     # Fixed test-only keys. Without these the suite cannot run unless the caller
     # happens to export SECRET_KEY/JWT_SECRET_KEY — CI does, a developer running

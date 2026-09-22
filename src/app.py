@@ -138,6 +138,8 @@ def create_app(config_name="default"):
         adapter_errors.append(f"STORAGE_BACKEND must be 'local' or 's3', got {app.config['STORAGE_BACKEND']!r}")
     if app.config["EMAIL_BACKEND"] not in ("console", "smtp"):
         adapter_errors.append(f"EMAIL_BACKEND must be 'console' or 'smtp', got {app.config['EMAIL_BACKEND']!r}")
+    if app.config["SCAN_BACKEND"] not in ("none", "clamav"):
+        adapter_errors.append(f"SCAN_BACKEND must be 'none' or 'clamav', got {app.config['SCAN_BACKEND']!r}")
     if adapter_errors:
         for error in adapter_errors:
             app.logger.critical("STARTUP FAILED: %s", error)
