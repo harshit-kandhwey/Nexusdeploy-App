@@ -14,6 +14,7 @@ from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
 from .db import is_disposable_test_database, parse_engine_options
 from .obs import _get_cors_origins, parse_metrics_port, parse_trusted_proxy_count, redact_url
+from .storage import resolve_s3_settings
 
 __all__ = [
     "MIN_SECRET_LENGTH",
@@ -26,6 +27,7 @@ __all__ = [
     "parse_metrics_port",
     "parse_trusted_proxy_count",
     "redact_url",
+    "resolve_s3_settings",
     "Config",
     "DevelopmentConfig",
     "ProductionConfig",
@@ -72,14 +74,12 @@ class Config:
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
 
-    AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
-    S3_BUCKET = os.environ.get("S3_BUCKET", "nexusdeploy-attachments")
-
     # Object storage: STORAGE_BACKEND selects the adapter (src/adapters/storage/).
-    # "local" needs nothing else; "s3" also reads AWS_REGION/S3_BUCKET above and,
-    # optionally, S3_ENDPOINT_URL for an S3-compatible service (MinIO, R2, ...).
+    # "local" needs nothing else; "s3" also reads STORAGE_S3_REGION/STORAGE_S3_BUCKET
+    # below and, optionally, S3_ENDPOINT_URL for an S3-compatible service (MinIO, R2, ...).
     STORAGE_BACKEND = (os.environ.get("STORAGE_BACKEND") or "local").strip().lower()
     STORAGE_LOCAL_ROOT = os.environ.get("STORAGE_LOCAL_ROOT") or "./var/storage"
+    STORAGE_S3_REGION, STORAGE_S3_BUCKET = resolve_s3_settings(os.environ)
     S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL") or None
 
     # Email: EMAIL_BACKEND selects the adapter (src/adapters/email/). "console"

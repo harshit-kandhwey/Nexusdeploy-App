@@ -100,7 +100,7 @@ The app refuses to start and logs every missing variable at once.
 | `STORAGE_BACKEND` | No | `local` | Selects the storage adapter (`src/adapters/storage/`): `local` (filesystem, zero extra infrastructure) or `s3` (AWS S3 or any S3-compatible service). Validated at startup; an unknown value fails fast. **No API endpoint uses either backend yet** — attachments (F1) is what will. |
 | `STORAGE_LOCAL_ROOT` | No | `./var/storage` | `local` backend only: the directory objects are written under. |
 | `S3_ENDPOINT_URL` | No | _(unset, real AWS)_ | `s3` backend only: point at an S3-compatible service (MinIO, R2, ...) instead of AWS. |
-| `AWS_REGION`, `S3_BUCKET` | No | `us-east-1`, `nexusdeploy-attachments` | `s3` backend only. |
+| `STORAGE_S3_REGION`, `STORAGE_S3_BUCKET` | No | `us-east-1`, `nexusdeploy-attachments` | `s3` backend only. **Deprecated aliases** `AWS_REGION`, `S3_BUCKET` are read as a fallback when the `STORAGE_S3_*` name is unset, kept for one release; the `STORAGE_S3_*` name wins when both are set. |
 | `EMAIL_BACKEND` | No | `console` | Selects the email adapter (`src/adapters/email/`): `console` (logs instead of sending) or `smtp`. Validated at startup; an unknown value fails fast. **Not yet used by the existing email tasks** (`src/tasks/email_tasks.py`), which are still log-only stubs — this is the adapter notifications (F2) will call. |
 | `EMAIL_FROM_ADDR` | No | `no-reply@nexusdeploy.local` | `smtp` backend only: the `From` address. |
 | `SMTP_HOST`, `SMTP_PORT` | No | `localhost`, `25` | `smtp` backend only. |
@@ -109,7 +109,7 @@ The app refuses to start and logs every missing variable at once.
 
 **Sensitive:** **Secret** = a credential or signing key. **May embed credentials** = a URL that can carry a password in its userinfo (the app redacts these when it logs them). **No** = plain configuration. Treat the first two kinds as secrets.
 
-The storage and email adapters are scaffolding (X2): built, startup-validated and covered by a contract-test suite that runs against every implementation (`tests/adapters/`, MinIO and MailHog in CI), but nothing in the API calls either one yet. `AWS_REGION`/`S3_BUCKET` alone (without `STORAGE_BACKEND=s3`) do nothing: the app starts fine with them unset.
+The storage and email adapters are scaffolding (X2): built, startup-validated and covered by a contract-test suite that runs against every implementation (`tests/adapters/`, MinIO and MailHog in CI), but nothing in the API calls either one yet. `STORAGE_S3_REGION`/`STORAGE_S3_BUCKET` alone (without `STORAGE_BACKEND=s3`) do nothing: the app starts fine with them unset. `src/services/s3_service.py` (`S3Service`), an earlier, unused S3 helper, was removed in X3 — `S3StorageBackend` replaces it.
 
 ### Database initialisation (`init_db`)
 

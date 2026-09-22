@@ -26,8 +26,8 @@ def _build(app):
         from .s3 import S3StorageBackend
 
         return S3StorageBackend(
-            bucket=app.config["S3_BUCKET"],
-            region=app.config["AWS_REGION"],
+            bucket=app.config["STORAGE_S3_BUCKET"],
+            region=app.config["STORAGE_S3_REGION"],
             endpoint_url=app.config.get("S3_ENDPOINT_URL"),
         )
     raise ValueError(f"Unknown STORAGE_BACKEND: {backend!r}")

@@ -60,8 +60,8 @@ services:
       - VERSION=local-dev
       - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
-      - AWS_REGION=us-east-1
-      - S3_BUCKET=nexusdeploy-attachments-local
+      - STORAGE_S3_REGION=us-east-1
+      - STORAGE_S3_BUCKET=nexusdeploy-attachments-local
     depends_on:
       init:
         condition: service_completed_successfully
@@ -87,8 +87,8 @@ services:
       - ENV=development
       - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
-      - AWS_REGION=us-east-1
-      - S3_BUCKET=nexusdeploy-attachments-local
+      - STORAGE_S3_REGION=us-east-1
+      - STORAGE_S3_BUCKET=nexusdeploy-attachments-local
       - SKIP_INIT_DB=true
     depends_on:
       init:
