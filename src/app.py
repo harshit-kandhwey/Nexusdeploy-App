@@ -77,7 +77,7 @@ def create_app(config_name="default"):
             problems.append(
                 "SQLALCHEMY_DATABASE_URI (set via DATABASE_URL env var) — "
                 "without this the app has no database. "
-                "Check that ECS Secrets Manager injection is configured correctly."
+                "Check that the orchestrator's secret injection is configured correctly."
             )
 
         if problems:
