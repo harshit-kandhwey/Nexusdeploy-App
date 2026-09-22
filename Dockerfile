@@ -2,7 +2,7 @@
 # Compilers live here and nowhere else — gcc/build headers never reach the
 # shipped image. --target=/opt/deps, not a venv: a venv breaks across base
 # images. See docs/design-decisions.md#distroless-runtime-images.
-FROM python:3.11-slim AS builder
+FROM python:3.13-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -15,9 +15,9 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
-# Distroless, not python:3.11-slim: no shell, no package manager, no curl.
+# Distroless, not python:3.13-slim: no shell, no package manager, no curl.
 # See docs/design-decisions.md#distroless-runtime-images.
-FROM gcr.io/distroless/python3-debian12:nonroot
+FROM gcr.io/distroless/python3-debian13:nonroot
 
 COPY --from=builder /opt/deps /opt/deps
 ENV PYTHONPATH=/opt/deps \
@@ -44,7 +44,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
 EXPOSE 5000
 
 # ── Entry point explanation ───────────────────────────────────────────────────
-# No ENTRYPOINT override — the distroless base's own python3.11 is kept, and
+# No ENTRYPOINT override — the distroless base's own python3 is kept, and
 # CMD below is its arguments. See docs/design-decisions.md#distroless-runtime-images.
 #
 # --chdir src        → Gunicorn changes into /app/src before starting.

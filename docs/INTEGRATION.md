@@ -184,7 +184,7 @@ Two budgets. A request **without** a valid access token is counted per client IP
 
 | Item | Value |
 | --- | --- |
-| Base | `gcr.io/distroless/python3-debian12:nonroot` (no shell, no package manager, no curl) |
+| Base | `gcr.io/distroless/python3-debian13:nonroot (Python 3.13)` (no shell, no package manager, no curl) |
 | User | uid/gid `65532` (non-root) |
 | API port | `5000` |
 | Entrypoint | The distroless Python interpreter. **A command override must start with `-m <module>` or a script path, never `python`.** |

@@ -2,7 +2,7 @@
 # Identical to the API builder — same requirements.txt (shared layer cache)
 # and same --target=/opt/deps, not a venv, reasoning. See
 # docs/design-decisions.md#distroless-runtime-images.
-FROM python:3.11-slim AS builder
+FROM python:3.13-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -15,10 +15,10 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
-# Distroless, not python:3.11-slim — no curl, no shell (ECS Exec drops into
+# Distroless, not python:3.13-slim — no curl, no shell (ECS Exec drops into
 # a python3 REPL instead once it exists). See
 # docs/design-decisions.md#distroless-runtime-images.
-FROM gcr.io/distroless/python3-debian12:nonroot
+FROM gcr.io/distroless/python3-debian13:nonroot
 
 COPY --from=builder /opt/deps /opt/deps
 ENV PYTHONPATH=/opt/deps \
@@ -43,7 +43,7 @@ LABEL org.opencontainers.image.version=${VERSION}
 COPY --chown=65532:65532 entrypoint_worker.py /entrypoint_worker.py
 
 # ── Entry point explanation ───────────────────────────────────────────────────
-# No ENTRYPOINT override — distroless's own python3.11 is kept, and CMD's
+# No ENTRYPOINT override — distroless's own python3 is kept, and CMD's
 # elements are its arguments. See docs/design-decisions.md#distroless-runtime-images.
 #
 # entrypoint_worker.py runs init_db before starting Celery.

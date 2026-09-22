@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  PYTHON_VERSION: "3.11"
+  PYTHON_VERSION: "3.13"
 
 jobs:
   # Docs-only changes skip the expensive jobs. Skipped jobs count as passed in ci-summary.

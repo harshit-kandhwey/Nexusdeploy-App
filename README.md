@@ -104,7 +104,7 @@ Infra repos consume this repo only as container images and the documented contra
 
 ## Quick start
 
-Requires Python 3.11+, PostgreSQL (or SQLite for a quick look) and Redis.
+Requires Python 3.12 or 3.13, PostgreSQL (or SQLite for a quick look) and Redis.
 
 ```bash
 pip install -r requirements.txt

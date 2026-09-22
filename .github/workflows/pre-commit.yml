@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.11"
+  PYTHON_VERSION: "3.13"
   PRE_COMMIT_VERSION: "4.6.2"
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.18.4
 
