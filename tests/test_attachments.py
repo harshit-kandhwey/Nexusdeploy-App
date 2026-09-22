@@ -1,0 +1,267 @@
+"""
+F1: attachment upload, list, download and delete. Upload validates size and MIME type,
+stores via the StorageBackend, and queues a scan (Celery) after the commit. Download is
+refused unless scan_status is "clean" -- the quarantine-until-scanned rule.
+"""
+
+import io
+from unittest.mock import patch
+
+import pytest
+
+from src.extensions import db
+from src.models.attachment import Attachment
+from src.models.project import Project
+from src.models.task import Task
+from src.models.team import Team
+from src.models.user import User
+from src.utils.validation import ATTACHMENT_MAX_BYTES
+
+DELAY = "src.tasks.scan_tasks.scan_attachment.delay"
+
+
+@pytest.fixture
+def world(app, client, auth_headers, admin_headers):
+    """A task in testuser's team, and a second team with its own manager (outsider)."""
+    with app.app_context():
+        team = Team.query.first()
+        project = Project(name="P", team_id=team.id)
+        db.session.add(project)
+        db.session.commit()
+        creator = User.query.filter_by(username="testuser").first()
+        task = Task(title="T", project_id=project.id, creator_id=creator.id)
+        db.session.add(task)
+        db.session.commit()
+        task_id = task.id
+
+        other = Team(name="Other")
+        db.session.add(other)
+        db.session.commit()
+        outsider = User(email="om@x.com", username="outsider", full_name="OM", team_id=other.id)
+        outsider.set_password("password123")
+        db.session.add(outsider)
+        db.session.commit()
+    login = client.post("/api/v1/auth/login", json={"username": "outsider", "password": "password123"})
+    return {
+        "task_id": task_id,
+        "h": auth_headers,
+        "admin_h": admin_headers,
+        "outsider_h": {"Authorization": f'Bearer {login.json["access_token"]}'},
+    }
+
+
+def _upload(client, w, headers=None, filename="doc.pdf", content_type="application/pdf", content=b"%PDF-1.4 fake"):
+    data = {"file": (io.BytesIO(content), filename, content_type)} if filename else {}
+    return client.post(
+        f"/api/v1/tasks/{w['task_id']}/attachments",
+        data=data,
+        headers=headers or w["h"],
+        content_type="multipart/form-data",
+    )
+
+
+# ── upload ────────────────────────────────────────────────────────────────────
+
+
+def test_upload_creates_a_pending_attachment_and_queues_the_scan(client, world):
+    with patch(DELAY) as mock_delay:
+        r = _upload(client, world)
+
+    assert r.status_code == 201
+    assert r.json["scan_status"] == "pending"
+    assert r.json["filename"] == "doc.pdf"
+    assert r.json["mime_type"] == "application/pdf"
+    mock_delay.assert_called_once_with(r.json["id"])
+
+
+def test_upload_rejects_a_disallowed_mime_type(client, world):
+    with patch(DELAY):
+        r = _upload(client, world, filename="script.exe", content_type="application/x-msdownload")
+
+    assert r.status_code == 400
+    assert "not allowed" in r.json["error"]
+
+
+def test_upload_rejects_a_file_over_the_size_limit(client, world):
+    with patch(DELAY):
+        r = _upload(client, world, content=b"x" * (ATTACHMENT_MAX_BYTES + 1))
+
+    assert r.status_code == 400
+    assert "exceeds" in r.json["error"]
+
+
+def test_upload_rejects_an_empty_file(client, world):
+    with patch(DELAY):
+        r = _upload(client, world, content=b"")
+
+    assert r.status_code == 400
+    assert "empty" in r.json["error"]
+
+
+def test_upload_requires_a_file(client, world):
+    r = client.post(
+        f"/api/v1/tasks/{world['task_id']}/attachments",
+        data={},
+        headers=world["h"],
+        content_type="multipart/form-data",
+    )
+
+    assert r.status_code == 400
+    assert "file is required" in r.json["error"]
+
+
+def test_upload_is_denied_for_a_user_outside_the_task_team(client, world):
+    r = _upload(client, world, headers=world["outsider_h"])
+
+    assert r.status_code == 403
+
+
+def test_a_rejected_upload_saves_nothing(app, client, world):
+    with patch(DELAY):
+        _upload(client, world, filename="script.exe", content_type="application/x-msdownload")
+
+    with app.app_context():
+        assert Attachment.query.count() == 0
+
+
+def test_a_broker_failure_does_not_fail_a_saved_upload(client, world):
+    with patch(DELAY, side_effect=Exception("broker unreachable")):
+        r = _upload(client, world)
+
+    assert r.status_code == 201
+
+
+# ── list ─────────────────────────────────────────────────────────────────────
+
+
+def test_get_attachments_lists_uploaded_files(client, world):
+    with patch(DELAY):
+        _upload(client, world)
+
+    r = client.get(f"/api/v1/tasks/{world['task_id']}/attachments", headers=world["h"])
+
+    assert r.status_code == 200
+    assert r.json["count"] == 1
+    assert r.json["attachments"][0]["filename"] == "doc.pdf"
+
+
+def test_get_attachments_is_denied_for_a_user_outside_the_task_team(client, world):
+    r = client.get(f"/api/v1/tasks/{world['task_id']}/attachments", headers=world["outsider_h"])
+
+    assert r.status_code == 403
+
+
+# ── download ─────────────────────────────────────────────────────────────────
+
+
+def test_download_is_refused_while_pending(client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["h"])
+
+    assert r.status_code == 409
+    assert "scan_status=pending" in r.json["error"]
+
+
+def test_download_succeeds_once_clean(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    with app.app_context():
+        db.session.get(Attachment, attachment_id).scan_status = "clean"
+        db.session.commit()
+
+    r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["h"])
+
+    assert r.status_code == 200
+    assert r.data == b"%PDF-1.4 fake"
+
+
+def test_download_is_refused_once_infected(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    with app.app_context():
+        db.session.get(Attachment, attachment_id).scan_status = "infected"
+        db.session.commit()
+
+    r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["h"])
+
+    assert r.status_code == 409
+    assert "scan_status=infected" in r.json["error"]
+
+
+def test_download_is_denied_for_a_user_outside_the_task_team(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+    with app.app_context():
+        db.session.get(Attachment, attachment_id).scan_status = "clean"
+        db.session.commit()
+
+    r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["outsider_h"])
+
+    assert r.status_code == 403
+
+
+# ── delete ───────────────────────────────────────────────────────────────────
+
+
+def test_delete_removes_the_row(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    r = client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
+
+    assert r.status_code == 204
+    with app.app_context():
+        assert db.session.get(Attachment, attachment_id) is None
+
+
+def test_delete_removes_the_stored_object(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+    with app.app_context():
+        storage_key = db.session.get(Attachment, attachment_id).storage_key
+
+    client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
+
+    with app.app_context():
+        from src.adapters.storage import get_storage_backend
+
+        assert get_storage_backend(app).exists(storage_key) is False
+
+
+def test_delete_is_forbidden_for_a_developer(client, world):
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    r = client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["h"])
+
+    assert r.status_code == 403
+
+
+def test_delete_is_denied_for_a_manager_outside_the_task_team(app, client, world):
+    with app.app_context():
+        team = Team.query.filter_by(name="Other").first()
+        manager = User(email="mgr@x.com", username="othermgr", full_name="OM2", role="manager", team_id=team.id)
+        manager.set_password("password123")
+        db.session.add(manager)
+        db.session.commit()
+    login = client.post("/api/v1/auth/login", json={"username": "othermgr", "password": "password123"})
+    mgr_headers = {"Authorization": f'Bearer {login.json["access_token"]}'}
+
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    r = client.delete(f"/api/v1/attachments/{attachment_id}", headers=mgr_headers)
+
+    assert r.status_code == 403

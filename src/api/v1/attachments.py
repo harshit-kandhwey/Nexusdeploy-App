@@ -1,0 +1,221 @@
+import uuid
+
+from flask import current_app, jsonify, redirect, request, send_file
+from flask_jwt_extended import jwt_required
+
+from ...adapters.storage import StorageError, get_storage_backend
+from ...extensions import db
+from ...models.attachment import Attachment
+from ...models.audit_log import AuditLog
+from ...models.task import Task
+from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.validation import ATTACHMENT_ALLOWED_MIME_TYPES, ATTACHMENT_MAX_BYTES, ValidationError
+from . import api_v1
+
+
+def _check_task_access(user, task):
+    if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
+        return jsonify({"error": "Access denied"}), 403
+    return None
+
+
+@api_v1.route("/tasks/<int:task_id>/attachments", methods=["GET"])
+@jwt_required()
+def get_attachments(task_id):
+    """Get all attachments for a task"""
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    task = db.get_or_404(Task, task_id)
+    denied = _check_task_access(user, task)
+    if denied:
+        return denied
+
+    return (
+        jsonify(
+            {
+                "attachments": [a.to_dict() for a in task.attachments],
+                "count": len(task.attachments),
+            }
+        ),
+        200,
+    )
+
+
+@api_v1.route("/tasks/<int:task_id>/attachments", methods=["POST"])
+@jwt_required()
+def create_attachment(task_id):
+    """
+    Upload an attachment to a task
+    ---
+    tags:
+      - Attachments
+    security:
+      - Bearer: []
+    consumes:
+      - multipart/form-data
+    parameters:
+      - name: task_id
+        in: path
+        type: integer
+        required: true
+      - name: file
+        in: formData
+        type: file
+        required: true
+    responses:
+      201:
+        description: Attachment created; scan_status is "pending" until the scan task runs
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+    user_id = user.id
+
+    task = db.get_or_404(Task, task_id)
+    denied = _check_task_access(user, task)
+    if denied:
+        return denied
+
+    # Override the app-wide MAX_CONTENT_LENGTH (sized for JSON bodies) before
+    # Werkzeug parses the multipart body, so a request under ATTACHMENT_MAX_BYTES
+    # isn't rejected before this route even sees it. A little headroom above
+    # ATTACHMENT_MAX_BYTES for the multipart boundary/headers means a file just
+    # over the limit gets this route's own 400, not Werkzeug's bare 413 — while
+    # a wildly oversized body is still stopped by Werkzeug before it's buffered.
+    request.max_content_length = ATTACHMENT_MAX_BYTES + 8192
+
+    file = request.files.get("file")
+    if file is None or not file.filename:
+        raise ValidationError("file is required")
+
+    content_type = file.content_type or "application/octet-stream"
+    if content_type not in ATTACHMENT_ALLOWED_MIME_TYPES:
+        raise ValidationError(f"file type {content_type!r} is not allowed")
+
+    # file.content_length is the multipart part's own declared size, not always
+    # populated; measure precisely by seeking, since the allow-list check above
+    # is cheap but the size check must not trust a client-supplied header alone.
+    file.stream.seek(0, 2)
+    size = file.stream.tell()
+    file.stream.seek(0)
+    if size > ATTACHMENT_MAX_BYTES:
+        raise ValidationError(f"file exceeds the {ATTACHMENT_MAX_BYTES}-byte limit")
+    if size == 0:
+        raise ValidationError("file must not be empty")
+
+    storage_key = f"attachments/{task_id}/{uuid.uuid4()}-{file.filename}"
+    storage = get_storage_backend()
+    try:
+        storage.upload(storage_key, file.stream, content_type=content_type)
+    except StorageError as e:
+        current_app.logger.error("attachment upload failed: %s", e)
+        return jsonify({"error": "Could not store the file"}), 502
+
+    attachment = Attachment(
+        filename=file.filename,
+        file_size=size,
+        mime_type=content_type,
+        storage_key=storage_key,
+        task_id=task_id,
+        uploaded_by=user_id,
+    )
+    db.session.add(attachment)
+    db.session.flush()
+
+    audit = AuditLog(
+        user_id=user_id,
+        action="created",
+        entity_type="attachment",
+        entity_id=attachment.id,
+        changes={"filename": attachment.filename, "task_id": task_id},
+        ip_address=request.remote_addr,
+    )
+    db.session.add(audit)
+    db.session.commit()
+
+    # After the commit: the row (and the uploaded object) must exist before the
+    # scan task can find them. A broker failure must not fail a saved upload —
+    # the attachment stays "pending" and is simply never scanned automatically.
+    from ...tasks.scan_tasks import scan_attachment
+
+    try:
+        scan_attachment.delay(attachment.id)
+    except Exception:
+        current_app.logger.exception("Could not queue the scan for attachment %s", attachment.id)
+
+    return jsonify(attachment.to_dict()), 201
+
+
+@api_v1.route("/attachments/<int:attachment_id>/download", methods=["GET"])
+@jwt_required()
+def download_attachment(attachment_id):
+    """Download an attachment. Refused unless it has been scanned clean."""
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    attachment = db.get_or_404(Attachment, attachment_id)
+    denied = _check_task_access(user, attachment.task)
+    if denied:
+        return denied
+
+    if attachment.scan_status != "clean":
+        return jsonify({"error": f"File is not available for download (scan_status={attachment.scan_status})"}), 409
+
+    storage = get_storage_backend()
+    url = storage.download_url(attachment.storage_key)
+    if url:
+        return redirect(url)
+
+    try:
+        fileobj = storage.open(attachment.storage_key)
+    except StorageError as e:
+        current_app.logger.error("attachment download failed: %s", e)
+        return jsonify({"error": "Could not retrieve the file"}), 502
+
+    return send_file(
+        fileobj,
+        mimetype=attachment.mime_type,
+        download_name=attachment.filename,
+        as_attachment=True,
+        conditional=False,
+    )
+
+
+@api_v1.route("/attachments/<int:attachment_id>", methods=["DELETE"])
+@jwt_required()
+@role_required(["admin", "manager"])
+def delete_attachment(attachment_id):
+    """Delete an attachment"""
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+    user_id = user.id
+
+    attachment = db.get_or_404(Attachment, attachment_id)
+    denied = _check_task_access(user, attachment.task)
+    if denied:
+        return denied
+
+    storage = get_storage_backend()
+    try:
+        storage.delete(attachment.storage_key)
+    except StorageError as e:
+        current_app.logger.error("attachment delete from storage failed: %s", e)
+        return jsonify({"error": "Could not remove the file from storage"}), 502
+
+    audit = AuditLog(
+        user_id=user_id,
+        action="deleted",
+        entity_type="attachment",
+        entity_id=attachment.id,
+        changes={"filename": attachment.filename, "task_id": attachment.task_id},
+        ip_address=request.remote_addr,
+    )
+    db.session.add(audit)
+    db.session.delete(attachment)
+    db.session.commit()
+
+    return "", 204

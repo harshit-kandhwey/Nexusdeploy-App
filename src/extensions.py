@@ -169,7 +169,7 @@ def init_celery(app):
         # The API imports its tasks lazily inside view functions, so nothing in a worker
         # process would ever register them and every message would be discarded as an
         # unregistered task. A worker imports these modules at start-up.
-        imports=("src.tasks.email_tasks",),
+        imports=("src.tasks.email_tasks", "src.tasks.scan_tasks"),
         # Acknowledge after the task finishes, and put it back if the worker process
         # dies mid-task (OOM kill, pod eviction, hard time limit), so a lost worker
         # does not lose the task. The price is at-least-once delivery: tasks must be
