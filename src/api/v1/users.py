@@ -137,6 +137,12 @@ def update_user(user_id):
     if "notify_email_on_comment" in data:
         user.notify_email_on_comment = data["notify_email_on_comment"]
 
+    if "notify_email_on_due_soon" in data:
+        user.notify_email_on_due_soon = data["notify_email_on_due_soon"]
+
+    if "notify_email_on_overdue" in data:
+        user.notify_email_on_overdue = data["notify_email_on_overdue"]
+
     if "password" in data:
         user.set_password(data["password"])
         # A new password ends every session opened with the old one, including the

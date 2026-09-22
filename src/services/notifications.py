@@ -9,6 +9,8 @@ from ..models.notification import Notification
 _EMAIL_PREFERENCE_COLUMN = {
     "task_assigned": "notify_email_on_assignment",
     "comment_added": "notify_email_on_comment",
+    "task_due_soon": "notify_email_on_due_soon",
+    "task_overdue": "notify_email_on_overdue",
 }
 
 

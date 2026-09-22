@@ -101,6 +101,11 @@ class Config:
     CLAMAV_HOST = os.environ.get("CLAMAV_HOST") or "localhost"
     CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT") or 3310)
 
+    # Beat schedule tunables (src/tasks/scheduled_tasks.py).
+    DUE_SOON_WINDOW_HOURS = int(os.environ.get("DUE_SOON_WINDOW_HOURS") or 24)
+    NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)
+    ATTACHMENT_SCAN_TIMEOUT_MINUTES = int(os.environ.get("ATTACHMENT_SCAN_TIMEOUT_MINUTES") or 60)
+
     # flask-limiter >= 3 reads RATELIMIT_STORAGE_URI. The old RATELIMIT_STORAGE_URL
     # spelling was dropped in 4.x, where it is silently ignored — the limiter then
     # falls back to in-memory storage, making every limit per-gunicorn-worker and

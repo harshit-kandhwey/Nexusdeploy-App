@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 
 from celery import Celery, Task
+from celery.schedules import crontab
 from flasgger import Swagger
 from flask import current_app, request
 from flask_cors import CORS
@@ -169,7 +170,7 @@ def init_celery(app):
         # The API imports its tasks lazily inside view functions, so nothing in a worker
         # process would ever register them and every message would be discarded as an
         # unregistered task. A worker imports these modules at start-up.
-        imports=("src.tasks.email_tasks", "src.tasks.scan_tasks"),
+        imports=("src.tasks.email_tasks", "src.tasks.scan_tasks", "src.tasks.scheduled_tasks"),
         # Acknowledge after the task finishes, and put it back if the worker process
         # dies mid-task (OOM kill, pod eviction, hard time limit), so a lost worker
         # does not lose the task. The price is at-least-once delivery: tasks must be
@@ -180,6 +181,28 @@ def init_celery(app):
         task_time_limit=options["task_time_limit"],
         worker_prefetch_multiplier=options["worker_prefetch_multiplier"],
         broker_transport_options={"visibility_timeout": options["visibility_timeout"]},
+        # F3: beat's own schedule. A single beat instance must be enforced by the
+        # orchestrator (S7) — two would each fire these on schedule, duplicating
+        # digests and purges. All four tasks are safe to run more than once
+        # anyway (each is a fresh query against current state, not a delta).
+        beat_schedule={
+            "send-due-soon-digest": {
+                "task": "tasks.send_due_soon_digest",
+                "schedule": crontab(hour=8, minute=0),
+            },
+            "flag-overdue-tasks": {
+                "task": "tasks.flag_overdue_tasks",
+                "schedule": crontab(hour=8, minute=15),
+            },
+            "purge-old-notifications": {
+                "task": "tasks.purge_old_notifications",
+                "schedule": crontab(hour=3, minute=0),
+            },
+            "cleanup-stale-attachment-scans": {
+                "task": "tasks.cleanup_stale_attachment_scans",
+                "schedule": crontab(minute="*/15"),
+            },
+        },
     )
 
     class ContextTask(celery.Task):

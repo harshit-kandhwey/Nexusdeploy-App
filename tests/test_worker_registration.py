@@ -28,8 +28,12 @@ def test_a_fresh_worker_knows_every_task_the_api_dispatches():
     """The API imports its tasks lazily inside view functions, so a worker that only imports the
     app never registered them and discarded every message with KeyError ('unregistered task')."""
     assert _registered_in_a_fresh_worker() == [
+        "tasks.cleanup_stale_attachment_scans",
+        "tasks.flag_overdue_tasks",
+        "tasks.purge_old_notifications",
         "tasks.scan_attachment",
         "tasks.send_comment_notification",
         "tasks.send_daily_digest",
+        "tasks.send_due_soon_digest",
         "tasks.send_task_assignment_email",
     ]
