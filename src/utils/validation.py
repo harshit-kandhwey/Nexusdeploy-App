@@ -19,6 +19,28 @@ TASK_PRIORITIES = ("low", "medium", "high", "critical")
 PROJECT_STATUSES = ("active", "archived", "on_hold")
 USER_ROLES = ("admin", "manager", "developer")
 
+# An attachment is quarantined at "pending" until the scan task sets it to "clean"
+# or "infected"; "error" means the scan itself failed (transient backend issue),
+# distinct from "infected" (the file itself is the problem). Only "clean" is
+# downloadable.
+SCAN_STATUSES = ("pending", "clean", "infected", "error")
+ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
+# A conservative allow-list: common office documents and images. Executables,
+# scripts and archives are deliberately excluded even before the scan runs.
+ATTACHMENT_ALLOWED_MIME_TYPES = (
+    "application/pdf",
+    "text/plain",
+    "text/csv",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+)
+
 
 class ValidationError(Exception):
     """
