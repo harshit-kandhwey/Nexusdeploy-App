@@ -27,6 +27,11 @@ class User(db.Model):
     created_at = db.Column(UTCDateTime, default=utcnow)
     updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
+    # Preferences control the email channel only; the in-app notification (see
+    # models/notification.py) is always written regardless of these.
+    notify_email_on_assignment = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    notify_email_on_comment = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+
     # Relationships
     team_id = db.Column(db.Integer, db.ForeignKey("teams.id"))
     team = db.relationship("Team", back_populates="members")
@@ -87,6 +92,8 @@ class User(db.Model):
             "is_active": self.is_active,
             "team_id": self.team_id,
             "created_at": self.created_at.isoformat(),
+            "notify_email_on_assignment": self.notify_email_on_assignment,
+            "notify_email_on_comment": self.notify_email_on_comment,
         }
         if include_email:
             data["email"] = self.email

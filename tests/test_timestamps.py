@@ -86,7 +86,7 @@ def test_every_timestamp_column_uses_the_utc_type():
     ]
 
     assert naive == []
-    assert len(aware) == 14
+    assert len(aware) == 16
 
 
 def test_the_naive_clock_is_not_used_anywhere():
