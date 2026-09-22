@@ -98,8 +98,8 @@ def test_ready_when_the_database_is_ahead_of_this_build(migrated_app):
 
 def test_unreadable_migration_scripts_are_not_ready(migrated_app):
     with (
-        patch("src.readiness._script_directory", side_effect=Exception("no scripts")),
-        patch.dict("src.readiness._head", {}, clear=True),
+        patch("src.platform.readiness._script_directory", side_effect=Exception("no scripts")),
+        patch.dict("src.platform.readiness._head", {}, clear=True),
     ):
         response = _ready(migrated_app)
 
@@ -111,7 +111,7 @@ def test_ready_does_not_depend_on_the_working_directory(migrated_app, monkeypatc
     """The api image runs gunicorn with --chdir src, so a relative migrations path is not found."""
     monkeypatch.chdir(tmp_path)
 
-    with patch.dict("src.readiness._head", {}, clear=True):
+    with patch.dict("src.platform.readiness._head", {}, clear=True):
         response = _ready(migrated_app)
 
     assert response.status_code == 200

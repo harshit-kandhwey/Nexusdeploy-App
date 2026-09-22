@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock, patch
 
-from src import queue_depth_check
+from src.cli import queue_depth_check
 
 _SLOT1_QUEUES = {"worker@host": [{"name": "tasks-staging-slot1"}]}
 
@@ -38,9 +38,9 @@ def test_main_returns_zero_when_queue_empty_and_nothing_in_flight(monkeypatch):
     mock_client.llen.return_value = 0
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
         patch(
-            "src.queue_depth_check.Celery",
+            "src.cli.queue_depth_check.Celery",
             return_value=_mock_inspect(active={"worker@host": []}, reserved={"worker@host": []}),
         ),
     ):
@@ -55,7 +55,7 @@ def test_main_returns_nonzero_when_queue_has_pending_tasks(monkeypatch):
     mock_client = MagicMock()
     mock_client.llen.return_value = 3
 
-    with patch("src.queue_depth_check.Redis.from_url", return_value=mock_client):
+    with patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client):
         assert queue_depth_check.main() == 1
 
 
@@ -63,7 +63,7 @@ def test_main_fails_on_connection_error(monkeypatch):
     monkeypatch.setenv("CELERY_BROKER_URL", "redis://10.0.0.1:6379/0")
     monkeypatch.setenv("CELERY_TASK_QUEUE", "tasks-staging-slot1")
 
-    with patch("src.queue_depth_check.Redis.from_url", side_effect=ConnectionError("refused")):
+    with patch("src.cli.queue_depth_check.Redis.from_url", side_effect=ConnectionError("refused")):
         assert queue_depth_check.main() == 1
 
 
@@ -80,9 +80,9 @@ def test_main_fails_when_task_is_active_on_this_queue(monkeypatch):
     active_task = {"id": "abc", "delivery_info": {"routing_key": "tasks-staging-slot1"}}
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
         patch(
-            "src.queue_depth_check.Celery",
+            "src.cli.queue_depth_check.Celery",
             return_value=_mock_inspect(active={"worker@host": [active_task]}, reserved={"worker@host": []}),
         ),
     ):
@@ -100,9 +100,9 @@ def test_main_ignores_active_tasks_on_a_different_queue(monkeypatch):
     other_slot_task = {"id": "abc", "delivery_info": {"routing_key": "tasks-staging-slot2"}}
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
         patch(
-            "src.queue_depth_check.Celery",
+            "src.cli.queue_depth_check.Celery",
             return_value=_mock_inspect(active={"worker@host": [other_slot_task]}, reserved={"worker@host": []}),
         ),
     ):
@@ -120,8 +120,8 @@ def test_main_fails_closed_when_no_worker_replies(monkeypatch):
     mock_client.llen.return_value = 0
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
-        patch("src.queue_depth_check.Celery", return_value=_mock_inspect(active=None, reserved=None, queues=None)),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Celery", return_value=_mock_inspect(active=None, reserved=None, queues=None)),
     ):
         assert queue_depth_check.main() == 1
 
@@ -134,8 +134,8 @@ def test_main_fails_on_inspect_error(monkeypatch):
     mock_client.llen.return_value = 0
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
-        patch("src.queue_depth_check.Celery", side_effect=RuntimeError("broker unreachable")),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Celery", side_effect=RuntimeError("broker unreachable")),
     ):
         assert queue_depth_check.main() == 1
 
@@ -152,9 +152,9 @@ def test_main_fails_closed_when_only_another_slots_worker_replies(monkeypatch):
     other = {"worker2@host": []}
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
         patch(
-            "src.queue_depth_check.Celery",
+            "src.cli.queue_depth_check.Celery",
             return_value=_mock_inspect(
                 active=other, reserved=other, queues={"worker2@host": [{"name": "tasks-staging-slot2"}]}
             ),
@@ -173,9 +173,9 @@ def test_main_fails_closed_when_target_worker_misses_a_reply(monkeypatch):
     mock_client.llen.return_value = 0
 
     with (
-        patch("src.queue_depth_check.Redis.from_url", return_value=mock_client),
+        patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client),
         patch(
-            "src.queue_depth_check.Celery",
+            "src.cli.queue_depth_check.Celery",
             return_value=_mock_inspect(active={"worker2@host": []}, reserved={"worker2@host": []}),
         ),
     ):
@@ -192,7 +192,7 @@ def test_in_flight_count_queries_reserved_before_active():
     celery_app = MagicMock()
     celery_app.control.inspect.return_value = insp
 
-    with patch("src.queue_depth_check.Celery", return_value=celery_app):
+    with patch("src.cli.queue_depth_check.Celery", return_value=celery_app):
         assert queue_depth_check._in_flight_count("redis://x", "tasks-staging-slot1") == 0
     assert order == ["reserved", "active"]
 
@@ -204,5 +204,5 @@ def test_queue_depth_counts_priority_lists():
     mock_client = MagicMock()
     mock_client.llen.side_effect = lambda key: lists.get(key, 0)
 
-    with patch("src.queue_depth_check.Redis.from_url", return_value=mock_client):
+    with patch("src.cli.queue_depth_check.Redis.from_url", return_value=mock_client):
         assert queue_depth_check._queue_depth("redis://x", "tasks-staging-slot1") == 2

@@ -2,7 +2,7 @@ import json
 import urllib.error
 from unittest.mock import MagicMock, patch
 
-from src import smoke_test
+from src.cli import smoke_test
 
 
 def _mock_response(status, body_dict):
@@ -32,7 +32,7 @@ def test_main_succeeds_on_healthy_target_and_valid_login(monkeypatch):
     health_resp = _mock_response(200, {})
     login_resp = _mock_response(200, {"access_token": "abc123"})
 
-    with patch("src.smoke_test.urllib.request.urlopen", side_effect=[health_resp, login_resp]) as mock_urlopen:
+    with patch("src.cli.smoke_test.urllib.request.urlopen", side_effect=[health_resp, login_resp]) as mock_urlopen:
         assert smoke_test.main() == 0
 
     # First call hits /health, second POSTs the login payload with the
@@ -52,7 +52,7 @@ def test_main_fails_when_health_check_is_not_200(monkeypatch):
 
     unhealthy_resp = _mock_response(503, {})
 
-    with patch("src.smoke_test.urllib.request.urlopen", return_value=unhealthy_resp):
+    with patch("src.cli.smoke_test.urllib.request.urlopen", return_value=unhealthy_resp):
         assert smoke_test.main() == 1
 
 
@@ -65,7 +65,7 @@ def test_main_fails_when_login_response_has_no_access_token(monkeypatch):
     health_resp = _mock_response(200, {})
     login_resp = _mock_response(200, {"message": "ok but no token"})
 
-    with patch("src.smoke_test.urllib.request.urlopen", side_effect=[health_resp, login_resp]):
+    with patch("src.cli.smoke_test.urllib.request.urlopen", side_effect=[health_resp, login_resp]):
         assert smoke_test.main() == 1
 
 
@@ -78,7 +78,7 @@ def test_main_fails_on_401_invalid_credentials(monkeypatch):
         url="http://10.0.0.1:5000/api/v1/auth/login", code=401, msg="Unauthorized", hdrs=None, fp=None
     )
 
-    with patch("src.smoke_test.urllib.request.urlopen", side_effect=[health_resp, unauthorized_error]):
+    with patch("src.cli.smoke_test.urllib.request.urlopen", side_effect=[health_resp, unauthorized_error]):
         assert smoke_test.main() == 1
 
 
@@ -86,5 +86,5 @@ def test_main_fails_on_connection_error(monkeypatch):
     monkeypatch.setenv("SMOKE_TEST_TARGET_URL", "http://10.0.0.1:5000")
     monkeypatch.setenv("SEED_ADMIN_PASSWORD", "correct-password")
 
-    with patch("src.smoke_test.urllib.request.urlopen", side_effect=urllib.error.URLError("connection refused")):
+    with patch("src.cli.smoke_test.urllib.request.urlopen", side_effect=urllib.error.URLError("connection refused")):
         assert smoke_test.main() == 1

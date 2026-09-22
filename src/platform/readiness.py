@@ -6,7 +6,7 @@ from alembic.util.exc import CommandError
 from flask import current_app
 from sqlalchemy import text
 
-from .extensions import db
+from ..extensions import db
 
 # Read once per process: the scripts on disk do not change while it runs.
 _head = {}

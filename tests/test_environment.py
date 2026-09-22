@@ -52,7 +52,7 @@ def test_the_reported_environment_ignores_the_env_variable(monkeypatch):
 
 def test_seeding_is_skipped_when_env_is_unset(app, monkeypatch, capsys):
     """A deploy that forgot ENV must not seed default credentials."""
-    from src.init_db import seed_sample_data
+    from src.cli.init_db import seed_sample_data
     from src.models.user import User
 
     monkeypatch.delenv("ENV", raising=False)

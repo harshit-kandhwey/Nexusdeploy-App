@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src import otel
+from src.platform import otel
 
 
 @pytest.fixture(autouse=True)

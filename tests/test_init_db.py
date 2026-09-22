@@ -4,8 +4,8 @@ import pytest
 from conftest import reset_schema
 
 from src import create_app
+from src.cli.init_db import _get_master_conn, create_app_user, create_schema, seed_sample_data
 from src.extensions import db
-from src.init_db import _get_master_conn, create_app_user, create_schema, seed_sample_data
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
@@ -19,7 +19,7 @@ def test_create_app_user_skips_when_app_user_env_unset(monkeypatch):
     the postgres superuser directly — must not even attempt a connection."""
     monkeypatch.delenv("DB_APP_USER", raising=False)
     monkeypatch.delenv("DB_APP_PASSWORD", raising=False)
-    with patch("src.init_db.psycopg2.connect") as mock_connect:
+    with patch("src.cli.init_db.psycopg2.connect") as mock_connect:
         create_app_user()
     mock_connect.assert_not_called()
 
@@ -69,7 +69,7 @@ def _setup_master_conn_mocks(monkeypatch, role_exists):
 
 def test_create_app_user_creates_when_missing(monkeypatch):
     conn, cursor = _setup_master_conn_mocks(monkeypatch, role_exists=False)
-    with patch("src.init_db.psycopg2.connect", return_value=conn):
+    with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
         create_app_user()
     # SELECT existence check + CREATE USER + 6 GRANT/ALTER statements = 8
     assert cursor.execute.call_count == 8
@@ -79,7 +79,7 @@ def test_create_app_user_creates_when_missing(monkeypatch):
 
 def test_create_app_user_skips_create_when_role_exists(monkeypatch):
     conn, cursor = _setup_master_conn_mocks(monkeypatch, role_exists=True)
-    with patch("src.init_db.psycopg2.connect", return_value=conn):
+    with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
         create_app_user()
     # One fewer call than the "create" case — no CREATE USER statement.
     assert cursor.execute.call_count == 7
@@ -90,7 +90,7 @@ def test_create_app_user_skips_create_when_role_exists(monkeypatch):
 def test_create_app_user_closes_connection_even_on_failure(monkeypatch):
     conn, cursor = _setup_master_conn_mocks(monkeypatch, role_exists=True)
     cursor.execute.side_effect = [None, RuntimeError("grant failed")]
-    with patch("src.init_db.psycopg2.connect", return_value=conn):
+    with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
         with pytest.raises(RuntimeError, match="grant failed"):
             create_app_user()
     conn.close.assert_called_once()
@@ -255,7 +255,7 @@ def test_seed_holds_advisory_lock_around_the_check_and_inserts_on_postgres(app):
 
     with (
         patch("src.extensions.db") as fake_db,
-        patch("src.init_db._seed_sample_data", side_effect=lambda a: calls.append("seed")),
+        patch("src.cli.init_db._seed_sample_data", side_effect=lambda a: calls.append("seed")),
     ):
         fake_db.engine.dialect.name = "postgresql"
         fake_db.engine.connect.return_value.__enter__.return_value = conn
@@ -267,7 +267,7 @@ def test_seed_holds_advisory_lock_around_the_check_and_inserts_on_postgres(app):
 def test_seed_treats_a_unique_violation_as_already_seeded(app, capsys):
     from sqlalchemy.exc import IntegrityError
 
-    with patch("src.init_db._seed_sample_data", side_effect=IntegrityError("stmt", {}, Exception("dup"))):
+    with patch("src.cli.init_db._seed_sample_data", side_effect=IntegrityError("stmt", {}, Exception("dup"))):
         seed_sample_data(app)  # must not raise
 
     assert "another process seeded" in capsys.readouterr().out
