@@ -33,7 +33,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Prometheus metrics, OpenTelemetry tracing, Swagger UI | Current |
 | Alembic migrations with concurrency-safe upgrade and seeding | Current |
 | Task attachments: upload, download, delete; size and MIME allow-list; malware scan before download, via a pluggable adapter (local disk or S3-compatible storage; no-op or ClamAV scanning) | Current |
-| Scheduled jobs (due-soon digest, overdue flagging, retention purge), search, webhooks, analytics | Planned |
+| Scheduled jobs: due-soon and overdue digests, notification retention purge, a self-healing re-queue for a stuck attachment scan | Current |
+| Search, webhooks, analytics | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
@@ -220,4 +221,4 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 
 ## Roadmap
 
-Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 finishes attachments and notifications (both done); scheduled jobs remain. Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
+Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 is attachments, notifications, scheduled jobs (all done) plus password reset and email verification (open). Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
