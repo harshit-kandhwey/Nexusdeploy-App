@@ -4,11 +4,12 @@ from ..extensions import celery, db
 from ..models.comment import Comment
 from ..models.task import Task
 from ..models.user import User
+from ..services.notifications import notify
 
 
 @celery.task(name="tasks.send_task_assignment_email")
 def send_task_assignment_email(task_id, user_id):
-    """Send email when a task is assigned"""
+    """Notify (in-app + email, per preference) when a task is assigned"""
     task = db.session.get(Task, task_id)
     user = db.session.get(User, user_id)
 
@@ -22,17 +23,21 @@ def send_task_assignment_email(task_id, user_id):
         current_app.logger.info(f"send_task_assignment_email: task {task_id} is no longer assigned to user {user_id}")
         return
 
-    # No real email provider is wired in yet — this only logs. Wording is
-    # deliberately "logged", not "sent", so the return value can never be
-    # mistaken for delivery evidence once a real provider lands.
+    notify(
+        user,
+        "task_assigned",
+        title=f"You were assigned: {task.title}",
+        body=f"You have been assigned to the task '{task.title}'.",
+        entity_type="task",
+        entity_id=task.id,
+    )
     # Log user_id instead of email — PII compliance (GDPR/CCPA)
-    current_app.logger.info(f"[EMAIL-STUB] Task '{task.title}' assignment logged for user_id={user.id}")
-    return f"Assignment notification logged for user_id={user.id} (no email provider configured)"
+    return f"Notified user_id={user.id} of assignment to task {task_id}"
 
 
 @celery.task(name="tasks.send_comment_notification")
 def send_comment_notification(comment_id, user_id):
-    """Send email when someone comments on your task"""
+    """Notify (in-app + email, per preference) when someone comments on your task"""
     comment = db.session.get(Comment, comment_id)
     user = db.session.get(User, user_id)
 
@@ -40,11 +45,16 @@ def send_comment_notification(comment_id, user_id):
         current_app.logger.warning(f"send_comment_notification: comment {comment_id} or user {user_id} not found")
         return
 
-    # No real email provider is wired in yet — this only logs, see the
-    # matching comment in send_task_assignment_email above.
+    notify(
+        user,
+        "comment_added",
+        title=f"New comment on '{comment.task.title}'",
+        body=comment.content,
+        entity_type="task",
+        entity_id=comment.task_id,
+    )
     # Log user_id instead of email — PII compliance (GDPR/CCPA)
-    current_app.logger.info(f"[EMAIL-STUB] New comment on task {comment.task_id} logged for user_id={user.id}")
-    return f"Comment notification logged for user_id={user.id} (no email provider configured)"
+    return f"Notified user_id={user.id} of a comment on task {comment.task_id}"
 
 
 @celery.task(name="tasks.send_daily_digest")

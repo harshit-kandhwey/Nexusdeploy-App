@@ -8,6 +8,8 @@ class UserUpdate(BodySchema):
 
     password = Password()
     full_name = Text(FULL_NAME_MAX, non_empty=False, allow_null=True)
+    notify_email_on_assignment = Boolean()
+    notify_email_on_comment = Boolean()
 
 
 class AdminUserUpdate(UserUpdate):

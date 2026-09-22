@@ -1,4 +1,5 @@
 import logging
+from unittest.mock import patch
 
 from src.extensions import db
 from src.models.comment import Comment
@@ -10,6 +11,15 @@ from src.tasks.email_tasks import send_comment_notification, send_daily_digest, 
 
 # @celery.task-decorated functions remain synchronously callable without a
 # broker — calling them directly (not .delay()) is how these are unit tested.
+#
+# get_email_backend is mocked throughout: these tests are about the task's own
+# logic (who gets notified, what the in-app row and the task's own log/return
+# value say), not about a real backend's send() implementation, which is
+# covered separately by the adapter contract tests. This also keeps a real
+# ConsoleEmailBackend's own logging (which legitimately logs the recipient
+# address — that is the whole point of a dev mail sink) from being mistaken
+# for a PII leak in the task's own code.
+GET_EMAIL_BACKEND = "src.services.notifications.get_email_backend"
 
 
 def _make_team_and_user(email="dev@example.com", username="dev", is_active=True):
@@ -35,17 +45,19 @@ def _make_task(team, user, status="todo"):
     return task
 
 
-def test_send_task_assignment_email_logs_and_returns_confirmation_without_leaking_email(app, caplog):
+def test_send_task_assignment_email_notifies_the_assignee_without_leaking_email_in_its_own_log(app, caplog):
     with app.app_context():
         team, user = _make_team_and_user()
         task = _make_task(team, user)
 
-        with caplog.at_level(logging.INFO):
+        with patch(GET_EMAIL_BACKEND) as mock_get_backend, caplog.at_level(logging.INFO):
             result = send_task_assignment_email(task.id, user.id)
 
         assert f"user_id={user.id}" in result
         assert user.email not in result
         assert user.email not in caplog.text
+        mock_get_backend.return_value.send.assert_called_once()
+        assert mock_get_backend.return_value.send.call_args.args[0] == user.email
 
 
 def test_send_task_assignment_email_missing_task_returns_none_and_warns(app, caplog):
@@ -71,7 +83,7 @@ def test_send_task_assignment_email_missing_user_returns_none_and_warns(app, cap
         assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 
-def test_send_comment_notification_logs_and_returns_confirmation_without_leaking_email(app, caplog):
+def test_send_comment_notification_notifies_without_leaking_email_in_its_own_log(app, caplog):
     with app.app_context():
         team, user = _make_team_and_user()
         task = _make_task(team, user)
@@ -79,13 +91,14 @@ def test_send_comment_notification_logs_and_returns_confirmation_without_leaking
         db.session.add(comment)
         db.session.commit()
 
-        with caplog.at_level(logging.INFO):
+        with patch(GET_EMAIL_BACKEND) as mock_get_backend, caplog.at_level(logging.INFO):
             result = send_comment_notification(comment.id, user.id)
 
         assert f"user_id={user.id}" in result
         assert user.email not in result
         assert user.email not in caplog.text
-        assert str(task.id) in caplog.text
+        mock_get_backend.return_value.send.assert_called_once()
+        assert mock_get_backend.return_value.send.call_args.args[0] == user.email
 
 
 def test_send_comment_notification_missing_comment_or_user_returns_none(app):

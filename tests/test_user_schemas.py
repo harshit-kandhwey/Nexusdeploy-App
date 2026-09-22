@@ -75,6 +75,40 @@ def test_update_password_takes_effect(client, me):
     )
 
 
+# ── update: notification preferences (F2) ────────────────────────────────────
+
+
+def test_update_can_opt_out_of_assignment_email(app, client, me):
+    r = _put(client, me, notify_email_on_assignment=False)
+
+    assert r.status_code == 200 and r.json["notify_email_on_assignment"] is False
+    assert _user(app, "testuser").notify_email_on_assignment is False
+
+
+def test_update_can_opt_out_of_comment_email(app, client, me):
+    r = _put(client, me, notify_email_on_comment=False)
+
+    assert r.status_code == 200 and r.json["notify_email_on_comment"] is False
+    assert _user(app, "testuser").notify_email_on_comment is False
+
+
+def test_notification_preferences_default_to_true(client, me):
+    r = _put(client, me)
+
+    assert r.json["notify_email_on_assignment"] is True
+    assert r.json["notify_email_on_comment"] is True
+
+
+@pytest.mark.parametrize("field", ["notify_email_on_assignment", "notify_email_on_comment"])
+def test_notification_preference_must_be_a_boolean(client, me, field):
+    r = _put(client, me, **{field: "yes"})
+
+    assert r.status_code == 400 and r.json == {
+        "error": f"{field} must be a boolean",
+        "errors": {field: f"{field} must be a boolean"},
+    }
+
+
 @pytest.mark.parametrize(
     "extra", [{"role": "admin"}, {"role": "nonsense"}, {"is_active": "nope"}, {"team_id": "abc"}, {"team_id": 99999}]
 )

@@ -14,6 +14,7 @@ from flask_jwt_extended import create_access_token, create_refresh_token
 from src.extensions import db
 from src.models.attachment import Attachment
 from src.models.comment import Comment
+from src.models.notification import Notification
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
@@ -47,6 +48,8 @@ ROUTES = {
     ("POST", "/api/v1/tasks/<int:task_id>/attachments"): ANY,
     ("GET", "/api/v1/attachments/<int:attachment_id>/download"): ANY,
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"): STAFF,
+    ("GET", "/api/v1/notifications"): ANY,
+    ("PUT", "/api/v1/notifications/<int:notification_id>/read"): ANY,
     ("GET", "/api/v1/teams"): ANY,
     ("POST", "/api/v1/teams"): ADMIN,
     ("GET", "/api/v1/teams/<int:team_id>"): ANY,
@@ -117,6 +120,8 @@ def world(app):
             scan_status="clean",
         )
         db.session.add(attachment)
+        notification = Notification(user_id=users["admin"].id, event_type="task_assigned", title="t", body="b")
+        db.session.add(notification)
         db.session.commit()
 
         def headers(user):
@@ -133,6 +138,7 @@ def world(app):
             "user_ids": {name: u.id for name, u in users.items()},
             "team_b": team_b.id,
             "attachment_id": attachment.id,
+            "notification_id": notification.id,
         }
         # The sleeper's token was issued while active; the account is disabled afterwards WITHOUT a
         # token_version bump, as a direct database change would.
