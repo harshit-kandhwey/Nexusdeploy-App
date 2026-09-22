@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 """Post-promotion smoke test.
 
-Run as a one-off ECS task (worker image, command override) inside the VPC
-against the newly promoted slot's private task IP — the ALB is disabled, so
-that address isn't reachable from the GitHub Actions runner directly. See
-docs/design-decisions.md#post-promotion-smoke-test.
+Run as a one-off task (worker image, command override) inside the private
+network, against the newly promoted slot's private address — a deployment
+that keeps the public entry point disabled during promotion means that
+address isn't reachable from a CI runner directly. See
+docs/design-decisions.md#post-promotion-smoke-test (Ephemeral-Deploy's own
+record of why this check exists there).
 
 Goes beyond `/health` (DB/Redis connectivity only): exercises the real
 login route end-to-end — password verification, JWT signing, blueprint and
 rate-limiter wiring. Login is read-only (no side effect), so this is safe
 to run on every promoted deploy, using the seeded admin account.
 
-Deliberately not run via `aws ecs execute-command`: the API/worker images
-are distroless (no shell — see #distroless-runtime-images), and ECS Exec's
-non-interactive command handling against a shell-less container is not a
-behavior this project has verified against real AWS. A `run-task` command
-override (the same mechanism already proven for `init_db`) avoids that
-uncertainty entirely.
+Deliberately not run via an interactive exec-into-container command: the
+API/worker images are distroless (no shell — see
+#distroless-runtime-images), and an orchestrator's non-interactive exec
+handling against a shell-less container is not a behavior this project has
+verified. A one-shot command override (the same mechanism already proven
+for `init_db`) avoids that uncertainty entirely.
 """
 
 import json
@@ -30,7 +32,7 @@ TIMEOUT_SECONDS = 5
 
 def _get(target, path):
     # target is an operator-supplied env var (the workflow resolves it from
-    # ECS's own DescribeTasks output), never end-user input.
+    # the orchestrator's own task-discovery API), never end-user input.
     with urllib.request.urlopen(f"{target}{path}", timeout=TIMEOUT_SECONDS) as resp:  # nosec B310
         return resp.status, resp.read()
 

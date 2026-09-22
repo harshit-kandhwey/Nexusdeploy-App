@@ -59,9 +59,9 @@ class Config:
     CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL") or "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND") or "redis://localhost:6379/0"
 
-    # Per-slot queue name in blue-green environments (terraform sets this to
-    # "tasks-<var.environment>", which already carries the slot suffix) —
-    # "celery" is Celery's own built-in default, used everywhere this isn't
+    # Per-slot queue name in a blue-green deployment (the orchestrator sets
+    # this to a name that already carries the slot suffix, e.g. "tasks-blue")
+    # — "celery" is Celery's own built-in default, used everywhere this isn't
     # set (local dev, tests, dev environment). See
     # docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
     CELERY_TASK_QUEUE = os.environ.get("CELERY_TASK_QUEUE") or "celery"
@@ -129,10 +129,11 @@ class DevelopmentConfig(Config):
     These values are intentionally obvious — they must never reach production.
 
     DEBUG and SQLALCHEMY_ECHO default on for local work but are env-gated,
-    because the *deployed* dev environment also loads this config (ECS sets
-    ENV=development there). SQLALCHEMY_ECHO logs every statement with its bind
-    parameters — bcrypt hashes and emails — and on ECS those go to CloudWatch,
-    so dev's task definition turns both off.
+    because a *deployed* dev environment also loads this config (an
+    orchestrator can set ENV=development there). SQLALCHEMY_ECHO logs every
+    statement with its bind parameters — bcrypt hashes and emails — and a
+    deployed environment's log aggregator retains whatever it prints, so a
+    deployed dev environment's own configuration turns both off.
     """
 
     DEBUG = _env_flag("FLASK_DEBUG", default=True)
@@ -151,11 +152,11 @@ class ProductionConfig(Config):
     raises a RuntimeError listing every missing variable before the app binds
     to any port, ensuring fast and visible failure rather than silent misconfig.
 
-    All values are injected by ECS from AWS Secrets Manager at container launch.
-    The flow is:
-        SSM Parameter Store
-            → Terraform reads and assembles into Secrets Manager secret
-                → ECS injects as environment variables at task launch
+    All values are injected by the deployment platform's own secret mechanism
+    at container launch. The flow is:
+        A secret store
+            → Infrastructure-as-code reads and assembles it into a deployable secret
+                → The orchestrator injects it as environment variables at launch
                     → App reads here via os.environ.get()
     """
 

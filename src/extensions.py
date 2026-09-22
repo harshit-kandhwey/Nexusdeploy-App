@@ -66,9 +66,9 @@ def default_limit():
 # one is counted per user instead (RATELIMIT_PER_USER), so people behind one shared address do
 # not use up each other's budget. Routes that set their own limit (login, register) keep it,
 # counted per user when there is one and per IP otherwise.
-# Not applied to the operational endpoints, which are marked @limiter.exempt in app.py: ECS and
-# Prometheus poll them far above these ceilings. Storage is Redis (RATELIMIT_STORAGE_URI in
-# config.py); without it the limiter silently degrades to per-process memory.
+# Not applied to the operational endpoints, which are marked @limiter.exempt in app.py: the
+# orchestrator and Prometheus poll them far above these ceilings. Storage is Redis
+# (RATELIMIT_STORAGE_URI in config/); without it the limiter silently degrades to per-process memory.
 limiter = Limiter(key_func=rate_limit_key, default_limits=[default_limit])
 cors = CORS()
 redis_client = None

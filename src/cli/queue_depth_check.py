@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Queue-depth drain gate for blue-green rotation.
 
-Run as a one-off ECS task (worker image, command override, old slot's own
-task definition) inside the VPC before reclaiming an old slot's capacity.
-See docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
+Run as a one-off task (worker image, command override, old slot's own
+task definition) inside the private network, before reclaiming an old
+slot's capacity. See
+docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap
+(Ephemeral-Deploy's own record of why this check exists there).
 
 Per-slot Celery queues mean a slot's worker is the ONLY consumer of its own
 queue — unlike the old shared-queue design, stopping that worker while its

@@ -49,7 +49,8 @@ EXPOSE 5000
 #
 # --chdir src        → Gunicorn changes into /app/src before starting.
 #                      This makes 'wsgi' resolve to /app/src/wsgi.py correctly,
-#                      which is what works both locally AND in ECS (no volume mount).
+#                      which works the same locally and under any orchestrator
+#                      (no source volume mount needed).
 #
 # -c gunicorn.conf.py → bind, worker class, workers (2), threads (2), timeout
 #                      (120 s) and graceful_timeout (30 s). The image has no

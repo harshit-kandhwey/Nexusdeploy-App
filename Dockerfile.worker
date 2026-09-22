@@ -15,9 +15,9 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
-# Distroless, not python:3.13-slim — no curl, no shell (ECS Exec drops into
-# a python3 REPL instead once it exists). See
-# docs/design-decisions.md#distroless-runtime-images.
+# Distroless, not python:3.13-slim — no curl, no shell (an orchestrator's
+# exec-into-container feature drops into a python3 REPL instead, once one
+# exists). See docs/design-decisions.md#distroless-runtime-images.
 FROM gcr.io/distroless/python3-debian13:nonroot
 
 COPY --from=builder /opt/deps /opt/deps
@@ -54,11 +54,14 @@ COPY --chown=65532:65532 entrypoint_worker.py /entrypoint_worker.py
 #                             WORKDIR is /app, so src.celery_worker resolves
 #                             to /app/src/celery_worker.py.
 #
-# --concurrency 2           → 2 worker processes per container. Matches the
-#                             256 CPU / 512 MB Fargate task size.
+# --concurrency 2           → 2 worker processes per container. Sized to
+#                             Ephemeral-Deploy's own container CPU/memory
+#                             allocation for this task, not a contract this
+#                             repo enforces.
 #
-# beat's ECS task definition overrides this CMD with its own beat command,
-# same entrypoint_worker.py-first convention — see terraform/modules/ecs.
+# beat's own task definition, in whichever infra repo deploys this image,
+# overrides this CMD with its own beat command, same
+# entrypoint_worker.py-first convention.
 # ─────────────────────────────────────────────────────────────────────────────
 CMD ["/entrypoint_worker.py", "celery", "-A", "src.celery_worker:celery", "worker", \
     "--loglevel=info", \

@@ -55,8 +55,8 @@ def redact_url(url):
     """
     Mask the password in a URL so it is safe to log.
 
-    Redis/DB URLs carry credentials in the netloc; CloudWatch retains whatever
-    we print, so never log one raw.
+    Redis/DB URLs carry credentials in the netloc; a deployed environment's
+    log aggregator retains whatever we print, so never log one raw.
     """
     if not url:
         return repr(url)
