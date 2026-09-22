@@ -1,0 +1,69 @@
+# Values that ship in .env.example, docker-compose.yml or the dev/test configs.
+# A production secret containing any of these was copied, not generated.
+_PLACEHOLDER_MARKERS = ("change-me", "changeme", "do-not-use", "not-used-anywhere", "your-secret", "example")
+MIN_SECRET_LENGTH = 32
+
+
+def secret_problems(name, value):
+    """Reasons a production secret is unacceptable; empty when it is fine. Never echoes the value."""
+    problems = []
+    if any(marker in value.lower() for marker in _PLACEHOLDER_MARKERS):
+        problems.append(f"{name} is a placeholder value; generate a random one (for example `openssl rand -hex 32`)")
+    if len(value) < MIN_SECRET_LENGTH:
+        problems.append(f"{name} is shorter than {MIN_SECRET_LENGTH} characters")
+    return problems
+
+
+# name -> (option, default, minimum, maximum). bcrypt's cost is exponential: each
+# +1 doubles the time to hash (and to check) a password. 12 is bcrypt's own default.
+_SECURITY_SETTINGS = {
+    "MAX_CONTENT_LENGTH": ("MAX_CONTENT_LENGTH", 1024 * 1024, 1024, None),
+    "BCRYPT_ROUNDS": ("BCRYPT_ROUNDS", 12, 4, 20),
+    "JWT_ACCESS_TOKEN_EXPIRES_SECONDS": ("access_seconds", 3600, 60, None),
+    "JWT_REFRESH_TOKEN_EXPIRES_SECONDS": ("refresh_seconds", 30 * 24 * 3600, 60, None),
+    "REFRESH_REUSE_GRACE_SECONDS": ("refresh_reuse_grace", 10, 0, 300),
+    "LOGIN_LOCKOUT_THRESHOLD": ("lockout_threshold", 5, 0, 100),
+    "LOGIN_LOCKOUT_BASE_SECONDS": ("lockout_base", 60, 1, 3600),
+    "LOGIN_LOCKOUT_MAX_SECONDS": ("lockout_max", 900, 1, 86400),
+}
+PRODUCTION_MIN_BCRYPT_ROUNDS = 10
+
+
+def parse_security_options(environ, production=False, bcrypt_default=12, lockout_default=5):
+    """
+    Request-size limit, password-hashing cost and token lifetimes. Returns
+    (options, errors); every invalid value is reported, none silently defaulted.
+    In production the bcrypt cost has a floor, and a wildcard CORS origin is refused.
+    """
+    options, errors = {}, []
+    for var, (key, default, minimum, maximum) in _SECURITY_SETTINGS.items():
+        if var == "BCRYPT_ROUNDS":
+            default = bcrypt_default
+        if var == "LOGIN_LOCKOUT_THRESHOLD":
+            default = lockout_default
+        raw = environ.get(var)
+        if raw is None or raw.strip() == "":
+            options[key] = default
+            continue
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            errors.append(f"{var} must be an integer, got {raw!r}")
+            continue
+        if value < minimum or (maximum is not None and value > maximum):
+            bound = f"between {minimum} and {maximum}" if maximum is not None else f"at least {minimum}"
+            errors.append(f"{var} must be {bound}, got {value}")
+            continue
+        options[key] = value
+    if "access_seconds" in options and "refresh_seconds" in options:
+        if options["refresh_seconds"] < options["access_seconds"]:
+            errors.append("JWT_REFRESH_TOKEN_EXPIRES_SECONDS must not be shorter than JWT_ACCESS_TOKEN_EXPIRES_SECONDS")
+    if "lockout_base" in options and "lockout_max" in options and options["lockout_max"] < options["lockout_base"]:
+        errors.append("LOGIN_LOCKOUT_MAX_SECONDS must not be shorter than LOGIN_LOCKOUT_BASE_SECONDS")
+    if production:
+        rounds = options.get("BCRYPT_ROUNDS")
+        if rounds is not None and rounds < PRODUCTION_MIN_BCRYPT_ROUNDS:
+            errors.append(f"BCRYPT_ROUNDS must be at least {PRODUCTION_MIN_BCRYPT_ROUNDS} in production")
+        if "*" in [o.strip() for o in environ.get("CORS_ORIGINS", "").split(",")]:
+            errors.append("CORS_ORIGINS must list origins explicitly in production, not '*'")
+    return options, errors
