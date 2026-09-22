@@ -87,6 +87,13 @@ jobs:
         ports:
           - 1025:1025
           - 8025:8025
+      # Needs no command override (unlike MinIO) and ships its own HEALTHCHECK
+      # (clamdcheck.sh), which GitHub Actions waits on before starting the job's
+      # steps — signature-database load takes it a while to report healthy.
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - 3310:3310
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -126,6 +133,7 @@ jobs:
           SMTP_TEST_HOST: localhost
           SMTP_TEST_PORT: "1025"
           SMTP_TEST_API: http://localhost:8025
+          CLAMAV_TEST_HOST: localhost
         run: pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
   docker-build:

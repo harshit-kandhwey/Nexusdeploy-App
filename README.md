@@ -32,8 +32,9 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Email notifications | Stub only (logs, sends nothing) |
 | Prometheus metrics, OpenTelemetry tracing, Swagger UI | Current |
 | Alembic migrations with concurrency-safe upgrade and seeding | Current |
-| Attachments, notifications, scheduled jobs, search, webhooks, analytics | Planned |
-| Pluggable storage / email / search backends (cloud-neutral) | Planned |
+| Task attachments: upload, download, delete; size and MIME allow-list; malware scan before download, via a pluggable adapter (local disk or S3-compatible storage; no-op or ClamAV scanning) | Current |
+| Notifications, scheduled jobs, search, webhooks, analytics | Planned |
+| Pluggable email backend (cloud-neutral, built but not yet called by any endpoint) | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
@@ -220,4 +221,4 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 
 ## Roadmap
 
-Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 finishes attachments, notifications and scheduled jobs. Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
+Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 finishes attachments (done), notifications and scheduled jobs. Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
