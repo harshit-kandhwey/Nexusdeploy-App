@@ -75,6 +75,23 @@ class Config:
     AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
     S3_BUCKET = os.environ.get("S3_BUCKET", "nexusdeploy-attachments")
 
+    # Object storage: STORAGE_BACKEND selects the adapter (src/adapters/storage/).
+    # "local" needs nothing else; "s3" also reads AWS_REGION/S3_BUCKET above and,
+    # optionally, S3_ENDPOINT_URL for an S3-compatible service (MinIO, R2, ...).
+    STORAGE_BACKEND = (os.environ.get("STORAGE_BACKEND") or "local").strip().lower()
+    STORAGE_LOCAL_ROOT = os.environ.get("STORAGE_LOCAL_ROOT") or "./var/storage"
+    S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL") or None
+
+    # Email: EMAIL_BACKEND selects the adapter (src/adapters/email/). "console"
+    # (the default) logs instead of sending, so dev and tests need no SMTP server.
+    EMAIL_BACKEND = (os.environ.get("EMAIL_BACKEND") or "console").strip().lower()
+    EMAIL_FROM_ADDR = os.environ.get("EMAIL_FROM_ADDR") or "no-reply@nexusdeploy.local"
+    SMTP_HOST = os.environ.get("SMTP_HOST") or "localhost"
+    SMTP_PORT = int(os.environ.get("SMTP_PORT") or 25)
+    SMTP_USER = os.environ.get("SMTP_USER") or None
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD") or None
+    SMTP_USE_TLS = _env_flag("SMTP_USE_TLS", default=False)
+
     # flask-limiter >= 3 reads RATELIMIT_STORAGE_URI. The old RATELIMIT_STORAGE_URL
     # spelling was dropped in 4.x, where it is silently ignored — the limiter then
     # falls back to in-memory storage, making every limit per-gunicorn-worker and

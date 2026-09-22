@@ -132,6 +132,17 @@ def create_app(config_name="default"):
         app.logger.critical("STARTUP FAILED: %s", exc)
         raise RuntimeError(f"Startup failed: {exc}") from exc
 
+    # Adapter selectors: fail fast on a typo rather than at first upload/send.
+    adapter_errors = []
+    if app.config["STORAGE_BACKEND"] not in ("local", "s3"):
+        adapter_errors.append(f"STORAGE_BACKEND must be 'local' or 's3', got {app.config['STORAGE_BACKEND']!r}")
+    if app.config["EMAIL_BACKEND"] not in ("console", "smtp"):
+        adapter_errors.append(f"EMAIL_BACKEND must be 'console' or 'smtp', got {app.config['EMAIL_BACKEND']!r}")
+    if adapter_errors:
+        for error in adapter_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in adapter_errors))
+
     # Rate limits: per-IP defaults for anonymous requests, a per-user budget for authenticated ones.
     from limits import parse_many
 
