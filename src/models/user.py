@@ -24,6 +24,9 @@ class User(db.Model):
     # Embedded in every JWT as the "tv" claim; bumping it revokes all of the
     # user's outstanding access and refresh tokens at once.
     token_version = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    # Set when the user proves they control the address (services/account_tokens.py).
+    # Informational: login does not require it.
+    email_verified_at = db.Column(UTCDateTime, nullable=True)
     created_at = db.Column(UTCDateTime, default=utcnow)
     updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -94,6 +97,7 @@ class User(db.Model):
             "is_active": self.is_active,
             "team_id": self.team_id,
             "created_at": self.created_at.isoformat(),
+            "email_verified": self.email_verified_at is not None,
             "notify_email_on_assignment": self.notify_email_on_assignment,
             "notify_email_on_comment": self.notify_email_on_comment,
             "notify_email_on_due_soon": self.notify_email_on_due_soon,
