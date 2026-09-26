@@ -6,11 +6,12 @@ import uuid
 
 from flask import g, has_request_context, request
 
+from .logs import TEXT_FORMAT as LOG_FORMAT  # noqa: F401  (re-exported: the text format lives beside the JSON one)
+
 HEADER = "X-Request-ID"
 # Only characters that are safe in a log line and a header; anything else is replaced,
 # so a client cannot inject newlines or forge log fields through the ID.
 _VALID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s [%(request_id)s]: %(message)s"
 
 _factory_installed = False
 

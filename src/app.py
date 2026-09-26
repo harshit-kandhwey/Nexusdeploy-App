@@ -1,4 +1,3 @@
-import logging
 import os
 import time
 from datetime import timedelta
@@ -20,8 +19,9 @@ from .config import (
     secret_problems,
 )
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
+from .runtime.logs import configure_logging, parse_log_settings
 from .runtime.otel import instrument, setup_tracing
-from .runtime.request_id import LOG_FORMAT, init_request_id
+from .runtime.request_id import init_request_id
 from .services import sessions
 from .utils.validation import ValidationError
 
@@ -44,7 +44,11 @@ def create_app(config_name="default"):
     # INFO diagnostic emitted before this call is dropped — including the
     # rate-limiter storage line below. basicConfig must precede it.
     init_request_id(app)
-    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    log_level, log_format, log_errors = parse_log_settings(os.environ)
+    if log_errors:
+        raise RuntimeError("Invalid logging settings:\n" + "\n".join(f"  - {e}" for e in log_errors))
+    app.config["LOG_LEVEL"], app.config["LOG_FORMAT"] = log_level, log_format
+    configure_logging(log_level, log_format)
 
     if config_name == "testing" and not is_disposable_test_database(app.config["SQLALCHEMY_DATABASE_URI"]):
         raise RuntimeError(

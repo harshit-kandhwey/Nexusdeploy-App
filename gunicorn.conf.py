@@ -9,6 +9,8 @@ Every invalid value is reported at once and stops the boot.
     GUNICORN_THREADS           threads per worker           (default 2)
     GUNICORN_TIMEOUT           worker request timeout, s    (default 120)
     GUNICORN_GRACEFUL_TIMEOUT  drain time on SIGTERM, s     (default 30)
+    LOG_LEVEL                  DEBUG, INFO, WARNING, ERROR or CRITICAL   (default INFO)
+    LOG_FORMAT                 text or json, for gunicorn's own logs too (default text)
     METRICS_PORT               serve /metrics on this internal port from the
                                gunicorn master (default: off, /metrics stays on 5000)
 
@@ -17,6 +19,7 @@ under PROMETHEUS_MULTIPROC_DIR and a scrape aggregates them. Without this every
 scrape would see one arbitrary worker's counters.
 """
 
+import importlib.util
 import os
 import tempfile
 
@@ -52,6 +55,24 @@ _values, _errors = read_settings(os.environ)
 if _errors:
     raise RuntimeError("Invalid gunicorn settings:\n" + "\n".join(f"  - {e}" for e in _errors))
 
+
+def load_logs_module():
+    """
+    src/runtime/logs.py by file path: it imports nothing from the app, and importing it as
+    src.runtime.logs would build the whole app in the master process.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "runtime", "logs.py")
+    spec = importlib.util.spec_from_file_location("nexusdeploy_logs", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_logs = load_logs_module()
+_log_level, _log_format, _log_errors = _logs.parse_log_settings(os.environ)
+if _log_errors:
+    raise RuntimeError("Invalid gunicorn settings:\n" + "\n".join(f"  - {e}" for e in _log_errors))
+
 bind = "0.0.0.0:5000"
 worker_class = "gthread"
 workers = _values["workers"]
@@ -60,7 +81,10 @@ timeout = _values["timeout"]
 graceful_timeout = _values["graceful_timeout"]
 accesslog = "-"
 errorlog = "-"
-loglevel = "info"
+loglevel = _log_level.lower()
+# With LOG_FORMAT=json gunicorn's error and access lines, and the app's own logs, are JSON too.
+if _log_format == "json":
+    logconfig_dict = _logs.gunicorn_logconfig(_log_level)
 # gunicorn's control socket (for the gunicornc CLI, unused here) is created under the
 # home directory, which is read-only when the root filesystem is: the boot logged an
 # ERROR and carried on. Nothing uses it, so turn it off.
