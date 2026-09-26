@@ -12,3 +12,4 @@ Implement it (Stage 6, F1). It is the one feature that exercises object storage,
 
 - F1 needs a `StorageBackend` adapter (local default, S3-compatible first) and a ClamAV scan job before an uploaded file is servable, landing after the X1/X2 restructure so the adapter has a home.
 - Until F1 ships, `Attachment` remains a model with no route; it is not listed as a capability in the README.
+- Outcome: F1 shipped. Attachments are listed as Current in the README and `INTEGRATION.md`.

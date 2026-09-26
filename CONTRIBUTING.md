@@ -29,7 +29,7 @@ flake8 . --max-line-length=120 --exclude=migrations/ && black --check . && isort
 - Tests run on in-memory SQLite by default. To run them on Postgres (as CI does), set `TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/nexusdeploy_test`. The name must contain a `test` token: the suite drops every table it creates and refuses to run against anything else. `DATABASE_URL` is never used for tests.
 - A model change needs `flask db migrate -m "..."`; commit the generated revision.
 - A new guard/test isn't trusted until you have watched it fail on the bug it catches (plant the bug, see red, remove it, see green).
-- Changes to the contract with the infrastructure repo (image entrypoints, env vars, health endpoints, the one-shot `src.*` tasks — see `README.md`) must land in both repos together.
+- Changes to the contract with the infrastructure repo (image entrypoints, env vars, health endpoints, the one-shot `src.*` tasks: the contract is `docs/INTEGRATION.md`) must land in both repos together.
 
 ## Dependencies
 

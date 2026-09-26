@@ -2,7 +2,7 @@
 
 A project-management REST API (teams, projects, tasks, comments, role-based access, audit log) with asynchronous background workers. Built to be a **realistic, production-style workload** that is portable across clouds, on-prem and local machines, and shipped as container images that any platform can run. Deployment infrastructure lives in other repos; see [Repository boundaries](#repository-boundaries).
 
-> **Status:** the API, workers, migrations and container images are working today. Portability adapters and the extended feature set are planned. This README marks what is **current** versus **planned**.
+> **Status:** the API, workers, migrations, container images and the portability adapters (storage, email, malware scan) are working today, along with attachments, notifications, scheduled jobs, password reset and email verification. Search, webhooks and analytics are planned. This README marks what is **current** versus **planned**.
 
 ## Contents
 
@@ -27,6 +27,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Audit log of every mutation and failed login | Current |
 | Redis-backed rate limiting (per IP when anonymous, per user when signed in), token revocation and session state | Current |
 | Session security: single-use refresh tokens with reuse detection, login lockout with backoff, sessions ended on password change | Current |
+| Password reset and email verification by emailed, signed tokens | Current |
 | Request validation with schemas, request IDs, dependency-aware `/ready` | Current |
 | Celery workers, per-slot queues | Current |
 | Notifications: in-app (list, mark read) and email (assignment, comment), per-user opt-out, via a pluggable email adapter (console or SMTP) | Current |
@@ -70,24 +71,24 @@ One codebase, three long-running roles (`api`, `worker`, `beat`) and one-shot op
 ```
 src/
   app.py            application factory, health, metrics
-  runtime/          /live and /ready checks, X-Request-ID and the log field, tracing
-  config/           environment-driven configuration
+  runtime/          /live and /ready checks, X-Request-ID, logging, tracing
+  config/           environment-driven configuration, including file-mounted secrets
   extensions.py     Flask/Celery/Redis extension objects
-  api/v1/           auth, users, teams, projects, tasks, comments
+  api/v1/           auth, users, teams, projects, tasks, comments, attachments, notifications
   schemas/          request-body schemas
   models/           SQLAlchemy models
-  services/         sessions, login lockout, cache and S3 helpers
-  tasks/            Celery tasks
+  adapters/         storage (local, S3), email (console, SMTP) and malware-scan (none, ClamAV) backends
+  services/         sessions, login lockout, account tokens, notifications, cache
+  tasks/            Celery tasks: email, attachment scan, scheduled jobs
   utils/            validation, pagination, decorators
-  init_db.py        DB role + migrations + seed (one-shot)
-  smoke_test.py     post-deploy check (one-shot)
-  queue_depth_check.py   blue/green cutover gate (one-shot)
+  cli/              one-shot tasks: init_db (DB role + migrations + seed), smoke_test, queue_depth_check
+  init_db.py, smoke_test.py, queue_depth_check.py   shims, so `-m src.<name>` keeps working
 migrations/         Alembic
 tests/              pytest suite, by area: api/ auth/ schemas/ tasks/ adapters/ database/ runtime/
 Dockerfile          api image
 Dockerfile.worker   worker/beat image
 gunicorn.conf.py    API server settings (from the environment)
-docs/               integration contract
+docs/               integration contract, decision records (docs/decisions/)
 ```
 
 ## Repository boundaries
@@ -104,7 +105,7 @@ Infra repos consume this repo only as container images and the documented contra
 
 ## Quick start
 
-Requires Python 3.12 or 3.13, PostgreSQL (or SQLite for a quick look) and Redis.
+Requires Python 3.13 (the version the images and CI use), PostgreSQL (or SQLite for a quick look) and Redis.
 
 ```bash
 pip install -r requirements.txt
@@ -152,6 +153,9 @@ Everything is an environment variable. Production fails fast at startup and list
 | `CORS_ORIGINS` | No | Comma-separated allowed browser origins |
 | `TRUSTED_PROXY_COUNT` | No | Reverse proxies whose forwarded headers are trusted (default `0`) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | Enables tracing |
+| `LOG_LEVEL`, `LOG_FORMAT` | No | `INFO` by default; `text` (default) or `json` log lines |
+| `DB_SSLMODE` | No | TLS mode of `init_db`'s privileged connection (default `require`; `disable` for a database without TLS) |
+| `<NAME>_FILE` | No | Read a secret from a file instead of the environment (Kubernetes or Docker secret mounts); the supported names are under [Secrets](docs/INTEGRATION.md#secrets) |
 
 The complete reference, including database-init and seed variables, is in [docs/INTEGRATION.md](docs/INTEGRATION.md#3-configuration-environment-variables).
 
@@ -161,12 +165,14 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 
 | Area | Endpoints |
 | --- | --- |
-| Auth | `POST /auth/register` · `login` · `refresh` · `logout` · `GET /auth/me` |
+| Auth | `POST /auth/register` · `login` · `refresh` · `logout` · `GET /auth/me` · `POST /auth/password-reset/request` · `confirm` · `POST /auth/verify-email/request` · `confirm` |
 | Users | `GET /users` · `GET/PUT/DELETE /users/{id}` |
 | Teams | `GET/POST /teams` · `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects` · `GET/PUT /projects/{id}` |
 | Tasks | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` |
 | Comments | `GET/POST /tasks/{id}/comments` |
+| Attachments | `GET/POST /tasks/{id}/attachments` · `GET /attachments/{id}/download` · `DELETE /attachments/{id}` |
+| Notifications | `GET /notifications` · `PUT /notifications/{id}/read` |
 
 Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.
 
@@ -217,7 +223,9 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 | Document | Audience | Contents |
 | --- | --- | --- |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Infra / platform engineers | Roles, dependencies, env vars, endpoints, probes, images, migrations, scaling, security |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributors | Setup, hooks, tests, dependency policy |
+| [docs/decisions/](docs/decisions/) | Maintainers and consumers | One record per design decision (context, decision, consequences) |
 
 ## Roadmap
 
-Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 is attachments, notifications, scheduled jobs (all done) plus password reset and email verification (open). Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
+Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 is attachments, notifications, scheduled jobs (all done) plus password reset and email verification (done). Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
