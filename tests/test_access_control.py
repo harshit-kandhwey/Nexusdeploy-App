@@ -33,6 +33,8 @@ ROUTES = {
     ("POST", "/api/v1/auth/refresh"): REFRESH,
     ("POST", "/api/v1/auth/password-reset/request"): PUBLIC,
     ("POST", "/api/v1/auth/password-reset/confirm"): PUBLIC,
+    ("POST", "/api/v1/auth/verify-email/request"): ANY,
+    ("POST", "/api/v1/auth/verify-email/confirm"): PUBLIC,
     ("POST", "/api/v1/auth/logout"): ANY,
     ("GET", "/api/v1/auth/me"): ANY,
     ("GET", "/api/v1/projects"): ANY,

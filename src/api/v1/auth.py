@@ -18,7 +18,7 @@ from ...models.audit_log import AuditLog
 from ...models.types import utcnow
 from ...models.user import User
 from ...schemas import load_body
-from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register
+from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register, TokenOnly
 from ...services import account_tokens, lockout, sessions
 from ...utils.decorators import get_current_user_or_401
 from . import api_v1
@@ -119,6 +119,8 @@ def register():
     )
     db.session.add(audit)
     db.session.commit()
+
+    _queue_account_email("send_verification_email", user.id)
 
     return (
         jsonify(
@@ -489,3 +491,76 @@ def confirm_password_reset():
     db.session.commit()
     lockout.reset(lockout.name_key(user.username), current_app.logger)
     return jsonify({"message": "Password changed"}), 200
+
+
+@api_v1.route("/auth/verify-email/request", methods=["POST"])
+@limiter.limit("5 per hour")
+@jwt_required()
+def request_email_verification():
+    """
+    Send the current user another verification email
+    ---
+    tags:
+      - Authentication
+    security:
+      - Bearer: []
+    responses:
+      202:
+        description: Accepted
+      200:
+        description: The address is already verified
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+    if user.email_verified_at is not None:
+        return jsonify({"message": "Email already verified"}), 200
+    _queue_account_email("send_verification_email", user.id)
+    return jsonify({"message": "Verification email sent"}), 202
+
+
+@api_v1.route("/auth/verify-email/confirm", methods=["POST"])
+@limiter.limit("10 per hour")
+def confirm_email_verification():
+    """
+    Mark an address verified with a token from the verification email
+
+    The token is the credential, so no login is needed. Repeating it is harmless.
+    ---
+    tags:
+      - Authentication
+    parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+            - token
+          properties:
+            token:
+              type: string
+    responses:
+      200:
+        description: Email verified
+      400:
+        description: Invalid or expired token
+    """
+    data = load_body(TokenOnly)
+    user = account_tokens.user_for_email_verification_token(data["token"], db.session)
+    if user is None:
+        return jsonify({"error": "Invalid or expired token"}), 400
+    if user.email_verified_at is None:
+        user.email_verified_at = utcnow()
+        db.session.add(
+            AuditLog(
+                user_id=user.id,
+                action="email_verified",
+                entity_type="user",
+                entity_id=user.id,
+                ip_address=request.remote_addr,
+                user_agent=request.user_agent.string,
+            )
+        )
+        db.session.commit()
+    return jsonify({"message": "Email verified"}), 200
