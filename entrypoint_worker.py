@@ -8,7 +8,11 @@ import os
 import subprocess
 import sys
 
-from src.config import environment_name
+# Run as a script (/entrypoint_worker.py), Python puts the script's directory first on sys.path, not the
+# working directory (/app), so `src` would not be found.
+sys.path.insert(0, os.getcwd())
+
+from src.config import environment_name  # noqa: E402
 
 
 def main() -> None:
