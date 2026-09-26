@@ -7,6 +7,8 @@ flask-cors==6.0.0
 flask-limiter==4.1.1
 
 # Database
+# 2.1 makes a plain postgresql:// URL use psycopg (v3); the app's driver is psycopg2, so stay on 2.0.
+sqlalchemy==2.0.54
 psycopg2-binary==2.9.10
 alembic==1.19.1
 
