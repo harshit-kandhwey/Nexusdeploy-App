@@ -15,10 +15,11 @@ from sqlalchemy.exc import IntegrityError
 from ... import extensions
 from ...extensions import db, limiter
 from ...models.audit_log import AuditLog
+from ...models.types import utcnow
 from ...models.user import User
 from ...schemas import load_body
-from ...schemas.auth import Login, Register
-from ...services import lockout, sessions
+from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register
+from ...services import account_tokens, lockout, sessions
 from ...utils.decorators import get_current_user_or_401
 from . import api_v1
 
@@ -32,6 +33,20 @@ def _revoke_token(payload):
     jti = payload["jti"]
     ttl = max(math.ceil(payload["exp"] - time.time()), 1)
     extensions.redis_client.setex(f"jti_blocklist:{jti}", ttl, "revoked")
+
+
+def _queue_account_email(task_name, user_id):
+    """
+    Queue a password-reset or verification email. A broker failure is logged, not raised: the
+    request that asked for it has already done its work, and a reset request must answer the
+    same whether or not the address exists.
+    """
+    from ...tasks import email_tasks
+
+    try:
+        getattr(email_tasks, task_name).delay(user_id)
+    except Exception:
+        current_app.logger.exception("Could not queue %s for user %s", task_name, user_id)
 
 
 @api_v1.route("/auth/register", methods=["POST"])
@@ -382,3 +397,95 @@ def get_current_user():
     if error_response:
         return error_response
     return jsonify(user.to_dict(include_email=True)), 200
+
+
+@api_v1.route("/auth/password-reset/request", methods=["POST"])
+@limiter.limit("5 per hour")
+def request_password_reset():
+    """
+    Ask for a password-reset email
+
+    Always answers 202, whether or not the address belongs to an account, so this
+    cannot be used to find out who is registered.
+    ---
+    tags:
+      - Authentication
+    parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+            - email
+          properties:
+            email:
+              type: string
+    responses:
+      202:
+        description: Accepted; an email is sent if the address has an active account
+      400:
+        description: Validation error
+    """
+    data = load_body(EmailOnly)
+    user = User.query.filter(db.func.lower(User.email) == data["email"]).first()
+    if user and user.is_active:
+        _queue_account_email("send_password_reset_email", user.id)
+    return jsonify({"message": "If that address has an account, a reset email is on its way"}), 202
+
+
+@api_v1.route("/auth/password-reset/confirm", methods=["POST"])
+@limiter.limit("10 per hour")
+def confirm_password_reset():
+    """
+    Set a new password with a token from the reset email
+
+    A token works once: it is bound to the current password, so it stops working as soon as
+    the password changes. Every session opened with the old password is ended, and a login
+    lockout on the account is cleared.
+    ---
+    tags:
+      - Authentication
+    parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+            - token
+            - password
+          properties:
+            token:
+              type: string
+            password:
+              type: string
+    responses:
+      200:
+        description: Password changed
+      400:
+        description: Invalid or expired token, or a password that fails the policy
+    """
+    data = load_body(PasswordResetConfirm)
+    user = account_tokens.user_for_password_reset_token(data["token"], db.session)
+    if user is None or not user.is_active:
+        return jsonify({"error": "Invalid or expired token"}), 400
+
+    user.set_password(data["password"])
+    user.token_version += 1
+    # The token came to the address, so using it also proves the address is theirs.
+    if user.email_verified_at is None:
+        user.email_verified_at = utcnow()
+    db.session.add(
+        AuditLog(
+            user_id=user.id,
+            action="password_reset",
+            entity_type="user",
+            entity_id=user.id,
+            ip_address=request.remote_addr,
+            user_agent=request.user_agent.string,
+        )
+    )
+    db.session.commit()
+    lockout.reset(lockout.name_key(user.username), current_app.logger)
+    return jsonify({"message": "Password changed"}), 200

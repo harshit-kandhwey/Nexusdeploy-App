@@ -106,6 +106,14 @@ class Config:
     NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)
     ATTACHMENT_SCAN_TIMEOUT_MINUTES = int(os.environ.get("ATTACHMENT_SCAN_TIMEOUT_MINUTES") or 60)
 
+    # Password reset and email verification (services/account_tokens.py). The URL settings are
+    # optional templates with a {token} placeholder pointing at the front end's page; unset, the
+    # email carries the bare token.
+    PASSWORD_RESET_TTL_SECONDS = int(os.environ.get("PASSWORD_RESET_TTL_SECONDS") or 3600)
+    EMAIL_VERIFICATION_TTL_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_TTL_SECONDS") or 48 * 3600)
+    PASSWORD_RESET_URL = os.environ.get("PASSWORD_RESET_URL") or None
+    EMAIL_VERIFICATION_URL = os.environ.get("EMAIL_VERIFICATION_URL") or None
+
     # flask-limiter >= 3 reads RATELIMIT_STORAGE_URI. The old RATELIMIT_STORAGE_URL
     # spelling was dropped in 4.x, where it is silently ignored — the limiter then
     # falls back to in-memory storage, making every limit per-gunicorn-worker and

@@ -15,3 +15,16 @@ class Login(BodySchema):
 
     username = String(required=True, message="username and password must be strings")
     password = String(required=True, message="username and password must be strings")
+
+
+class EmailOnly(BodySchema):
+    email = Email(required=True)
+
+
+class TokenOnly(BodySchema):
+    token = String(required=True, message="token must be a string")
+
+
+class PasswordResetConfirm(BodySchema):
+    token = String(required=True, message="token must be a string")
+    password = Password(required=True)

@@ -35,5 +35,7 @@ def test_a_fresh_worker_knows_every_task_the_api_dispatches():
         "tasks.send_comment_notification",
         "tasks.send_daily_digest",
         "tasks.send_due_soon_digest",
+        "tasks.send_password_reset_email",
         "tasks.send_task_assignment_email",
+        "tasks.send_verification_email",
     ]

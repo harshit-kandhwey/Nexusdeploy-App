@@ -1,5 +1,6 @@
 import os
 import sys
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import text
@@ -24,6 +25,19 @@ def reset_schema():
     db.session.execute(text("DROP TABLE IF EXISTS alembic_version"))
     db.session.commit()
     db.session.remove()
+
+
+@pytest.fixture(autouse=True)
+def account_email_queue():
+    """
+    Registering queues a verification email, which without this would put a real message on the
+    developer's broker. Yields the two mocks so a test can assert on what was queued.
+    """
+    with (
+        patch("src.tasks.email_tasks.send_verification_email.delay") as verification,
+        patch("src.tasks.email_tasks.send_password_reset_email.delay") as reset,
+    ):
+        yield {"verification": verification, "reset": reset}
 
 
 @pytest.fixture

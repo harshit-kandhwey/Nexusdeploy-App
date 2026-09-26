@@ -1,9 +1,15 @@
 from flask import current_app
 
+from ..adapters.email import EmailError, get_email_backend
 from ..extensions import celery, db
 from ..models.comment import Comment
 from ..models.task import Task
 from ..models.user import User
+from ..services.account_tokens import (
+    link_for,
+    make_email_verification_token,
+    make_password_reset_token,
+)
 from ..services.notifications import notify
 
 
@@ -75,3 +81,53 @@ def send_daily_digest():
         current_app.logger.info(f"[DIGEST-STUB] user_id={user.id}: {pending_tasks} pending tasks")
 
     return f"Digest logged for {len(users)} users (no email provider configured)"
+
+
+# The two account emails build their token here, not in the caller: a task's arguments sit in the
+# broker, and a token in the broker would be a credential at rest in Redis.
+def _send_account_email(user, subject, intro, link_setting, token, ttl_setting):
+    link = link_for(link_setting, token)
+    ttl_minutes = current_app.config[ttl_setting] // 60
+    lines = [intro, ""]
+    lines.append(link if link else f"Your token: {token}")
+    lines += ["", f"This is valid for {ttl_minutes} minutes. If you did not ask for it, ignore this email."]
+    try:
+        get_email_backend().send(user.email, subject, "\n".join(lines))
+    except EmailError:
+        current_app.logger.exception("account email send failed for user_id=%s", user.id)
+
+
+@celery.task(name="tasks.send_password_reset_email")
+def send_password_reset_email(user_id):
+    """Email a password-reset token to an active user"""
+    user = db.session.get(User, user_id)
+    if not user or not user.is_active:
+        current_app.logger.warning(f"send_password_reset_email: user {user_id} not found or inactive")
+        return
+    _send_account_email(
+        user,
+        "Reset your password",
+        "Use this to choose a new password:",
+        "PASSWORD_RESET_URL",
+        make_password_reset_token(user),
+        "PASSWORD_RESET_TTL_SECONDS",
+    )
+    return f"Sent password reset to user_id={user.id}"
+
+
+@celery.task(name="tasks.send_verification_email")
+def send_verification_email(user_id):
+    """Email an address-verification token, unless the address is already verified"""
+    user = db.session.get(User, user_id)
+    if not user or not user.is_active or user.email_verified_at is not None:
+        current_app.logger.info(f"send_verification_email: nothing to send for user {user_id}")
+        return
+    _send_account_email(
+        user,
+        "Verify your email address",
+        "Confirm this address belongs to you:",
+        "EMAIL_VERIFICATION_URL",
+        make_email_verification_token(user),
+        "EMAIL_VERIFICATION_TTL_SECONDS",
+    )
+    return f"Sent verification to user_id={user.id}"
