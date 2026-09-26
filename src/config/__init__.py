@@ -15,7 +15,11 @@ from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
 from .db import is_disposable_test_database, parse_engine_options, resolve_sslmode
 from .obs import _get_cors_origins, parse_metrics_port, parse_trusted_proxy_count, redact_url
+from .secret_files import resolve_file_secrets
 from .storage import resolve_s3_settings
+
+# Before any Config class below reads os.environ at import time.
+resolve_file_secrets(os.environ)
 
 __all__ = [
     "MIN_SECRET_LENGTH",
@@ -26,6 +30,7 @@ __all__ = [
     "is_disposable_test_database",
     "parse_engine_options",
     "resolve_sslmode",
+    "resolve_file_secrets",
     "parse_metrics_port",
     "parse_trusted_proxy_count",
     "redact_url",
