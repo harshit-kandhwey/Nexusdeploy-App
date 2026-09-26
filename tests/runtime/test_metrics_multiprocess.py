@@ -11,7 +11,7 @@ import pytest
 from src import create_app
 from src.config import parse_metrics_port
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CONF = REPO_ROOT / "gunicorn.conf.py"
 
 

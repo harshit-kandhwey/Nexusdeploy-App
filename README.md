@@ -84,7 +84,7 @@ src/
   smoke_test.py     post-deploy check (one-shot)
   queue_depth_check.py   blue/green cutover gate (one-shot)
 migrations/         Alembic
-tests/              pytest suite
+tests/              pytest suite, by area: api/ auth/ schemas/ tasks/ adapters/ database/ runtime/
 Dockerfile          api image
 Dockerfile.worker   worker/beat image
 gunicorn.conf.py    API server settings (from the environment)
@@ -179,7 +179,7 @@ pip install -r requirements-dev.txt   # adds pytest; the images never install it
 pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
 # a single test
-pytest tests/test_auth.py::test_login_success -v
+pytest tests/auth/test_auth.py::test_login_success -v
 
 # lint and static analysis (same as CI)
 flake8 . --max-line-length=120 --exclude=migrations/

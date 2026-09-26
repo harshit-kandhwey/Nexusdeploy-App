@@ -7,7 +7,7 @@ plans to remove them.
 import re
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent / "src"
+SRC = Path(__file__).resolve().parents[2] / "src"
 LEGACY = re.compile(r"\.query\.(get|get_or_404)\(")
 
 

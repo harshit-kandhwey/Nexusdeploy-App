@@ -23,7 +23,7 @@ from src.models.user import User
 
 ON_POSTGRES = os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql")
 needs_postgres = pytest.mark.skipif(not ON_POSTGRES, reason="needs PostgreSQL")
-SRC = Path(__file__).resolve().parent.parent / "src"
+SRC = Path(__file__).resolve().parents[2] / "src"
 
 # ── the type ─────────────────────────────────────────────────────────────────
 

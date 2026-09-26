@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # What `celery -A src.celery_worker:celery worker` does at start-up: import the app
 # module, then import the modules named in the `imports` setting.
