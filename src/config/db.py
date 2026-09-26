@@ -1,4 +1,4 @@
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 # name -> (option, default, minimum). Sized per process: a gunicorn worker or a
 # Celery child holds up to pool_size + max_overflow connections, so the database
@@ -58,3 +58,24 @@ def is_disposable_test_database(uri):
         return parsed.path in ("", "/", "/:memory:")
     name = parsed.path.lstrip("/")
     return "test" in name.replace("-", "_").split("_")
+
+
+SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+
+
+def resolve_sslmode(environ, database_url):
+    """
+    TLS mode for the privileged connection init_db opens. DB_SSLMODE wins, then the ``sslmode`` query
+    parameter of DATABASE_URL, then ``require`` (the value it always used). Returns (mode, error).
+    For verify-ca and verify-full the CA file comes from libpq's own PGSSLROOTCERT.
+    """
+    raw = (environ.get("DB_SSLMODE") or "").strip().lower()
+    source = "DB_SSLMODE"
+    if not raw and database_url:
+        from_url = parse_qs(urlparse(database_url).query).get("sslmode")
+        raw, source = (from_url[0].strip().lower() if from_url else ""), "the sslmode parameter of DATABASE_URL"
+    if not raw:
+        return "require", None
+    if raw not in SSL_MODES:
+        return None, f"{source} must be one of {', '.join(SSL_MODES)}, got {raw!r}"
+    return raw, None

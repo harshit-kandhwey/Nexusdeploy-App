@@ -49,7 +49,7 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from ..config import environment_name
+from ..config import environment_name, resolve_sslmode
 
 # Arbitrary fixed bigint identifying "schema migration" to pg_advisory_lock.
 _MIGRATION_LOCK_KEY = 7263559001
@@ -95,6 +95,10 @@ def _get_master_conn():
     if not master_user or not master_password:
         raise RuntimeError("DB_MASTER_USER and DB_MASTER_PASSWORD must be set " "(injected by the orchestrator)")
 
+    sslmode, sslmode_error = resolve_sslmode(os.environ, database_url)
+    if sslmode_error:
+        raise RuntimeError(sslmode_error)
+
     conn = psycopg2.connect(
         host=parsed.hostname,
         port=parsed.port or 5432,
@@ -102,7 +106,7 @@ def _get_master_conn():
         user=master_user,
         password=master_password,
         connect_timeout=10,
-        sslmode="require",
+        sslmode=sslmode,
     )
     conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
     return conn

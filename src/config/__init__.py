@@ -13,7 +13,7 @@ from datetime import timedelta
 from .auth import MIN_SECRET_LENGTH, PRODUCTION_MIN_BCRYPT_ROUNDS, parse_security_options, secret_problems
 from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
-from .db import is_disposable_test_database, parse_engine_options
+from .db import is_disposable_test_database, parse_engine_options, resolve_sslmode
 from .obs import _get_cors_origins, parse_metrics_port, parse_trusted_proxy_count, redact_url
 from .storage import resolve_s3_settings
 
@@ -25,6 +25,7 @@ __all__ = [
     "parse_celery_options",
     "is_disposable_test_database",
     "parse_engine_options",
+    "resolve_sslmode",
     "parse_metrics_port",
     "parse_trusted_proxy_count",
     "redact_url",
