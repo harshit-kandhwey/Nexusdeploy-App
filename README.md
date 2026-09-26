@@ -70,9 +70,8 @@ One codebase, three long-running roles (`api`, `worker`, `beat`) and one-shot op
 ```
 src/
   app.py            application factory, health, metrics
-  readiness.py      /live and /ready checks
-  request_id.py     X-Request-ID and the log field
-  config.py         environment-driven configuration
+  runtime/          /live and /ready checks, X-Request-ID and the log field, tracing
+  config/           environment-driven configuration
   extensions.py     Flask/Celery/Redis extension objects
   api/v1/           auth, users, teams, projects, tasks, comments
   schemas/          request-body schemas

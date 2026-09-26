@@ -20,8 +20,8 @@ from .config import (
     secret_problems,
 )
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
-from .platform.otel import instrument, setup_tracing
-from .platform.request_id import LOG_FORMAT, init_request_id
+from .runtime.otel import instrument, setup_tracing
+from .runtime.request_id import LOG_FORMAT, init_request_id
 from .services import sessions
 from .utils.validation import ValidationError
 
@@ -356,7 +356,7 @@ def create_app(config_name="default"):
     @limiter.exempt
     def ready():
         from .extensions import redis_client
-        from .platform.readiness import check_ready
+        from .runtime.readiness import check_ready
 
         is_ready, details = check_ready(redis_client)
         return jsonify({"ready": is_ready, **details}), (200 if is_ready else 503)

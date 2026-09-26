@@ -6,7 +6,7 @@ from src.extensions import db
 from src.models.audit_log import AuditLog
 from src.models.team import Team
 from src.models.user import User
-from src.platform.request_id import LOG_FORMAT
+from src.runtime.request_id import LOG_FORMAT
 
 HEADER = "X-Request-ID"
 

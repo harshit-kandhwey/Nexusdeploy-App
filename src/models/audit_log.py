@@ -1,5 +1,5 @@
 from ..extensions import db
-from ..platform.request_id import current_request_id
+from ..runtime.request_id import current_request_id
 from .types import UTCDateTime, utcnow
 
 
