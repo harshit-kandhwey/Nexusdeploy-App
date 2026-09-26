@@ -1,4 +1,5 @@
 from ..extensions import db
+from ..runtime.logs import current_trace_id
 from ..runtime.request_id import current_request_id
 from .types import UTCDateTime, utcnow
 
@@ -16,6 +17,8 @@ class AuditLog(db.Model):
     changes = db.Column(db.JSON)  # Store what changed
     # Correlates the row with the request's logs and response header (X-Request-ID).
     request_id = db.Column(db.String(64), default=current_request_id)
+    # The OpenTelemetry trace the request ran in, when tracing is on; joins the row to the trace backend.
+    trace_id = db.Column(db.String(32), default=current_trace_id)
     ip_address = db.Column(db.String(45))
     user_agent = db.Column(db.String(255))
     created_at = db.Column(UTCDateTime, default=utcnow, index=True)

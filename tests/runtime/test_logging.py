@@ -11,6 +11,7 @@ from celery.signals import after_setup_logger
 from opentelemetry.sdk.trace import TracerProvider
 
 from src import create_app
+from src.models.audit_log import AuditLog
 from src.runtime import logs
 from src.runtime.logs import JsonFormatter, configure_logging, parse_log_settings
 
@@ -175,3 +176,26 @@ def test_the_worker_handlers_are_left_alone_when_the_format_is_text(app, monkeyp
     after_setup_logger.send(sender=None, logger=logger, loglevel=20, logfile=None, format="", colorize=False)
 
     assert logger.handlers[0].formatter is None
+
+
+# ── the audit row ────────────────────────────────────────────────────────────
+
+
+def _login(client):
+    return client.post("/api/v1/auth/login", json={"username": "testuser", "password": "password123"})
+
+
+def test_an_audit_row_records_the_trace_it_ran_in(client, auth_headers):
+    with tracer.start_as_current_span("request") as span:
+        _login(client)
+        expected = format(span.get_span_context().trace_id, "032x")
+
+    row = AuditLog.query.filter_by(action="login").order_by(AuditLog.id.desc()).first()
+    assert row.trace_id == expected
+
+
+def test_an_audit_row_has_no_trace_when_tracing_is_off(client, auth_headers):
+    _login(client)
+
+    row = AuditLog.query.filter_by(action="login").order_by(AuditLog.id.desc()).first()
+    assert row.trace_id is None
