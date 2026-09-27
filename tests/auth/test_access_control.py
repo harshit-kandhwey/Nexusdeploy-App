@@ -57,6 +57,7 @@ ROUTES = {
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"): STAFF,
     ("GET", "/api/v1/search"): ANY,
     ("GET", "/api/v1/analytics/workload"): STAFF,
+    ("GET", "/api/v1/analytics/cycle-time"): STAFF,
     ("POST", "/api/v1/api-keys"): ANY,
     ("GET", "/api/v1/api-keys"): ANY,
     ("DELETE", "/api/v1/api-keys/<int:api_key_id>"): ANY,

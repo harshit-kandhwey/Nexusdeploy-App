@@ -1,4 +1,5 @@
-"""G5: GET /analytics/workload — staff-only, team-scoped like the rest of the API."""
+"""G5: GET /analytics/workload and GET /analytics/cycle-time — staff-only, team-scoped like the
+rest of the API."""
 
 import pytest
 
@@ -13,11 +14,14 @@ from src.models.user import User
 def _wipe_cache(*team_ids):
     """
     The Redis cache DB is shared across tests and not reset with the SQL database, so a leftover
-    "analytics:workload:team:<id>" from an earlier test (a fresh SQLite table typically hands out
-    the same small ids again) would otherwise be read as this test's data.
+    "analytics:*:team:<id>" from an earlier test (a fresh SQLite table typically hands out the
+    same small ids again) would otherwise be read as this test's data.
     """
     if team_ids:
-        extensions.redis_client.delete(*[f"analytics:workload:team:{team_id}" for team_id in team_ids])
+        extensions.redis_client.delete(
+            *[f"analytics:workload:team:{team_id}" for team_id in team_ids],
+            *[f"analytics:cycle_time:team:{team_id}" for team_id in team_ids],
+        )
 
 
 @pytest.fixture
@@ -81,3 +85,28 @@ def test_admin_with_no_team_and_no_team_id_is_400(client, world):
 def test_non_integer_team_id_is_400(client, world):
     r = client.get("/api/v1/analytics/workload?team_id=abc", headers=world["manager"])
     assert r.status_code == 400
+
+
+# ── cycle-time ───────────────────────────────────────────────────────────────
+
+
+def test_cycle_time_developer_is_refused(client, world):
+    r = client.get("/api/v1/analytics/cycle-time", headers=world["dev"])
+    assert r.status_code == 403
+
+
+def test_cycle_time_manager_sees_their_own_team_with_no_completions_yet(client, world):
+    r = client.get("/api/v1/analytics/cycle-time", headers=world["manager"])
+    assert r.status_code == 200
+    assert r.json["team_id"] == world["ids"]["team_a"] and r.json["completed_tasks"] == 0
+    assert r.json["average_hours"] is None
+
+
+def test_cycle_time_manager_cannot_view_another_teams(client, world):
+    r = client.get(f"/api/v1/analytics/cycle-time?team_id={world['ids']['team_b']}", headers=world["manager"])
+    assert r.status_code == 403
+
+
+def test_cycle_time_admin_can_view_any_team(client, world):
+    r = client.get(f"/api/v1/analytics/cycle-time?team_id={world['ids']['team_b']}", headers=world["admin"])
+    assert r.status_code == 200 and r.json["team_id"] == world["ids"]["team_b"]

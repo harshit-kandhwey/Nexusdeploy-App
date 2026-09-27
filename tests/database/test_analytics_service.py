@@ -1,4 +1,7 @@
-"""G5: the workload analytics service — computation, and the cache-first/live-fallback behaviour."""
+"""G5: the workload and cycle-time analytics services — computation, and the
+cache-first/live-fallback behaviour."""
+
+from datetime import timedelta
 
 import pytest
 
@@ -7,6 +10,7 @@ from src.extensions import db
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
+from src.models.types import utcnow
 from src.models.user import User
 from src.services import analytics
 
@@ -16,7 +20,10 @@ def _wipe_cache(*team_ids):
     leftover key from an earlier test (a fresh SQLite table typically hands out the same small
     ids again) would otherwise be read as this test's data."""
     if team_ids:
-        extensions.redis_client.delete(*[f"analytics:workload:team:{team_id}" for team_id in team_ids])
+        extensions.redis_client.delete(
+            *[f"analytics:workload:team:{team_id}" for team_id in team_ids],
+            *[f"analytics:cycle_time:team:{team_id}" for team_id in team_ids],
+        )
 
 
 @pytest.fixture
@@ -101,3 +108,104 @@ def test_refresh_all_teams_returns_the_number_of_teams_refreshed(app, team_with_
         count = analytics.refresh_all_teams()
 
     assert count >= 1
+
+
+@pytest.fixture
+def team_with_completed_tasks(app):
+    with app.app_context():
+        team = Team(name="Cycle Time Team")
+        db.session.add(team)
+        db.session.commit()
+        _wipe_cache(team.id)
+        project = Project(name="P", team_id=team.id)
+        db.session.add(project)
+        owner = User(email="owner@x.com", username="ctowner", full_name="Owner", team_id=team.id)
+        owner.set_password("password123")
+        db.session.add(owner)
+        db.session.commit()
+
+        now = utcnow()
+        done_a = Task(title="Done fast", project_id=project.id, creator_id=owner.id, status="done")
+        done_b = Task(title="Done slow", project_id=project.id, creator_id=owner.id, status="done")
+        still_open = Task(title="Still open", project_id=project.id, creator_id=owner.id, status="todo")
+        db.session.add_all([done_a, done_b, still_open])
+        db.session.commit()
+
+        # created_at/completed_at are set after insert: the model's default/onupdate would
+        # otherwise stamp "now" for both, making every duration zero.
+        done_a.created_at, done_a.completed_at = now - timedelta(hours=10), now
+        done_b.created_at, done_b.completed_at = now - timedelta(hours=30), now
+        db.session.commit()
+
+        yield {"team_id": team.id}
+        _wipe_cache(team.id)
+
+
+def test_compute_cycle_time_averages_only_done_tasks_with_a_completed_at(app, team_with_completed_tasks):
+    with app.app_context():
+        snapshot = analytics._compute_cycle_time(team_with_completed_tasks["team_id"])
+
+    assert snapshot["completed_tasks"] == 2  # not the still-open task
+    assert snapshot["average_hours"] == 20.0  # (10 + 30) / 2
+    assert snapshot["median_hours"] == 20.0
+
+
+def test_compute_cycle_time_with_no_completed_tasks_is_all_none(app):
+    with app.app_context():
+        team = Team(name="No Completions Team")
+        db.session.add(team)
+        db.session.commit()
+        snapshot = analytics._compute_cycle_time(team.id)
+
+    assert snapshot == {"team_id": team.id, "completed_tasks": 0, "average_hours": None, "median_hours": None}
+
+
+def test_a_done_task_without_a_completed_at_is_excluded(app):
+    with app.app_context():
+        team = Team(name="No Stamp Team")
+        db.session.add(team)
+        db.session.commit()
+        project = Project(name="P", team_id=team.id)
+        db.session.add(project)
+        owner = User(email="o2@x.com", username="o2", full_name="O", team_id=team.id)
+        owner.set_password("password123")
+        db.session.add(owner)
+        db.session.commit()
+        db.session.add(Task(title="Done no stamp", project_id=project.id, creator_id=owner.id, status="done"))
+        db.session.commit()
+
+        snapshot = analytics._compute_cycle_time(team.id)
+
+    assert snapshot["completed_tasks"] == 0
+
+
+def test_cycle_time_for_team_falls_back_to_live_computation_on_a_cache_miss(app, team_with_completed_tasks):
+    with app.app_context():
+        result = analytics.cycle_time_for_team(team_with_completed_tasks["team_id"])
+
+    assert result["completed_tasks"] == 2
+
+
+def test_refresh_all_teams_also_caches_cycle_time(app, team_with_completed_tasks):
+    team_id = team_with_completed_tasks["team_id"]
+    with app.app_context():
+        analytics.refresh_all_teams()
+
+        # Mark the still-open-task-free snapshot stale by adding a new completed task after
+        # the cache was populated, same proof-of-caching technique as the workload test above.
+        from src.models.project import Project as ProjectModel
+
+        project = ProjectModel.query.filter_by(team_id=team_id).first()
+        owner = User.query.filter_by(username="ctowner").first()
+        now = utcnow()
+        extra = Task(title="Extra done", project_id=project.id, creator_id=owner.id, status="done")
+        db.session.add(extra)
+        db.session.commit()
+        extra.created_at, extra.completed_at = now - timedelta(hours=2), now
+        db.session.commit()
+
+        cached = analytics.cycle_time_for_team(team_id)
+        live = analytics._compute_cycle_time(team_id)
+
+    assert cached["completed_tasks"] == 2  # the stale cached snapshot
+    assert live["completed_tasks"] == 3  # what a live computation now sees

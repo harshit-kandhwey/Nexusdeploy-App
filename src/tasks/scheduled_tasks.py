@@ -112,12 +112,13 @@ def purge_old_notifications():
 
 @celery.task(name="tasks.refresh_workload_analytics")
 def refresh_workload_analytics():
-    """Recompute and cache each team's workload snapshot (G5), so GET /analytics/workload is a
-    cache read, not a live aggregate query, under normal load."""
+    """Recompute and cache each team's workload and cycle-time snapshots (G5), so
+    GET /analytics/workload and GET /analytics/cycle-time are cache reads, not live aggregate
+    queries, under normal load."""
     from ..services.analytics import refresh_all_teams
 
     count = refresh_all_teams()
-    return f"Refreshed workload analytics for {count} teams"
+    return f"Refreshed workload and cycle-time analytics for {count} teams"
 
 
 @celery.task(name="tasks.cleanup_stale_attachment_scans")
