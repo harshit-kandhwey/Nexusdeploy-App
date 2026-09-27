@@ -17,6 +17,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.exc import InterfaceError, OperationalError
 
+from .runtime import queue_metrics
+
 # Initialize extensions
 db = SQLAlchemy()
 migrate = Migrate()
@@ -89,7 +91,7 @@ DEAD_LETTER_LIMIT = 1000
 
 
 def dead_letter_key():
-    return f"dead_letter:{celery.conf.task_default_queue or 'celery'}"
+    return queue_metrics.dead_letter_key(celery.conf.task_default_queue or "celery")
 
 
 def record_dead_letter(task_name, task_id, args, kwargs, exc):

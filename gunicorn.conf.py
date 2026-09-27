@@ -122,6 +122,28 @@ def on_starting(server):
         os.remove(os.path.join(directory, name))
 
 
+def _load_by_path(name, relative_path):
+    """
+    Import a module from a file next to this one, without importing the ``src`` package: that package loads the
+    whole app, which the master must not do before it forks its workers.
+    """
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path)
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _queue_collector():
+    """The queue-depth gauges, reading the broker the workers use, including a URL given as CELERY_BROKER_URL_FILE."""
+    # A copy, so secrets read from files are not added to the master's own environment.
+    environ = dict(os.environ)
+    _load_by_path("nexusdeploy_secret_files", "src/config/secret_files.py").resolve_file_secrets(environ)
+    return _load_by_path("nexusdeploy_queue_metrics", "src/runtime/queue_metrics.py").collector_from_env(environ)
+
+
 def when_ready(server):
     """Serve aggregated metrics on an internal port, so /metrics need not be reachable on the public one."""
     if _metrics_port is None:
@@ -130,6 +152,7 @@ def when_ready(server):
 
     registry = CollectorRegistry()
     multiprocess.MultiProcessCollector(registry)
+    registry.register(_queue_collector())
     start_http_server(_metrics_port, registry=registry)
 
 

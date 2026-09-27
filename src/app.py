@@ -21,6 +21,7 @@ from .config import (
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
 from .runtime.logs import configure_logging, parse_log_settings
 from .runtime.otel import instrument, setup_tracing
+from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
 from .utils.validation import ValidationError
@@ -365,7 +366,11 @@ def create_app(config_name="default"):
         is_ready, details = check_ready(redis_client)
         return jsonify({"ready": is_ready, **details}), (200 if is_ready else 503)
 
-    # Scraped by Prometheus running on the monitoring EC2.
+    # A separate registry, not the process-wide one: the queue gauges are read from Redis at scrape time, so they
+    # must not be written into (or duplicated by) the multiprocess metric files.
+    queue_registry = CollectorRegistry()
+    queue_registry.register(QueueDepthCollector(app.config["CELERY_BROKER_URL"], app.config["CELERY_TASK_QUEUE"]))
+
     @app.route("/metrics")
     @limiter.exempt
     def metrics():
@@ -375,8 +380,10 @@ def create_app(config_name="default"):
         if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
             registry = CollectorRegistry()
             multiprocess.MultiProcessCollector(registry)
-            return generate_latest(registry), 200, {"Content-Type": CONTENT_TYPE_LATEST}
-        return generate_latest(), 200, {"Content-Type": CONTENT_TYPE_LATEST}
+            body = generate_latest(registry)
+        else:
+            body = generate_latest()
+        return body + generate_latest(queue_registry), 200, {"Content-Type": CONTENT_TYPE_LATEST}
 
     @app.route("/")
     def home():

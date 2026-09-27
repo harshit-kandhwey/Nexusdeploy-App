@@ -20,18 +20,14 @@ import os
 import sys
 
 from celery import Celery
-from kombu.transport.redis import Channel
 from redis import Redis
+
+from ..runtime.queue_metrics import queue_list_keys
 
 
 def _queue_depth(redis_url, queue_name):
     client = Redis.from_url(redis_url, decode_responses=True)
-    # Kombu's redis transport stores a queue as a native Redis list keyed by
-    # the queue name (no vhost/exchange prefixing configured here), but a
-    # task published with a priority lands on a separate list
-    # (name + sep + step). Sum every priority list, not just the base one.
-    keys = [queue_name] + [f"{queue_name}{Channel.sep}{step}" for step in Channel.priority_steps if step]
-    return sum(client.llen(key) for key in keys)
+    return sum(client.llen(key) for key in queue_list_keys(queue_name))
 
 
 def _in_flight_count(redis_url, queue_name):
