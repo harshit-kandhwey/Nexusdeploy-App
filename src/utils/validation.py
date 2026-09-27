@@ -111,6 +111,13 @@ FULL_NAME_MAX = 200  # users.full_name
 # Text columns have no database limit; these keep one field from being a megabyte.
 DESCRIPTION_MAX = 10000
 COMMENT_MAX = 10000
+TIME_ENTRY_NOTE_MAX = 500  # time_entries.note
+
+# G4 time tracking: a single entry is capped at 24h -- a sanity bound against a fat-fingered
+# value (24000 instead of 240), not a claim about how long a task may legitimately take;
+# several entries accumulate for that. See services/analytics.py's cycle-time neighbour for
+# the same "one metric per slice" scoping.
+TIME_ENTRY_MINUTES_MAX = 1440
 
 
 def validate_text(value, field, max_length, required=True, allow_null=False, strip=True):
@@ -248,6 +255,16 @@ def resolve_entity(session, model, entity_id, field):
     if entity is None:
         raise ValidationError(f"{field} {parsed_id} does not exist")
     return entity
+
+
+def validate_minutes(value, field):
+    """A time entry's duration: a positive integer, capped at TIME_ENTRY_MINUTES_MAX."""
+    parsed = parse_int(value, field)
+    if parsed < 1:
+        raise ValidationError(f"{field} must be at least 1")
+    if parsed > TIME_ENTRY_MINUTES_MAX:
+        raise ValidationError(f"{field} cannot exceed {TIME_ENTRY_MINUTES_MAX}")
+    return parsed
 
 
 def validate_status_transition(old_status, new_status):

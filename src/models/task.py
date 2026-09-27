@@ -50,6 +50,7 @@ class Task(db.Model):
     watchers = db.relationship("User", secondary=task_watchers, back_populates="watched_tasks")
     parent_task = db.relationship("Task", remote_side=[id], back_populates="subtasks")
     subtasks = db.relationship("Task", back_populates="parent_task")
+    time_entries = db.relationship("TimeEntry", back_populates="task", cascade="all, delete-orphan")
 
     def to_dict(self, include_comments=False):
         data = {
@@ -72,6 +73,7 @@ class Task(db.Model):
             "comment_count": len(self.comments),
             "attachment_count": len(self.attachments),
             "watcher_count": len(self.watchers),
+            "total_minutes": sum(e.minutes for e in self.time_entries),
         }
 
         if include_comments:

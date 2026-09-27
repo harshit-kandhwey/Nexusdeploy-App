@@ -19,6 +19,7 @@ from . import (  # noqa: F401, E402
     task_watchers,
     tasks,
     teams,
+    time_entries,
     users,
 )
 

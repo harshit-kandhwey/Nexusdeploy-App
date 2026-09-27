@@ -17,6 +17,7 @@ from ..utils.validation import (
     validate_choice,
     validate_email,
     validate_labels,
+    validate_minutes,
     validate_password,
     validate_text,
     validate_username,
@@ -138,3 +139,10 @@ class Labels(_Field):
 
     def _check(self, value, attr):
         return validate_labels(value, attr)
+
+
+class Minutes(_Field):
+    """A time entry's duration: a positive integer, capped at TIME_ENTRY_MINUTES_MAX."""
+
+    def _check(self, value, attr):
+        return validate_minutes(value, attr)

@@ -170,6 +170,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Teams | `GET/POST /teams`, `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects`, `GET/PUT /projects/{id}` |
 | Tasks | `GET/POST /tasks`, `GET/PUT/DELETE /tasks/{id}`, `GET /tasks/{id}/subtasks` |
+| Time entries | `GET/POST /tasks/{id}/time-entries` |
 | Comments | `GET/POST /tasks/{id}/comments` |
 | Attachments | `GET/POST /tasks/{id}/attachments`, `GET /attachments/{id}/download`, `DELETE /attachments/{id}` |
 | Watchers | `GET /tasks/{id}/watchers`, `POST/DELETE /tasks/{id}/watch` |
@@ -202,6 +203,8 @@ Burndown, the remaining metric this stage names, is not implemented yet — it n
 **Subtasks (G4, one slice).** `POST /tasks` and `PUT /tasks/{id}` accept an optional `parent_task_id`; `GET /tasks/{id}/subtasks` lists a task's own subtasks. Single-level only by design: a subtask cannot itself have a `parent_task_id` set (no nesting past one, so no cycle to detect), and a task that already has subtasks cannot become a subtask itself. A parent must be in the same project as its subtask — the same team-boundary reasoning as an assignee. Deleting a parent task detaches its subtasks (`parent_task_id` set to `null`) rather than deleting them.
 
 **Status workflow (G4, one slice).** `PUT /tasks/{id}` with a `status` enforces a transition graph, not an arbitrary jump: `todo → in_progress`, `in_progress → todo | in_review`, `in_review → in_progress | done`, `done → in_progress` (reopen). Setting a status equal to the current one is always a no-op (`200`); anything not in the graph is `400`. Checked only on update — `POST /tasks` may still create a task at any status (importing already-finished work, for example), which is a deliberate scope line, not an oversight.
+
+**Time tracking (G4, one slice).** `POST /tasks/{id}/time-entries` logs `minutes` (1 to 1440, i.e. up to 24h per entry — a sanity cap against a fat-fingered value, not a claim about how long a task may take) and an optional `note`; `GET /tasks/{id}/time-entries` lists a task's entries and their `total_minutes`, and `GET /tasks/{id}` carries the same `total_minutes` on the task itself. Entries are an immutable log, the same approach as comments: no edit or delete endpoint — a correction is a new entry, not a change to an old one.
 
 **Task labels (G4, one slice).** `POST /tasks` and `PUT /tasks/{id}` accept an optional `labels` array of strings: each trimmed, non-empty, at most 50 characters, at most 20 per task; case-insensitive duplicates ("Bug"/"bug") collapse to the first spelling seen, order otherwise preserved. `null`/omitted on create means no labels; omitted on update leaves the existing labels untouched, an explicit `[]` clears them. Free-form, not a fixed vocabulary — a project's labels vary by team, so there is nothing to validate against except shape and size. There is no server-side filter by label yet (`GET /tasks?label=`) — cross-dialect JSON containment queries differ enough between SQLite and PostgreSQL that it is left as its own follow-up rather than folded into this slice.
 

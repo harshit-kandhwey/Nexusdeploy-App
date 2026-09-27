@@ -57,6 +57,8 @@ ROUTES = {
     ("GET", "/api/v1/tasks/<int:task_id>/watchers"): ANY,
     ("POST", "/api/v1/tasks/<int:task_id>/watch"): ANY,
     ("DELETE", "/api/v1/tasks/<int:task_id>/watch"): ANY,
+    ("GET", "/api/v1/tasks/<int:task_id>/time-entries"): ANY,
+    ("POST", "/api/v1/tasks/<int:task_id>/time-entries"): ANY,
     ("GET", "/api/v1/attachments/<int:attachment_id>/download"): ANY,
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"): STAFF,
     ("GET", "/api/v1/search"): ANY,
@@ -285,6 +287,8 @@ SCOPED = [
     ("GET", "/api/v1/tasks/<int:task_id>/watchers"),
     ("POST", "/api/v1/tasks/<int:task_id>/watch"),
     ("DELETE", "/api/v1/tasks/<int:task_id>/watch"),
+    ("GET", "/api/v1/tasks/<int:task_id>/time-entries"),
+    ("POST", "/api/v1/tasks/<int:task_id>/time-entries"),
     ("GET", "/api/v1/attachments/<int:attachment_id>/download"),
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"),
 ]
