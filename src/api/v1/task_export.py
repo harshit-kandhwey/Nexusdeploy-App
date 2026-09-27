@@ -1,0 +1,210 @@
+"""
+G3: export the caller's visible tasks as CSV or JSON, and import tasks from a CSV with
+row-level errors (one bad row does not fail the rest).
+
+Generated synchronously in the request, not via a Celery job with a storage-backed download
+link: at today's data volumes (thousands of tasks per team, see loadtest/README.md) export
+stays well under a second. An async job is deferred until real usage shows the synchronous
+path is too slow — the same "don't build it until it's needed" call made for G2's outbox.
+"""
+
+import csv
+import io
+import json
+
+from flask import Response, jsonify, request
+from flask_jwt_extended import jwt_required
+from marshmallow import ValidationError as SchemaValidationError
+
+from ...extensions import db
+from ...models.audit_log import AuditLog
+from ...models.project import Project
+from ...models.task import Task
+from ...models.user import User
+from ...schemas.tasks import TaskCreate
+from ...utils.decorators import get_current_user_or_401
+from . import api_v1
+
+EXPORT_FIELDS = ["id", "title", "description", "status", "priority", "project_id", "assignee_id", "due_date", "created_at"]
+MAX_EXPORT_ROWS = 5000
+MAX_IMPORT_ROWS = 1000
+
+
+def _visible_tasks(user):
+    query = Task.query
+    if user.role != "admin":
+        team_project_ids = [p.id for p in user.team.projects] if user.team else []
+        query = query.filter(Task.project_id.in_(team_project_ids))
+    return query.order_by(Task.created_at.desc(), Task.id.desc()).limit(MAX_EXPORT_ROWS).all()
+
+
+def _row(task):
+    return {
+        "id": task.id,
+        "title": task.title,
+        "description": task.description or "",
+        "status": task.status,
+        "priority": task.priority,
+        "project_id": task.project_id,
+        "assignee_id": task.assignee_id if task.assignee_id is not None else "",
+        "due_date": task.due_date.isoformat() if task.due_date else "",
+        "created_at": task.created_at.isoformat(),
+    }
+
+
+@api_v1.route("/tasks/export", methods=["GET"])
+@jwt_required()
+def export_tasks():
+    """
+    Export the caller's visible tasks (team-scoped like GET /tasks; an admin sees every team),
+    newest first, capped at MAX_EXPORT_ROWS.
+    ---
+    tags:
+      - Export/Import
+    security:
+      - Bearer: []
+    parameters:
+      - name: format
+        in: query
+        type: string
+        enum: [csv, json]
+        default: csv
+    responses:
+      200:
+        description: A CSV or JSON file of the caller's visible tasks
+      400:
+        description: format is not csv or json
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    fmt = (request.args.get("format") or "csv").strip().lower()
+    if fmt not in ("csv", "json"):
+        return jsonify({"error": "format must be 'csv' or 'json'"}), 400
+
+    rows = [_row(task) for task in _visible_tasks(user)]
+
+    if fmt == "json":
+        return Response(
+            json.dumps(rows, default=str),
+            mimetype="application/json",
+            headers={"Content-Disposition": "attachment; filename=tasks.json"},
+        )
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=EXPORT_FIELDS)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        buffer.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=tasks.csv"}
+    )
+
+
+def _first_error_message(exc):
+    for messages in exc.messages.values():
+        return messages[0] if isinstance(messages, list) else str(messages)
+    return "invalid row"
+
+
+@api_v1.route("/tasks/import", methods=["POST"])
+@jwt_required()
+def import_tasks():
+    """
+    Import tasks from a CSV file (multipart/form-data, field "file"): columns title and
+    project_id required, description/priority/status/assignee_id/due_date optional, the same
+    validation as POST /tasks. Each row is validated and created independently and team-scoped
+    the same way as POST /tasks — one bad or out-of-scope row does not fail the rest, and the
+    response lists every row's outcome.
+    ---
+    tags:
+      - Export/Import
+    security:
+      - Bearer: []
+    parameters:
+      - name: file
+        in: formData
+        type: file
+        required: true
+    responses:
+      200:
+        description: Per-row outcome (created and errors)
+      400:
+        description: No file, undecodable file, or too many rows
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    upload = request.files.get("file")
+    if upload is None or upload.filename == "":
+        return jsonify({"error": "file is required"}), 400
+
+    try:
+        text = upload.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return jsonify({"error": "file must be UTF-8 text"}), 400
+
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if len(rows) > MAX_IMPORT_ROWS:
+        return jsonify({"error": f"at most {MAX_IMPORT_ROWS} rows per import, got {len(rows)}"}), 400
+
+    created, errors, project_cache = [], [], {}
+
+    for line_number, raw_row in enumerate(rows, start=2):  # the header is row 1
+        try:
+            data = TaskCreate().load({k: v for k, v in raw_row.items() if v not in (None, "")})
+        except SchemaValidationError as exc:
+            errors.append({"row": line_number, "error": _first_error_message(exc)})
+            continue
+
+        project_id = data["project_id"]
+        if project_id not in project_cache:
+            project_cache[project_id] = db.session.get(Project, project_id)
+        project = project_cache[project_id]
+        if project is None:
+            errors.append({"row": line_number, "error": f"project_id {project_id} does not exist"})
+            continue
+
+        if user.role != "admin" and (not user.team or project.team_id != user.team.id):
+            errors.append({"row": line_number, "error": "Access denied"})
+            continue
+
+        assignee_id = None
+        if data.get("assignee_id") is not None:
+            assignee = db.session.get(User, data["assignee_id"])
+            if assignee is None or assignee.team_id != project.team_id:
+                errors.append({"row": line_number, "error": "assignee_id must belong to the project's team"})
+                continue
+            assignee_id = assignee.id
+
+        task = Task(
+            title=data["title"],
+            description=data["description"],
+            priority=data["priority"],
+            status=data["status"],
+            project_id=project.id,
+            creator_id=user.id,
+            assignee_id=assignee_id,
+            due_date=data.get("due_date"),
+        )
+        db.session.add(task)
+        db.session.flush()  # assigns task.id without committing
+        db.session.add(
+            AuditLog(
+                user_id=user.id,
+                action="created",
+                entity_type="task",
+                entity_id=task.id,
+                changes={"title": task.title, "project_id": task.project_id, "source": "import"},
+                ip_address=request.remote_addr,
+            )
+        )
+        created.append({"row": line_number, "id": task.id, "title": task.title})
+
+    db.session.commit()
+
+    return (
+        jsonify({"created": created, "errors": errors, "created_count": len(created), "error_count": len(errors)}),
+        200,
+    )
