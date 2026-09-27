@@ -12,6 +12,7 @@ class TaskCreate(BodySchema):
     assignee_id = Integer(allow_null=True)
     due_date = DateTime(allow_null=True)
     labels = Labels(load_default=list)
+    parent_task_id = Integer(allow_null=True)
 
 
 class TaskUpdate(BodySchema):
@@ -24,3 +25,4 @@ class TaskUpdate(BodySchema):
     assignee_id = Integer(allow_null=True)
     due_date = DateTime(allow_null=True)
     labels = Labels()
+    parent_task_id = Integer(allow_null=True)

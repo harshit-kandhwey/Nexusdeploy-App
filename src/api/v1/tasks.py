@@ -23,6 +23,23 @@ def _check_assignee_team(assignee, project):
         raise ValidationError("assignee_id must belong to the project's team")
 
 
+def _check_parent_task(parent, task, project):
+    """
+    G4 subtasks are single-level by design: no nesting past one, so a parent-of-a-parent
+    chain (and the cycle detection it would need) is out of scope. Also enforced: the parent
+    must be in the same project (mirrors _check_assignee_team's team-boundary reasoning), and
+    a task cannot be its own parent.
+    """
+    if task is not None and parent.id == task.id:
+        raise ValidationError("parent_task_id cannot be the task itself")
+    if parent.project_id != project.id:
+        raise ValidationError("parent_task_id must belong to the same project")
+    if parent.parent_task_id is not None:
+        raise ValidationError("parent_task_id cannot itself be a subtask")
+    if task is not None and task.subtasks:
+        raise ValidationError("a task with subtasks cannot itself become a subtask")
+
+
 def _queue_assignment_email(task_id, assignee_id):
     """
     Queue the assignment email. Call it only after the commit: the worker may run
@@ -179,6 +196,47 @@ def get_task(task_id):
     return response, 200
 
 
+@api_v1.route("/tasks/<int:task_id>/subtasks", methods=["GET"])
+@jwt_required()
+def get_subtasks(task_id):
+    """
+    List a task's subtasks (G4)
+    ---
+    tags:
+      - Tasks
+    security:
+      - Bearer: []
+    parameters:
+      - name: task_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The task's subtasks
+      404:
+        description: Task not found
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    task = db.get_or_404(Task, task_id)
+
+    if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
+        return jsonify({"error": "Access denied"}), 403
+
+    return (
+        jsonify(
+            {
+                "subtasks": [t.to_dict() for t in task.subtasks],
+                "count": len(task.subtasks),
+            }
+        ),
+        200,
+    )
+
+
 @api_v1.route("/tasks", methods=["POST"])
 @jwt_required()
 def create_task():
@@ -217,6 +275,9 @@ def create_task():
               type: array
               items:
                 type: string
+            parent_task_id:
+              type: integer
+              description: Makes this task a subtask. The parent must be in the same project, not itself a subtask.
       - name: Idempotency-Key
         in: header
         type: string
@@ -253,6 +314,12 @@ def create_task():
         _check_assignee_team(assignee, project)
         assignee_id = assignee.id
 
+    parent_task_id = None
+    if data.get("parent_task_id") is not None:
+        parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        _check_parent_task(parent, None, project)
+        parent_task_id = parent.id
+
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
 
@@ -266,6 +333,7 @@ def create_task():
         assignee_id=assignee_id,
         due_date=data.get("due_date"),
         labels=data["labels"],
+        parent_task_id=parent_task_id,
     )
 
     db.session.add(task)
@@ -332,6 +400,9 @@ def update_task(task_id):
               type: array
               items:
                 type: string
+            parent_task_id:
+              type: integer
+              description: Makes this task a subtask, or pass null to detach it from its parent.
     responses:
       200:
         description: Task updated
@@ -358,6 +429,11 @@ def update_task(task_id):
         assignee = resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
         _check_assignee_team(assignee, task.project)
         data["assignee_id"] = assignee.id
+
+    if data.get("parent_task_id") is not None:
+        parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        _check_parent_task(parent, task, task.project)
+        data["parent_task_id"] = parent.id
 
     changes = {}
     notify_assignee = None
@@ -387,6 +463,10 @@ def update_task(task_id):
 
     if "due_date" in data:
         task.due_date = data["due_date"]
+
+    if "parent_task_id" in data:
+        changes["parent_task_id"] = {"old": task.parent_task_id, "new": data["parent_task_id"]}
+        task.parent_task_id = data["parent_task_id"]
 
     if "assignee_id" in data:
         old_assignee = task.assignee_id

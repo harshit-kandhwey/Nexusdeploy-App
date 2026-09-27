@@ -250,3 +250,133 @@ def test_delete_task_same_team_manager_allowed(client, manager_headers, task_id)
     # A manager of the task's own team can delete it.
     response = client.delete(f"/api/v1/tasks/{task_id}", headers=manager_headers)
     assert response.status_code == 200
+
+
+# --- SUBTASKS (G4) ---
+
+
+def test_create_subtask(client, auth_headers, project_id, task_id):
+    response = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": task_id},
+    )
+    assert response.status_code == 201, response.json
+    assert response.json["parent_task_id"] == task_id
+
+    parent = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers)
+    assert parent.json["subtask_count"] == 1
+
+
+def test_create_subtask_in_a_different_project_is_400(client, auth_headers, project_id, task_id):
+    with client.application.app_context():
+        user = User.query.filter_by(username="testuser").first()
+        other_project = Project(name="Other Project", team_id=user.team_id)
+        db.session.add(other_project)
+        db.session.commit()
+        other_project_id = other_project.id
+
+    response = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": other_project_id, "parent_task_id": task_id},
+    )
+    assert response.status_code == 400
+
+
+def test_a_subtask_cannot_itself_have_a_subtask(client, auth_headers, project_id, task_id):
+    sub = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": task_id},
+    )
+    sub_id = sub.json["id"]
+
+    response = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Grandchild", "project_id": project_id, "parent_task_id": sub_id},
+    )
+    assert response.status_code == 400
+
+
+def test_a_task_with_subtasks_cannot_become_a_subtask(client, auth_headers, project_id, task_id):
+    other = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Other", "project_id": project_id},
+    )
+    other_id = other.json["id"]
+    client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": other_id},
+    )
+
+    response = client.put(f"/api/v1/tasks/{other_id}", headers=auth_headers, json={"parent_task_id": task_id})
+    assert response.status_code == 400
+
+
+def test_a_task_cannot_be_its_own_parent(client, auth_headers, task_id):
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"parent_task_id": task_id})
+    assert response.status_code == 400
+
+
+def test_reparent_via_update(client, auth_headers, project_id, task_id):
+    other = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Other", "project_id": project_id},
+    )
+    other_id = other.json["id"]
+
+    response = client.put(f"/api/v1/tasks/{other_id}", headers=auth_headers, json={"parent_task_id": task_id})
+    assert response.status_code == 200
+    assert response.json["parent_task_id"] == task_id
+
+
+def test_clearing_parent_task_id(client, auth_headers, project_id, task_id):
+    sub = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": task_id},
+    )
+    sub_id = sub.json["id"]
+
+    response = client.put(f"/api/v1/tasks/{sub_id}", headers=auth_headers, json={"parent_task_id": None})
+    assert response.status_code == 200
+    assert response.json["parent_task_id"] is None
+
+
+def test_get_subtasks(client, auth_headers, project_id, task_id):
+    client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub 1", "project_id": project_id, "parent_task_id": task_id},
+    )
+    client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub 2", "project_id": project_id, "parent_task_id": task_id},
+    )
+
+    response = client.get(f"/api/v1/tasks/{task_id}/subtasks", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json["count"] == 2
+    assert {t["title"] for t in response.json["subtasks"]} == {"Sub 1", "Sub 2"}
+
+
+def test_deleting_a_parent_task_detaches_its_subtasks(client, auth_headers, admin_headers, project_id, task_id):
+    sub = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": task_id},
+    )
+    sub_id = sub.json["id"]
+
+    response = client.delete(f"/api/v1/tasks/{task_id}", headers=admin_headers)
+    assert response.status_code == 200
+
+    get = client.get(f"/api/v1/tasks/{sub_id}", headers=auth_headers)
+    assert get.status_code == 200
+    assert get.json["parent_task_id"] is None

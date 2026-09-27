@@ -169,7 +169,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Users | `GET /users`, `GET/PUT/DELETE /users/{id}` |
 | Teams | `GET/POST /teams`, `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects`, `GET/PUT /projects/{id}` |
-| Tasks | `GET/POST /tasks`, `GET/PUT/DELETE /tasks/{id}` |
+| Tasks | `GET/POST /tasks`, `GET/PUT/DELETE /tasks/{id}`, `GET /tasks/{id}/subtasks` |
 | Comments | `GET/POST /tasks/{id}/comments` |
 | Attachments | `GET/POST /tasks/{id}/attachments`, `GET /attachments/{id}/download`, `DELETE /attachments/{id}` |
 | Watchers | `GET /tasks/{id}/watchers`, `POST/DELETE /tasks/{id}/watch` |
@@ -188,7 +188,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 
 **Attachments.** `POST /tasks/{id}/attachments` takes `multipart/form-data` with a `file` field: at most 25 MB, and one of a conservative MIME allow-list (common office documents and images — not scripts, executables or archives). A new attachment is `scan_status: "pending"`; a Celery task scans it via `SCAN_BACKEND` (§3) and sets it `clean` or `infected`. `GET /attachments/{id}/download` is refused with `409` until `scan_status` is `clean` — quarantined until scanned, permanently blocked if infected. An infected file is removed from storage immediately and logged to `audit_logs` (`action="scan_infected"`); a scan that fails after retries is logged `scan_failed` and left `error`, never silently `clean`. Download redirects to a presigned URL when the storage backend offers one, otherwise streams the object. Deleting an attachment is staff-only (admin or manager); upload, list and download follow the same team scoping as tasks.
 
-**Activity feed (G4, one slice).** `GET /projects/{id}/activity` (team-scoped like `GET /projects/{id}`) — paginated `audit_logs` entries for the project itself and its tasks, newest first, same shape as the other list endpoints. Comments and attachments are not included: each writes `audit_logs` under its own `entity_type`, left as follow-up. G4's other items (labels, subtasks, status workflow, time tracking, project/team delete or archive, watchers and mentions) are **Planned** — the TODO names them as incremental, one slice at a time, and this is the first.
+**Activity feed (G4).** `GET /projects/{id}/activity` (team-scoped like `GET /projects/{id}`) — paginated `audit_logs` entries for the project itself, its tasks, and those tasks' comments and attachments, newest first, same shape as the other list endpoints. G4's remaining items (status workflow, time tracking, mentions) are **Planned** — the TODO names them as incremental, one slice at a time.
 
 **Analytics (G5).** Both endpoints are admin or manager only (`403` for anyone else); a manager sees only their own team, an admin may pass `?team_id=` to see any team (defaulting to their own, if they have one; `400` with neither). Both are served from a Redis cache beat refreshes every 10 minutes (`tasks.refresh_workload_analytics`, one snapshot per team per endpoint); a cache miss (nothing cached yet, or a Redis outage) falls back to computing it live in the request rather than failing.
 
@@ -198,6 +198,8 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 Burndown, the remaining metric this stage names, is not implemented yet — it needs a time series, a different shape of aggregation from the other two, and is **Planned**.
 
 **Task watchers (G4, one slice).** `POST /tasks/{id}/watch` and `DELETE /tasks/{id}/watch` (idempotent both ways) let the caller watch or unwatch a task; `GET /tasks/{id}/watchers` lists who is watching. All three follow the same team-visibility rule as the task itself. Watching adds a recipient for that task's comment notifications, alongside the assignee (see "Notifications" above) — nothing else changes for a watcher today. Mentions (`@user` in a comment) are not implemented — a separate parsing concern, left as its own follow-up.
+
+**Subtasks (G4, one slice).** `POST /tasks` and `PUT /tasks/{id}` accept an optional `parent_task_id`; `GET /tasks/{id}/subtasks` lists a task's own subtasks. Single-level only by design: a subtask cannot itself have a `parent_task_id` set (no nesting past one, so no cycle to detect), and a task that already has subtasks cannot become a subtask itself. A parent must be in the same project as its subtask — the same team-boundary reasoning as an assignee. Deleting a parent task detaches its subtasks (`parent_task_id` set to `null`) rather than deleting them.
 
 **Task labels (G4, one slice).** `POST /tasks` and `PUT /tasks/{id}` accept an optional `labels` array of strings: each trimmed, non-empty, at most 50 characters, at most 20 per task; case-insensitive duplicates ("Bug"/"bug") collapse to the first spelling seen, order otherwise preserved. `null`/omitted on create means no labels; omitted on update leaves the existing labels untouched, an explicit `[]` clears them. Free-form, not a fixed vocabulary — a project's labels vary by team, so there is nothing to validate against except shape and size. There is no server-side filter by label yet (`GET /tasks?label=`) — cross-dialect JSON containment queries differ enough between SQLite and PostgreSQL that it is left as its own follow-up rather than folded into this slice.
 

@@ -30,6 +30,10 @@ class Task(db.Model):
     project_id = db.Column(db.Integer, db.ForeignKey("projects.id"), nullable=False)
     creator_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     assignee_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    # G4: single-level subtasks. A subtask's own parent_task_id must be NULL (see
+    # api/v1/tasks.py's _check_parent_task) -- deeper nesting and cycles are out of scope.
+    # ondelete=SET NULL: deleting a parent detaches its subtasks rather than deleting them too.
+    parent_task_id = db.Column(db.Integer, db.ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
 
     # Dates
     due_date = db.Column(UTCDateTime)
@@ -44,6 +48,8 @@ class Task(db.Model):
     comments = db.relationship("Comment", back_populates="task", cascade="all, delete-orphan")
     attachments = db.relationship("Attachment", back_populates="task", cascade="all, delete-orphan")
     watchers = db.relationship("User", secondary=task_watchers, back_populates="watched_tasks")
+    parent_task = db.relationship("Task", remote_side=[id], back_populates="subtasks")
+    subtasks = db.relationship("Task", back_populates="parent_task")
 
     def to_dict(self, include_comments=False):
         data = {
@@ -55,6 +61,8 @@ class Task(db.Model):
             "labels": self.labels or [],
             "project_id": self.project_id,
             "project_name": self.project.name if self.project else None,
+            "parent_task_id": self.parent_task_id,
+            "subtask_count": len(self.subtasks),
             "creator": self.creator.to_dict() if self.creator else None,
             "assignee": self.assignee.to_dict() if self.assignee else None,
             "due_date": self.due_date.isoformat() if self.due_date else None,
