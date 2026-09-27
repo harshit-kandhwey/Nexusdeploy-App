@@ -11,6 +11,7 @@ from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import parse_pagination
 from ...utils.validation import ValidationError, resolve_entity
 from . import api_v1
@@ -173,7 +174,9 @@ def get_task(task_id):
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
 
-    return jsonify(task.to_dict(include_comments=True)), 200
+    response = jsonify(task.to_dict(include_comments=True))
+    response.headers["ETag"] = compute_etag(task)
+    return response, 200
 
 
 @api_v1.route("/tasks", methods=["POST"])
@@ -300,6 +303,11 @@ def update_task(task_id):
         in: path
         type: integer
         required: true
+      - name: If-Match
+        in: header
+        type: string
+        required: false
+        description: The task's current ETag (from GET). A mismatch means someone else changed it since you read it.
       - name: body
         in: body
         schema:
@@ -318,6 +326,8 @@ def update_task(task_id):
     responses:
       200:
         description: Task updated
+      412:
+        description: If-Match did not match the task's current ETag
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -328,6 +338,9 @@ def update_task(task_id):
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
+
+    if if_match_mismatch(request, task):
+        return jsonify({"error": "If-Match did not match the current version of this task"}), 412
 
     # Everything is validated before the task is touched, so a bad field late in the body
     # cannot leave it half-updated.
@@ -387,7 +400,9 @@ def update_task(task_id):
         _queue_assignment_email(task.id, notify_assignee)
         _queue_webhook_task_assigned(task)
 
-    return jsonify(task.to_dict()), 200
+    response = jsonify(task.to_dict())
+    response.headers["ETag"] = compute_etag(task)
+    return response, 200
 
 
 @api_v1.route("/tasks/<int:task_id>", methods=["DELETE"])

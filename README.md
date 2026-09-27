@@ -41,7 +41,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Task export (CSV/JSON) and CSV import with row-level errors | Current |
 | Workload analytics per team, cached and refreshed by beat | Current |
 | Project activity feed from the audit log | Current |
-| Labels, subtasks, time tracking, project/team archive, watchers/mentions, burndown/cycle-time analytics, ETag/If-Match, API keys | Planned |
+| ETag/If-Match on task and project updates (optimistic concurrency) | Current |
+| Labels, subtasks, time tracking, project/team archive, watchers/mentions, burndown/cycle-time analytics, ETag/If-Match on other resources, API keys | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
