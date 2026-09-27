@@ -107,6 +107,12 @@ class Config:
     CLAMAV_HOST = os.environ.get("CLAMAV_HOST") or "localhost"
     CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT") or 3310)
 
+    # Outbound webhook (G2, src/tasks/webhook_tasks.py). Off by default: unset WEBHOOK_URL
+    # means the task is a no-op. WEBHOOK_SECRET signs the body (HMAC-SHA256) when set; an
+    # unsigned webhook is legitimate for a receiver on a private network.
+    WEBHOOK_URL = os.environ.get("WEBHOOK_URL") or None
+    WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET") or None
+
     # Beat schedule tunables (src/tasks/scheduled_tasks.py).
     DUE_SOON_WINDOW_HOURS = int(os.environ.get("DUE_SOON_WINDOW_HOURS") or 24)
     NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)

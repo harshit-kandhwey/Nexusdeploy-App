@@ -1,0 +1,72 @@
+"""
+G2: one outbound webhook path. No transactional outbox: the task is dispatched
+from the request path after the database commit, exactly like the existing
+notification emails (src/tasks/email_tasks.py). An outbox buys correctness
+under a broker outage at the cost of a second table and a relay process; build
+one only when a second consumer (an activity feed, a second webhook target)
+actually needs it — dispatch-after-commit is what every other task in this
+app already does, and a broker outage here is handled the same way it already
+is for them: logged, not raised, and the HTTP request that made the change
+still succeeds.
+"""
+
+import hashlib
+import hmac
+import json
+import urllib.error
+import urllib.request
+
+from flask import current_app
+
+from ..extensions import celery
+
+TIMEOUT_SECONDS = 5
+
+
+class WebhookRejected(Exception):
+    """The endpoint returned 4xx: the payload or its signature is wrong, so retrying will not help."""
+
+
+def _sign(secret, body):
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+@celery.task(name="tasks.deliver_webhook")
+def deliver_webhook(event_type, payload):
+    """
+    POST {"event": event_type, "data": payload} to WEBHOOK_URL, HMAC-signed with WEBHOOK_SECRET
+    (header X-Webhook-Signature: sha256=<hex>) when a secret is configured. A no-op, not an
+    error, when WEBHOOK_URL is unset — the feature is off by default.
+
+    Retried (with backoff, by the shared ReliableTask base every task already uses) on a
+    connection failure, timeout, or 5xx from the endpoint. A 4xx is treated as a bug in the
+    payload or the receiver's own configuration, not a transient fault, and is not retried —
+    it fails at once and is recorded like any other permanent task failure
+    (extensions.record_dead_letter).
+    """
+    url = current_app.config.get("WEBHOOK_URL")
+    if not url:
+        return "WEBHOOK_URL not configured; nothing to deliver"
+
+    body = json.dumps({"event": event_type, "data": payload}, default=str).encode("utf-8")
+    headers = {"Content-Type": "application/json", "X-Webhook-Event": event_type}
+    secret = current_app.config.get("WEBHOOK_SECRET")
+    if secret:
+        headers["X-Webhook-Signature"] = "sha256=" + _sign(secret, body)
+
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+    except (urllib.error.URLError, TimeoutError) as exc:
+        # Connection refused, DNS failure, TLS error, connect/read timeout: worth retrying.
+        raise ConnectionError(str(exc)) from exc
+
+    if status >= 500:
+        raise ConnectionError(f"webhook endpoint returned {status}")
+    if status >= 400:
+        raise WebhookRejected(f"webhook endpoint rejected the payload: {status}")
+
+    return f"delivered {event_type} ({status})"

@@ -29,6 +29,7 @@ def test_a_fresh_worker_knows_every_task_the_api_dispatches():
     app never registered them and discarded every message with KeyError ('unregistered task')."""
     assert _registered_in_a_fresh_worker() == [
         "tasks.cleanup_stale_attachment_scans",
+        "tasks.deliver_webhook",
         "tasks.flag_overdue_tasks",
         "tasks.purge_old_notifications",
         "tasks.scan_attachment",

@@ -37,7 +37,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Scheduled jobs: due-soon and overdue digests, notification retention purge, a self-healing re-queue for a stuck attachment scan | Current |
 | Search across tasks and projects, ranked full-text on PostgreSQL | Current |
 | Idempotency-Key on task and project creation, safe to retry | Current |
-| Webhooks, analytics, ETag/If-Match on updates, API keys | Planned |
+| Outbound webhook on task assignment, HMAC-signed, off by default (`WEBHOOK_URL`) | Current |
+| Analytics, ETag/If-Match on updates, API keys | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |

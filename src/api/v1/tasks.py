@@ -37,6 +37,27 @@ def _queue_assignment_email(task_id, assignee_id):
         current_app.logger.exception("Could not queue the assignment email for task %s", task_id)
 
 
+def _queue_webhook_task_assigned(task):
+    """
+    The one webhook path (G2). Same after-commit, log-not-raise discipline as
+    _queue_assignment_email: a broker failure must not turn an already-saved change into a 500.
+    """
+    from ...tasks.webhook_tasks import deliver_webhook
+
+    try:
+        deliver_webhook.delay(
+            "task.assigned",
+            {
+                "task_id": task.id,
+                "title": task.title,
+                "project_id": task.project_id,
+                "assignee_id": task.assignee_id,
+            },
+        )
+    except Exception:
+        current_app.logger.exception("Could not queue the webhook for task %s", task.id)
+
+
 @api_v1.route("/tasks", methods=["GET"])
 @jwt_required()
 def get_tasks():
@@ -255,6 +276,7 @@ def create_task():
 
     if task.assignee_id:
         _queue_assignment_email(task.id, task.assignee_id)
+        _queue_webhook_task_assigned(task)
 
     response_body = task.to_dict()
     if idempotency_key:
@@ -363,6 +385,7 @@ def update_task(task_id):
 
     if notify_assignee:
         _queue_assignment_email(task.id, notify_assignee)
+        _queue_webhook_task_assigned(task)
 
     return jsonify(task.to_dict()), 200
 
