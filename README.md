@@ -31,7 +31,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Request validation with schemas, request IDs, dependency-aware `/ready` | Current |
 | Celery workers, per-slot queues | Current |
 | Notifications: in-app (list, mark read) and email (assignment, comment), per-user opt-out, via a pluggable email adapter (console or SMTP) | Current |
-| Prometheus metrics, OpenTelemetry tracing, Swagger UI | Current |
+| Prometheus metrics (including Celery queue depth), OpenTelemetry tracing (including into Celery tasks), Swagger UI | Current |
 | Alembic migrations with concurrency-safe upgrade and seeding | Current |
 | Task attachments: upload, download, delete; size and MIME allow-list; malware scan before download, via a pluggable adapter (local disk or S3-compatible storage; no-op or ClamAV scanning) | Current |
 | Scheduled jobs: due-soon and overdue digests, notification retention purge, a self-healing re-queue for a stuck attachment scan | Current |
@@ -81,7 +81,7 @@ src/
   services/         sessions, login lockout, account tokens, notifications, cache
   tasks/            Celery tasks: email, attachment scan, scheduled jobs
   utils/            validation, pagination, decorators
-  cli/              one-shot tasks: init_db (DB role + migrations + seed), smoke_test, queue_depth_check
+  cli/              one-shot tasks: init_db (DB role + migrations + seed), smoke_test, queue_depth_check, seed_demo (dev/test-only demo data)
   init_db.py, smoke_test.py, queue_depth_check.py   shims, so `-m src.<name>` keeps working
 migrations/         Alembic
 tests/              pytest suite, by area: api/ auth/ schemas/ tasks/ adapters/ database/ runtime/
@@ -135,7 +135,7 @@ To run a worker locally:
 celery -A src.celery_worker:celery worker --loglevel=info
 ```
 
-`docker compose up` brings up the whole stack from `docker-compose.yml` (Postgres, Redis, init, api, worker, beat, redis-commander): a one-shot `init` service creates the schema and seeds the demo users, and the api, worker and beat wait for it. The source is not mounted, so rebuild after a code change (`docker compose up --build`). MinIO and MailHog are planned.
+`docker compose up` brings up the whole stack from `docker-compose.yml` (Postgres, Redis, MinIO, MailHog, init, api, worker, beat, redis-commander): a one-shot `init` service creates the schema and seeds the demo users, and the api, worker and beat wait for it and for MinIO/MailHog. The source is not mounted, so rebuild after a code change (`docker compose up --build`). See [loadtest/README.md](loadtest/README.md) for seeding a realistic dataset and running a load test against the stack.
 
 ## Configuration
 
