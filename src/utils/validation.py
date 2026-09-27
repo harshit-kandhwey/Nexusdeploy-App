@@ -30,9 +30,8 @@ PROJECT_STATUSES = ("active", "archived", "on_hold")
 TEAM_STATUSES = ("active", "archived")
 USER_ROLES = ("admin", "manager", "developer")
 
-# Event types a Notification row or an outbound email can be about. "mention" is
-# deliberately not here yet: nothing triggers it until @mentions exist (G4, backlog).
-NOTIFICATION_EVENT_TYPES = ("task_assigned", "comment_added", "task_due_soon", "task_overdue")
+# Event types a Notification row or an outbound email can be about.
+NOTIFICATION_EVENT_TYPES = ("task_assigned", "comment_added", "task_due_soon", "task_overdue", "mention")
 
 # An attachment is quarantined at "pending" until the scan task sets it to "clean"
 # or "infected"; "error" means the scan itself failed (transient backend issue),

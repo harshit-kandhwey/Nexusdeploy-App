@@ -7,7 +7,7 @@ from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
 from src.models.user import User
-from src.tasks.email_tasks import send_comment_notification, send_task_assignment_email
+from src.tasks.email_tasks import send_comment_notification, send_mention_notification, send_task_assignment_email
 
 # @celery.task-decorated functions remain synchronously callable without a
 # broker — calling them directly (not .delay()) is how these are unit tested.
@@ -112,3 +112,34 @@ def test_send_comment_notification_missing_comment_or_user_returns_none(app):
         db.session.add(comment)
         db.session.commit()
         assert send_comment_notification(comment.id, 999999) is None
+
+
+def test_send_mention_notification_notifies_without_leaking_email_in_its_own_log(app, caplog):
+    with app.app_context():
+        team, user = _make_team_and_user()
+        task = _make_task(team, user)
+        comment = Comment(content=f"@{user.username} take a look", task_id=task.id, author_id=user.id)
+        db.session.add(comment)
+        db.session.commit()
+
+        with patch(GET_EMAIL_BACKEND) as mock_get_backend, caplog.at_level(logging.INFO):
+            result = send_mention_notification(comment.id, user.id)
+
+        assert f"user_id={user.id}" in result
+        assert user.email not in result
+        assert user.email not in caplog.text
+        mock_get_backend.return_value.send.assert_called_once()
+        assert mock_get_backend.return_value.send.call_args.args[0] == user.email
+
+
+def test_send_mention_notification_missing_comment_or_user_returns_none(app):
+    with app.app_context():
+        _, user = _make_team_and_user()
+        assert send_mention_notification(999999, user.id) is None
+
+        team, user2 = _make_team_and_user(email="u2@example.com", username="u2")
+        task = _make_task(team, user2)
+        comment = Comment(content="x", task_id=task.id, author_id=user2.id)
+        db.session.add(comment)
+        db.session.commit()
+        assert send_mention_notification(comment.id, 999999) is None

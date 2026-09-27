@@ -7,6 +7,7 @@ from ...models.comment import Comment
 from ...models.task import Task
 from ...schemas import load_body
 from ...schemas.comments import CommentCreate
+from ...services.mentions import resolve_mentioned_users
 from ...utils.decorators import get_current_user_or_401
 from . import api_v1
 
@@ -99,6 +100,13 @@ def create_comment(task_id):
         recipient_ids.add(task.assignee_id)
     recipient_ids.discard(user_id)
 
+    # A mentioned recipient (G4) gets the more specific "mention" notification instead of
+    # the plain comment one, even if they are also the assignee or a watcher -- one
+    # notification per comment per person, not two.
+    mentioned_users = resolve_mentioned_users(data["content"], task.project.team_id, exclude_user_id=user_id)
+    mentioned_ids = {u.id for u in mentioned_users}
+    recipient_ids -= mentioned_ids
+
     if recipient_ids:
         from ...tasks.email_tasks import send_comment_notification
 
@@ -109,6 +117,17 @@ def create_comment(task_id):
             except Exception:
                 current_app.logger.exception(
                     "Could not queue the comment notification for comment %s, user %s", comment.id, recipient_id
+                )
+
+    if mentioned_ids:
+        from ...tasks.email_tasks import send_mention_notification
+
+        for recipient_id in mentioned_ids:
+            try:
+                send_mention_notification.delay(comment.id, recipient_id)
+            except Exception:
+                current_app.logger.exception(
+                    "Could not queue the mention notification for comment %s, user %s", comment.id, recipient_id
                 )
 
     return jsonify(comment.to_dict()), 201

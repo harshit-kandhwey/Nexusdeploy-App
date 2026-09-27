@@ -11,6 +11,7 @@ _EMAIL_PREFERENCE_COLUMN = {
     "comment_added": "notify_email_on_comment",
     "task_due_soon": "notify_email_on_due_soon",
     "task_overdue": "notify_email_on_overdue",
+    "mention": "notify_email_on_mention",
 }
 
 

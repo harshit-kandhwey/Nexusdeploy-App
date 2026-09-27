@@ -47,7 +47,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Team archive (`PUT /teams/{id} {"status": "archived"}`), matching the existing project archive | Current |
 | Task labels: free-form, deduplicated, up to 20 per task, on create and update | Current |
 | Task watchers: watch/unwatch, notified of comments alongside the assignee | Current |
-| Subtasks, time tracking, mentions, burndown analytics, ETag/If-Match on other resources, write-scoped API keys | Planned |
+| Single-level subtasks (`parent_task_id`), status workflow transitions, time tracking (`time_entries`), @mentions in comments | Current |
+| Burndown analytics, ETag/If-Match on other resources, write-scoped API keys | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
@@ -185,10 +186,11 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Users | `GET /users` · `GET/PUT/DELETE /users/{id}` |
 | Teams | `GET/POST /teams` · `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects` · `GET/PUT /projects/{id}` |
-| Tasks | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` |
-| Comments | `GET/POST /tasks/{id}/comments` |
+| Tasks | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
+| Comments | `GET/POST /tasks/{id}/comments` (`@username` notifies a same-team member) |
 | Attachments | `GET/POST /tasks/{id}/attachments` · `GET /attachments/{id}/download` · `DELETE /attachments/{id}` |
 | Watchers | `GET /tasks/{id}/watchers` · `POST/DELETE /tasks/{id}/watch` |
+| Time entries | `GET/POST /tasks/{id}/time-entries` |
 | Notifications | `GET /notifications` · `PUT /notifications/{id}/read` |
 
 Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.

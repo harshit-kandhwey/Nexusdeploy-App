@@ -63,6 +63,28 @@ def send_comment_notification(comment_id, user_id):
     return f"Notified user_id={user.id} of a comment on task {comment.task_id}"
 
 
+@celery.task(name="tasks.send_mention_notification")
+def send_mention_notification(comment_id, user_id):
+    """Notify (in-app + email, per preference) when someone @mentions you in a comment"""
+    comment = db.session.get(Comment, comment_id)
+    user = db.session.get(User, user_id)
+
+    if not comment or not user:
+        current_app.logger.warning(f"send_mention_notification: comment {comment_id} or user {user_id} not found")
+        return
+
+    notify(
+        user,
+        "mention",
+        title=f"You were mentioned on '{comment.task.title}'",
+        body=comment.content,
+        entity_type="task",
+        entity_id=comment.task_id,
+    )
+    # Log user_id instead of email — PII compliance (GDPR/CCPA)
+    return f"Notified user_id={user.id} of a mention on task {comment.task_id}"
+
+
 # The two account emails build their token here, not in the caller: a task's arguments sit in the
 # broker, and a token in the broker would be a credential at rest in Redis.
 def _send_account_email(user, subject, intro, link_setting, token, ttl_setting):

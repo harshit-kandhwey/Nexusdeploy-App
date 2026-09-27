@@ -36,6 +36,7 @@ class User(db.Model):
     notify_email_on_comment = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     notify_email_on_due_soon = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     notify_email_on_overdue = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    notify_email_on_mention = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
 
     # Relationships
     team_id = db.Column(db.Integer, db.ForeignKey("teams.id"))
@@ -103,6 +104,7 @@ class User(db.Model):
             "notify_email_on_comment": self.notify_email_on_comment,
             "notify_email_on_due_soon": self.notify_email_on_due_soon,
             "notify_email_on_overdue": self.notify_email_on_overdue,
+            "notify_email_on_mention": self.notify_email_on_mention,
         }
         if include_email:
             data["email"] = self.email

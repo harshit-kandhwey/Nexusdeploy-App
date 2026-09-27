@@ -12,6 +12,7 @@ class UserUpdate(BodySchema):
     notify_email_on_comment = Boolean()
     notify_email_on_due_soon = Boolean()
     notify_email_on_overdue = Boolean()
+    notify_email_on_mention = Boolean()
 
 
 class AdminUserUpdate(UserUpdate):
