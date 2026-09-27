@@ -86,3 +86,50 @@ def test_update_team_as_developer_forbidden(client, auth_headers):
 
     response = client.put(f"/api/v1/teams/{team_id}", headers=auth_headers, json={"name": "Hacked"})
     assert response.status_code == 403
+
+
+# --- STATUS / ARCHIVE (G4) ---
+
+
+def test_new_team_defaults_to_active(client, admin_headers):
+    response = client.post("/api/v1/teams", headers=admin_headers, json={"name": "Fresh Team"})
+    assert response.status_code == 201 and response.json["status"] == "active"
+
+
+def test_admin_can_archive_a_team(client, admin_headers):
+    with client.application.app_context():
+        team_id = Team.query.first().id
+
+    response = client.put(f"/api/v1/teams/{team_id}", headers=admin_headers, json={"status": "archived"})
+
+    assert response.status_code == 200 and response.json["status"] == "archived"
+    with client.application.app_context():
+        from src.extensions import db
+
+        assert db.session.get(Team, team_id).status == "archived"
+
+
+def test_an_archived_team_can_be_reactivated(client, admin_headers):
+    with client.application.app_context():
+        team_id = Team.query.first().id
+    client.put(f"/api/v1/teams/{team_id}", headers=admin_headers, json={"status": "archived"})
+
+    response = client.put(f"/api/v1/teams/{team_id}", headers=admin_headers, json={"status": "active"})
+
+    assert response.status_code == 200 and response.json["status"] == "active"
+
+
+def test_an_unknown_status_is_400(client, admin_headers):
+    with client.application.app_context():
+        team_id = Team.query.first().id
+
+    response = client.put(f"/api/v1/teams/{team_id}", headers=admin_headers, json={"status": "deleted"})
+    assert response.status_code == 400
+
+
+def test_a_developer_cannot_archive_a_team(client, auth_headers):
+    with client.application.app_context():
+        team_id = Team.query.first().id
+
+    response = client.put(f"/api/v1/teams/{team_id}", headers=auth_headers, json={"status": "archived"})
+    assert response.status_code == 403

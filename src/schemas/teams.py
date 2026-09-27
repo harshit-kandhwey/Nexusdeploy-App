@@ -1,6 +1,6 @@
-from ..utils.validation import DESCRIPTION_MAX, TEAM_NAME_MAX
+from ..utils.validation import DESCRIPTION_MAX, TEAM_NAME_MAX, TEAM_STATUSES
 from . import BodySchema
-from .fields import Text
+from .fields import Choice, Text
 
 
 class TeamCreate(BodySchema):
@@ -13,3 +13,4 @@ class TeamUpdate(BodySchema):
 
     name = Text(TEAM_NAME_MAX)
     description = Text(DESCRIPTION_MAX, non_empty=False, allow_null=True, strip=False)
+    status = Choice(TEAM_STATUSES)

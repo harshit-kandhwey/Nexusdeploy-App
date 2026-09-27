@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 TASK_STATUSES = ("todo", "in_progress", "in_review", "done")
 TASK_PRIORITIES = ("low", "medium", "high", "critical")
 PROJECT_STATUSES = ("active", "archived", "on_hold")
+TEAM_STATUSES = ("active", "archived")
 USER_ROLES = ("admin", "manager", "developer")
 
 # Event types a Notification row or an outbound email can be about. "mention" is

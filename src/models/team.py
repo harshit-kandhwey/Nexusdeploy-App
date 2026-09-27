@@ -8,6 +8,9 @@ class Team(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False, unique=True)
     description = db.Column(db.Text)
+    # active, archived (G4). An archived team is otherwise unrestricted today: no route treats
+    # it differently, the same as an archived project.
+    status = db.Column(db.String(20), nullable=False, default="active")
     created_at = db.Column(UTCDateTime, default=utcnow)
     updated_at = db.Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -20,6 +23,7 @@ class Team(db.Model):
             "id": self.id,
             "name": self.name,
             "description": self.description,
+            "status": self.status,
             "member_count": len(self.members),
             "project_count": len(self.projects),
             "created_at": self.created_at.isoformat(),

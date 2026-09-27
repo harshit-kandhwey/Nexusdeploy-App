@@ -127,6 +127,8 @@ def update_team(team_id):
         team.name = data["name"]
     if "description" in data:
         team.description = data["description"]
+    if "status" in data:
+        team.status = data["status"]
 
     try:
         db.session.commit()
