@@ -40,6 +40,7 @@ ROUTES = {
     ("GET", "/api/v1/projects"): ANY,
     ("POST", "/api/v1/projects"): STAFF,
     ("GET", "/api/v1/projects/<int:project_id>"): ANY,
+    ("GET", "/api/v1/projects/<int:project_id>/activity"): ANY,
     ("PUT", "/api/v1/projects/<int:project_id>"): STAFF,
     ("GET", "/api/v1/tasks"): ANY,
     ("POST", "/api/v1/tasks"): ANY,
@@ -258,6 +259,7 @@ def test_the_role_gate(client, world, method, rule, allowed, role):
 
 SCOPED = [
     ("GET", "/api/v1/projects/<int:project_id>"),
+    ("GET", "/api/v1/projects/<int:project_id>/activity"),
     ("PUT", "/api/v1/projects/<int:project_id>"),
     ("GET", "/api/v1/tasks/<int:task_id>"),
     ("PUT", "/api/v1/tasks/<int:task_id>"),
