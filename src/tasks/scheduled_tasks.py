@@ -110,6 +110,16 @@ def purge_old_notifications():
     return f"Purged {deleted} notifications older than {current_app.config['NOTIFICATION_RETENTION_DAYS']} days"
 
 
+@celery.task(name="tasks.refresh_workload_analytics")
+def refresh_workload_analytics():
+    """Recompute and cache each team's workload snapshot (G5), so GET /analytics/workload is a
+    cache read, not a live aggregate query, under normal load."""
+    from ..services.analytics import refresh_all_teams
+
+    count = refresh_all_teams()
+    return f"Refreshed workload analytics for {count} teams"
+
+
 @celery.task(name="tasks.cleanup_stale_attachment_scans")
 def cleanup_stale_attachment_scans():
     """

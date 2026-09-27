@@ -188,10 +188,10 @@ def init_celery(app):
         task_time_limit=options["task_time_limit"],
         worker_prefetch_multiplier=options["worker_prefetch_multiplier"],
         broker_transport_options={"visibility_timeout": options["visibility_timeout"]},
-        # F3: beat's own schedule. A single beat instance must be enforced by the
-        # orchestrator (S7) — two would each fire these on schedule, duplicating
-        # digests and purges. All four tasks are safe to run more than once
-        # anyway (each is a fresh query against current state, not a delta).
+        # F3: beat's own schedule (G5 added refresh-workload-analytics). A single beat
+        # instance must be enforced by the orchestrator (S7) — two would each fire these
+        # on schedule, duplicating digests and purges. Every task here is safe to run
+        # more than once anyway (each is a fresh query against current state, not a delta).
         beat_schedule={
             "send-due-soon-digest": {
                 "task": "tasks.send_due_soon_digest",
@@ -208,6 +208,10 @@ def init_celery(app):
             "cleanup-stale-attachment-scans": {
                 "task": "tasks.cleanup_stale_attachment_scans",
                 "schedule": crontab(minute="*/15"),
+            },
+            "refresh-workload-analytics": {
+                "task": "tasks.refresh_workload_analytics",
+                "schedule": crontab(minute="*/10"),
             },
         },
     )

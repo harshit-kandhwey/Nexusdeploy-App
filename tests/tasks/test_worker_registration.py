@@ -32,6 +32,7 @@ def test_a_fresh_worker_knows_every_task_the_api_dispatches():
         "tasks.deliver_webhook",
         "tasks.flag_overdue_tasks",
         "tasks.purge_old_notifications",
+        "tasks.refresh_workload_analytics",
         "tasks.scan_attachment",
         "tasks.send_comment_notification",
         "tasks.send_due_soon_digest",
