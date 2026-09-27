@@ -23,6 +23,7 @@ def _wipe_cache(*team_ids):
         extensions.redis_client.delete(
             *[f"analytics:workload:team:{team_id}" for team_id in team_ids],
             *[f"analytics:cycle_time:team:{team_id}" for team_id in team_ids],
+            *[f"analytics:burndown:team:{team_id}" for team_id in team_ids],
         )
 
 
@@ -209,3 +210,108 @@ def test_refresh_all_teams_also_caches_cycle_time(app, team_with_completed_tasks
 
     assert cached["completed_tasks"] == 2  # the stale cached snapshot
     assert live["completed_tasks"] == 3  # what a live computation now sees
+
+
+@pytest.fixture
+def team_with_a_burndown_history(app):
+    with app.app_context():
+        team = Team(name="Burndown Team")
+        db.session.add(team)
+        db.session.commit()
+        _wipe_cache(team.id)
+        project = Project(name="P", team_id=team.id)
+        db.session.add(project)
+        owner = User(email="bd@x.com", username="bdowner", full_name="Owner", team_id=team.id)
+        owner.set_password("password123")
+        db.session.add(owner)
+        db.session.commit()
+
+        now = utcnow()
+        old_open = Task(title="Old, still open", project_id=project.id, creator_id=owner.id, status="todo")
+        old_done = Task(title="Old, now done", project_id=project.id, creator_id=owner.id, status="done")
+        new_open = Task(title="New, still open", project_id=project.id, creator_id=owner.id, status="todo")
+        db.session.add_all([old_open, old_done, new_open])
+        db.session.commit()
+
+        # Backdate: both "old" tasks existed 5 days ago; old_done was completed 2 days ago;
+        # new_open was only created yesterday, so it must not count on day -5 or -3.
+        old_open.created_at = now - timedelta(days=5)
+        old_done.created_at, old_done.completed_at = now - timedelta(days=5), now - timedelta(days=2)
+        new_open.created_at = now - timedelta(days=1)
+        db.session.commit()
+
+        yield {"team_id": team.id}
+        _wipe_cache(team.id)
+
+
+def test_compute_burndown_series_has_one_entry_per_day(app, team_with_a_burndown_history):
+    with app.app_context():
+        snapshot = analytics._compute_burndown(team_with_a_burndown_history["team_id"], days=7)
+
+    assert snapshot["days"] == 7
+    assert len(snapshot["series"]) == 7
+    assert snapshot["series"][-1]["date"] == utcnow().date().isoformat()  # today is the last entry
+
+
+def test_compute_burndown_counts_only_what_existed_by_that_day(app, team_with_a_burndown_history):
+    with app.app_context():
+        snapshot = analytics._compute_burndown(team_with_a_burndown_history["team_id"], days=7)
+
+    by_date = {entry["date"]: entry for entry in snapshot["series"]}
+    five_days_ago = (utcnow().date() - timedelta(days=5)).isoformat()
+    three_days_ago = (utcnow().date() - timedelta(days=3)).isoformat()
+    today = utcnow().date().isoformat()
+
+    # Day -5: both old tasks exist, neither done yet -- 2 created, 0 completed, 2 open.
+    assert by_date[five_days_ago] == {
+        "date": five_days_ago,
+        "created_count": 2,
+        "completed_count": 0,
+        "open_count": 2,
+    }
+    # Day -3: still only the 2 old tasks (new_open does not exist yet), still neither done.
+    assert by_date[three_days_ago]["created_count"] == 2
+    assert by_date[three_days_ago]["completed_count"] == 0
+    # Today: all 3 tasks exist, old_done is done -- 3 created, 1 completed, 2 open.
+    assert by_date[today] == {"date": today, "created_count": 3, "completed_count": 1, "open_count": 2}
+
+
+def test_burndown_for_team_falls_back_to_live_computation_on_a_cache_miss(app, team_with_a_burndown_history):
+    with app.app_context():
+        result = analytics.burndown_for_team(team_with_a_burndown_history["team_id"])
+
+    assert result["days"] == analytics.BURNDOWN_DEFAULT_DAYS
+    assert len(result["series"]) == analytics.BURNDOWN_DEFAULT_DAYS
+
+
+def test_burndown_for_team_with_a_non_default_window_is_never_cached(app, team_with_a_burndown_history):
+    team_id = team_with_a_burndown_history["team_id"]
+    with app.app_context():
+        analytics.refresh_all_teams()  # populates the default-window cache only
+
+        project = Project.query.filter_by(team_id=team_id).first()
+        owner = User.query.filter_by(username="bdowner").first()
+        db.session.add(Task(title="Extra", project_id=project.id, creator_id=owner.id, status="todo"))
+        db.session.commit()
+
+        # A 7-day window was never cached, so this must recompute and see the new task.
+        live = analytics.burndown_for_team(team_id, days=7)
+
+    assert live["series"][-1]["created_count"] == 4
+
+
+def test_refresh_all_teams_also_caches_burndown(app, team_with_a_burndown_history):
+    team_id = team_with_a_burndown_history["team_id"]
+    with app.app_context():
+        analytics.refresh_all_teams()
+
+        project = Project.query.filter_by(team_id=team_id).first()
+        owner = User.query.filter_by(username="bdowner").first()
+        db.session.add(Task(title="Extra", project_id=project.id, creator_id=owner.id, status="todo"))
+        db.session.commit()
+
+        cached = analytics.burndown_for_team(team_id)
+        live = analytics._compute_burndown(team_id)
+
+    assert cached["series"][-1]["created_count"] == 3  # the stale cached snapshot
+    assert live["series"][-1]["created_count"] == 4  # what a live computation now sees

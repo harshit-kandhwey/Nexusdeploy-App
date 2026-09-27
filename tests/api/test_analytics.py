@@ -21,6 +21,7 @@ def _wipe_cache(*team_ids):
         extensions.redis_client.delete(
             *[f"analytics:workload:team:{team_id}" for team_id in team_ids],
             *[f"analytics:cycle_time:team:{team_id}" for team_id in team_ids],
+            *[f"analytics:burndown:team:{team_id}" for team_id in team_ids],
         )
 
 
@@ -110,3 +111,49 @@ def test_cycle_time_manager_cannot_view_another_teams(client, world):
 def test_cycle_time_admin_can_view_any_team(client, world):
     r = client.get(f"/api/v1/analytics/cycle-time?team_id={world['ids']['team_b']}", headers=world["admin"])
     assert r.status_code == 200 and r.json["team_id"] == world["ids"]["team_b"]
+
+
+# ── burndown ─────────────────────────────────────────────────────────────────
+
+
+def test_burndown_developer_is_refused(client, world):
+    r = client.get("/api/v1/analytics/burndown", headers=world["dev"])
+    assert r.status_code == 403
+
+
+def test_burndown_manager_sees_their_own_team_by_default(client, world):
+    r = client.get("/api/v1/analytics/burndown", headers=world["manager"])
+    assert r.status_code == 200
+    assert r.json["team_id"] == world["ids"]["team_a"]
+    assert r.json["days"] == 14
+    assert len(r.json["series"]) == 14
+
+
+def test_burndown_manager_cannot_view_another_teams(client, world):
+    r = client.get(f"/api/v1/analytics/burndown?team_id={world['ids']['team_b']}", headers=world["manager"])
+    assert r.status_code == 403
+
+
+def test_burndown_admin_can_view_any_team(client, world):
+    r = client.get(f"/api/v1/analytics/burndown?team_id={world['ids']['team_b']}", headers=world["admin"])
+    assert r.status_code == 200 and r.json["team_id"] == world["ids"]["team_b"]
+
+
+def test_burndown_days_param_changes_the_series_length(client, world):
+    r = client.get("/api/v1/analytics/burndown?days=7", headers=world["manager"])
+    assert r.status_code == 200 and r.json["days"] == 7 and len(r.json["series"]) == 7
+
+
+def test_burndown_days_zero_is_400(client, world):
+    r = client.get("/api/v1/analytics/burndown?days=0", headers=world["manager"])
+    assert r.status_code == 400
+
+
+def test_burndown_days_over_the_max_is_400(client, world):
+    r = client.get("/api/v1/analytics/burndown?days=91", headers=world["manager"])
+    assert r.status_code == 400
+
+
+def test_burndown_non_integer_days_is_400(client, world):
+    r = client.get("/api/v1/analytics/burndown?days=abc", headers=world["manager"])
+    assert r.status_code == 400

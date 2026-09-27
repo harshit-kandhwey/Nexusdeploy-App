@@ -177,7 +177,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Notifications | `GET /notifications` (`?unread=true` to filter), `PUT /notifications/{id}/read` |
 | Search | `GET /search?q=<term>` (tasks and projects) |
 | Export/Import | `GET /tasks/export` (`?format=csv\|json`), `POST /tasks/import` (CSV) |
-| Analytics | `GET /analytics/workload`, `GET /analytics/cycle-time` (`?team_id=`, staff only) |
+| Analytics | `GET /analytics/workload`, `GET /analytics/cycle-time`, `GET /analytics/burndown` (`?team_id=`, staff only) |
 | Activity | `GET /projects/{id}/activity` |
 | API keys | `POST /api-keys`, `GET /api-keys`, `DELETE /api-keys/{id}` |
 
@@ -195,8 +195,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 
 - `GET /analytics/workload` — task counts by status, overall and per assignee, for a team.
 - `GET /analytics/cycle-time` — for the team's `done` tasks that have a `completed_at` stamp, `completed_tasks` (the count), `average_hours` and `median_hours` from `created_at` to `completed_at`. All three are `null` when the team has no completed tasks yet. A task marked `done` without a `completed_at` (only possible via a direct database write, not through the API) is excluded rather than guessed at.
-
-Burndown, the remaining metric this stage names, is not implemented yet — it needs a time series, a different shape of aggregation from the other two, and is **Planned**.
+- `GET /analytics/burndown?days=` (default 14, max 90) — a daily series, oldest first, of `created_count`, `completed_count` and `open_count` for the team, reconstructed from each task's `created_at`/`completed_at` rather than a snapshot table, so no history is lost even for a day nobody queried at the time. Only the default 14-day window is cached and beat-refreshed; any other `days` value is computed live on every request.
 
 **Task watchers (G4, one slice).** `POST /tasks/{id}/watch` and `DELETE /tasks/{id}/watch` (idempotent both ways) let the caller watch or unwatch a task; `GET /tasks/{id}/watchers` lists who is watching. All three follow the same team-visibility rule as the task itself. Watching adds a recipient for that task's comment notifications, alongside the assignee (see "Notifications" above) — nothing else changes for a watcher today.
 
