@@ -29,6 +29,11 @@ NOTIFICATION_EVENT_TYPES = ("task_assigned", "comment_added", "task_due_soon", "
 # distinct from "infected" (the file itself is the problem). Only "clean" is
 # downloadable.
 SCAN_STATUSES = ("pending", "clean", "infected", "error")
+
+# Task labels (G4). Free-form, not a fixed vocabulary (unlike status/priority): a project's
+# labels vary by team, so there is nothing to validate against except shape and size.
+LABEL_MAX_LENGTH = 50
+LABELS_MAX_COUNT = 20
 ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
 # A conservative allow-list: common office documents and images. Executables,
 # scripts and archives are deliberately excluded even before the scan runs.
@@ -146,6 +151,38 @@ def validate_email(value):
     if not _EMAIL.match(email) or ".." in email:
         raise ValidationError("email must be a valid address such as name@example.com")
     return email.lower()
+
+
+def validate_labels(value, field):
+    """
+    A list of short label strings: each trimmed, non-empty, at most LABEL_MAX_LENGTH characters;
+    at most LABELS_MAX_COUNT labels; duplicates (case-insensitive) collapsed to the first
+    spelling seen, so "Bug" and "bug" in the same list do not become two labels that only
+    differ by case. Order is preserved. null is treated as an empty list (clearing labels).
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError(f"{field} must be a list of strings")
+    if len(value) > LABELS_MAX_COUNT:
+        raise ValidationError(f"{field} must have at most {LABELS_MAX_COUNT} labels")
+
+    seen_lower = set()
+    labels = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValidationError(f"{field} must be a list of strings")
+        label = item.strip()
+        if not label:
+            raise ValidationError(f"{field} must not contain empty labels")
+        if len(label) > LABEL_MAX_LENGTH:
+            raise ValidationError(f"{field} labels must be at most {LABEL_MAX_LENGTH} characters")
+        lowered = label.lower()
+        if lowered in seen_lower:
+            continue
+        seen_lower.add(lowered)
+        labels.append(label)
+    return labels
 
 
 def validate_choice(value, allowed, field):

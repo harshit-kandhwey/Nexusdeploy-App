@@ -213,6 +213,10 @@ def create_task():
             due_date:
               type: string
               format: date-time
+            labels:
+              type: array
+              items:
+                type: string
       - name: Idempotency-Key
         in: header
         type: string
@@ -261,6 +265,7 @@ def create_task():
         creator_id=user_id,
         assignee_id=assignee_id,
         due_date=data.get("due_date"),
+        labels=data["labels"],
     )
 
     db.session.add(task)
@@ -323,6 +328,10 @@ def update_task(task_id):
               type: string
             assignee_id:
               type: integer
+            labels:
+              type: array
+              items:
+                type: string
     responses:
       200:
         description: Task updated
@@ -371,6 +380,10 @@ def update_task(task_id):
     if "priority" in data:
         changes["priority"] = {"old": task.priority, "new": data["priority"]}
         task.priority = data["priority"]
+
+    if "labels" in data:
+        changes["labels"] = {"old": task.labels, "new": data["labels"]}
+        task.labels = data["labels"]
 
     if "due_date" in data:
         task.due_date = data["due_date"]

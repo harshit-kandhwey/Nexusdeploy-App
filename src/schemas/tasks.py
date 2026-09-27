@@ -1,6 +1,6 @@
 from ..utils.validation import DESCRIPTION_MAX, TASK_PRIORITIES, TASK_STATUSES, TITLE_MAX
 from . import BodySchema
-from .fields import Choice, DateTime, Integer, Text
+from .fields import Choice, DateTime, Integer, Labels, Text
 
 
 class TaskCreate(BodySchema):
@@ -11,6 +11,7 @@ class TaskCreate(BodySchema):
     status = Choice(TASK_STATUSES, load_default="todo")
     assignee_id = Integer(allow_null=True)
     due_date = DateTime(allow_null=True)
+    labels = Labels(load_default=list)
 
 
 class TaskUpdate(BodySchema):
@@ -22,3 +23,4 @@ class TaskUpdate(BodySchema):
     status = Choice(TASK_STATUSES)
     assignee_id = Integer(allow_null=True)
     due_date = DateTime(allow_null=True)
+    labels = Labels()

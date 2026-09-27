@@ -12,6 +12,10 @@ class Task(db.Model):
     status = db.Column(db.String(20), default="todo")
     # low, medium, high, critical
     priority = db.Column(db.String(20), default="medium")
+    # Free-form short strings (G4), not a fixed vocabulary; see utils/validation.py's
+    # validate_labels for the shape rules. default=list, not [], so every row does not
+    # share one mutable list object.
+    labels = db.Column(db.JSON, nullable=False, default=list)
 
     # Foreign keys
     project_id = db.Column(db.Integer, db.ForeignKey("projects.id"), nullable=False)
@@ -38,6 +42,7 @@ class Task(db.Model):
             "description": self.description,
             "status": self.status,
             "priority": self.priority,
+            "labels": self.labels or [],
             "project_id": self.project_id,
             "project_name": self.project.name if self.project else None,
             "creator": self.creator.to_dict() if self.creator else None,

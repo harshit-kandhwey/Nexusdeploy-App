@@ -84,6 +84,56 @@ def test_create_task_unauthenticated(client, project_id):
     assert response.status_code == 401
 
 
+# --- LABELS (G4) ---
+
+
+def test_create_task_with_labels(client, auth_headers, project_id):
+    response = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "T", "project_id": project_id, "labels": [" Bug ", "urgent", "bug"]},
+    )
+    assert response.status_code == 201
+    assert response.json["labels"] == ["Bug", "urgent"]  # trimmed, case-insensitive dedup
+
+
+def test_create_task_with_no_labels_defaults_to_empty_list(client, auth_headers, project_id):
+    response = client.post("/api/v1/tasks", headers=auth_headers, json={"title": "T", "project_id": project_id})
+    assert response.status_code == 201 and response.json["labels"] == []
+
+
+def test_create_task_with_too_many_labels_is_400(client, auth_headers, project_id):
+    response = client.post(
+        "/api/v1/tasks",
+        headers=auth_headers,
+        json={"title": "T", "project_id": project_id, "labels": [f"l{i}" for i in range(21)]},
+    )
+    assert response.status_code == 400
+
+
+def test_update_task_labels(client, auth_headers, task_id):
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"labels": ["feature", "p1"]})
+    assert response.status_code == 200 and response.json["labels"] == ["feature", "p1"]
+
+
+def test_clearing_labels_with_an_empty_list(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"labels": ["feature"]})
+
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"labels": []})
+
+    assert response.status_code == 200 and response.json["labels"] == []
+
+
+def test_not_sending_labels_on_update_leaves_them_unchanged(client, auth_headers, project_id):
+    created = client.post(
+        "/api/v1/tasks", headers=auth_headers, json={"title": "T", "project_id": project_id, "labels": ["kept"]}
+    ).json
+
+    response = client.put(f"/api/v1/tasks/{created['id']}", headers=auth_headers, json={"title": "Renamed"})
+
+    assert response.status_code == 200 and response.json["labels"] == ["kept"]
+
+
 # --- READ ---
 
 

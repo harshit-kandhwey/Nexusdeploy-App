@@ -16,6 +16,7 @@ from ..utils.validation import (
     parse_int,
     validate_choice,
     validate_email,
+    validate_labels,
     validate_password,
     validate_text,
     validate_username,
@@ -130,3 +131,10 @@ class Boolean(_Field):
         if not isinstance(value, bool):
             raise ValidationError(f"{attr} must be a boolean")
         return value
+
+
+class Labels(_Field):
+    """A list of short strings, trimmed, deduplicated case-insensitively, capped in count and length."""
+
+    def _check(self, value, attr):
+        return validate_labels(value, attr)
