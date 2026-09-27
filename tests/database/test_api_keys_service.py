@@ -1,0 +1,78 @@
+"""G6: API key generation, hashing and resolution."""
+
+import pytest
+
+from src.extensions import db
+from src.models.api_key import ApiKey
+from src.models.team import Team
+from src.models.user import User
+from src.services.api_keys import KEY_PREFIX, generate_key, hash_key, resolve_api_key
+
+
+@pytest.fixture
+def owner(app):
+    with app.app_context():
+        team = Team(name="Keys Team")
+        db.session.add(team)
+        db.session.commit()
+        user = User(email="owner@x.com", username="owner", full_name="Owner", team_id=team.id)
+        user.set_password("password123")
+        db.session.add(user)
+        db.session.commit()
+        return user.id
+
+
+def test_generate_key_has_the_prefix_and_is_long_and_random():
+    a, b = generate_key(), generate_key()
+    assert a.startswith(KEY_PREFIX) and b.startswith(KEY_PREFIX)
+    assert a != b
+    assert len(a) > len(KEY_PREFIX) + 30
+
+
+def test_hash_key_is_deterministic_and_not_reversible_looking():
+    plaintext = generate_key()
+    assert hash_key(plaintext) == hash_key(plaintext)
+    assert plaintext not in hash_key(plaintext)
+
+
+def test_resolve_unknown_key_is_none(app):
+    with app.app_context():
+        assert resolve_api_key(f"{KEY_PREFIX}not-a-real-key") is None
+
+
+def test_resolve_key_without_the_prefix_is_none_without_a_query(app):
+    with app.app_context():
+        assert resolve_api_key("some-other-format") is None
+
+
+def test_resolve_empty_or_none_is_none(app):
+    with app.app_context():
+        assert resolve_api_key("") is None
+        assert resolve_api_key(None) is None
+
+
+def test_resolve_a_real_key_returns_it_and_stamps_last_used(app, owner):
+    plaintext = generate_key()
+    with app.app_context():
+        key = ApiKey(user_id=owner, name="k", key_hash=hash_key(plaintext))
+        db.session.add(key)
+        db.session.commit()
+        key_id = key.id
+
+        resolved = resolve_api_key(plaintext)
+        assert resolved is not None and resolved.id == key_id
+        assert resolved.last_used_at is not None
+
+
+def test_a_revoked_key_does_not_resolve(app, owner):
+    plaintext = generate_key()
+    with app.app_context():
+        key = ApiKey(user_id=owner, name="k", key_hash=hash_key(plaintext))
+        db.session.add(key)
+        db.session.commit()
+        from src.models.types import utcnow
+
+        key.revoked_at = utcnow()
+        db.session.commit()
+
+        assert resolve_api_key(plaintext) is None

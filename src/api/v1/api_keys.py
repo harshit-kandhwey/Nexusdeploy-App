@@ -1,0 +1,118 @@
+from flask import jsonify
+from flask_jwt_extended import jwt_required
+
+from ...extensions import db
+from ...models.api_key import ApiKey
+from ...models.types import utcnow
+from ...schemas import load_body
+from ...schemas.api_keys import ApiKeyCreate
+from ...services.api_keys import generate_key, hash_key
+from ...utils.decorators import get_current_user_or_401
+from . import api_v1
+
+
+@api_v1.route("/api-keys", methods=["POST"])
+@jwt_required()
+def create_api_key():
+    """
+    Create an API key (G6). The plaintext key is returned exactly once, in this response; it
+    is never stored and cannot be recovered later, only revoked and replaced. Meant for a
+    server-to-server integration, not a person's own use of the API.
+    ---
+    tags:
+      - API keys
+    security:
+      - Bearer: []
+    parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+            - name
+          properties:
+            name:
+              type: string
+            scope:
+              type: string
+              enum: [read]
+    responses:
+      201:
+        description: The key was created; "key" is shown only in this response
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    data = load_body(ApiKeyCreate)
+    plaintext = generate_key()
+
+    key = ApiKey(user_id=user.id, name=data["name"], scope=data["scope"], key_hash=hash_key(plaintext))
+    db.session.add(key)
+    db.session.commit()
+
+    body = key.to_dict()
+    body["key"] = plaintext
+    return jsonify(body), 201
+
+
+@api_v1.route("/api-keys", methods=["GET"])
+@jwt_required()
+def list_api_keys():
+    """
+    List the caller's own API keys, including revoked ones (never the plaintext or hash).
+    ---
+    tags:
+      - API keys
+    security:
+      - Bearer: []
+    responses:
+      200:
+        description: The caller's API keys
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    keys = ApiKey.query.filter_by(user_id=user.id).order_by(ApiKey.created_at.desc()).all()
+    return jsonify({"api_keys": [key.to_dict() for key in keys]}), 200
+
+
+@api_v1.route("/api-keys/<int:api_key_id>", methods=["DELETE"])
+@jwt_required()
+def revoke_api_key(api_key_id):
+    """
+    Revoke an API key. Idempotent: revoking an already-revoked key is still 200. Only the key's
+    own owner or an admin may revoke it.
+    ---
+    tags:
+      - API keys
+    security:
+      - Bearer: []
+    parameters:
+      - name: api_key_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: Revoked (or already was)
+      403:
+        description: Not your key
+      404:
+        description: No such key
+    """
+    user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+
+    key = db.get_or_404(ApiKey, api_key_id)
+    if key.user_id != user.id and user.role != "admin":
+        return jsonify({"error": "Access denied"}), 403
+
+    if key.revoked_at is None:
+        key.revoked_at = utcnow()
+        db.session.commit()
+
+    return jsonify(key.to_dict()), 200

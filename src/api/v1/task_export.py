@@ -22,7 +22,7 @@ from ...models.project import Project
 from ...models.task import Task
 from ...models.user import User
 from ...schemas.tasks import TaskCreate
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
 from . import api_v1
 
 EXPORT_FIELDS = ["id", "title", "description", "status", "priority", "project_id", "assignee_id", "due_date", "created_at"]
@@ -53,16 +53,18 @@ def _row(task):
 
 
 @api_v1.route("/tasks/export", methods=["GET"])
-@jwt_required()
+@jwt_or_api_key_required
 def export_tasks():
     """
     Export the caller's visible tasks (team-scoped like GET /tasks; an admin sees every team),
-    newest first, capped at MAX_EXPORT_ROWS.
+    newest first, capped at MAX_EXPORT_ROWS. Accepts an X-Api-Key of "read" scope (G6) instead
+    of a JWT.
     ---
     tags:
       - Export/Import
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: format
         in: query
@@ -75,7 +77,7 @@ def export_tasks():
       400:
         description: format is not csv or json
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="read")
     if error_response:
         return error_response
 

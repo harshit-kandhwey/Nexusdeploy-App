@@ -144,7 +144,7 @@ Resolved names: `SECRET_KEY`, `JWT_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `RA
 
 ## 4. HTTP surface
 
-Base path for the API: `/api/v1`. JSON in, JSON out. Authentication is `Authorization: Bearer <access token>`.
+Base path for the API: `/api/v1`. JSON in, JSON out. Authentication is `Authorization: Bearer <access token>`, or `X-Api-Key: <key>` on the small set of routes that accept one (G6, §"API keys" below).
 
 ### Operational endpoints (unauthenticated, not rate limited)
 
@@ -177,6 +177,7 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 | Export/Import | `GET /tasks/export` (`?format=csv\|json`), `POST /tasks/import` (CSV) |
 | Analytics | `GET /analytics/workload` (`?team_id=`, staff only) |
 | Activity | `GET /projects/{id}/activity` |
+| API keys | `POST /api-keys`, `GET /api-keys`, `DELETE /api-keys/{id}` |
 
 **Text fields are validated** (`400 {"error": "<field> ..."}`, never a `500`). A field must be a JSON string (a number, boolean, list or object is rejected). Task `title`, project `name`, team `name` and comment `content` must not be blank, and title and names are stored trimmed. Maximum lengths in characters: task `title` 200, project `name` 200, team `name` 100, `full_name` 200, `description` 10000 (tasks, projects, teams), comment `content` 10000. `description` and `full_name` may be blank or `null`. Login requires string `username` and `password` (`400` otherwise); a password longer than 72 bytes is simply an invalid credential (`401`). Numeric ids must be integers (a boolean, or a number with a fractional part such as `1.9`, is rejected; it used to be truncated).
 
@@ -193,6 +194,8 @@ The Docker `HEALTHCHECK` in `Dockerfile` calls `healthcheck.py`, which requests 
 **Export and import (G3).** `GET /tasks/export?format=csv|json` (default `csv`) returns the caller's visible tasks (team-scoped like `GET /tasks`; an admin sees every team), newest first, capped at 5000 rows. Generated synchronously in the request, not by a Celery job with a storage-backed download link — at today's data volumes that stays well under a second; an async job is deferred until real usage shows otherwise, the same "don't build it until it's needed" call as G2's outbox. `POST /tasks/import` (`multipart/form-data`, field `file`, a CSV with `title` and `project_id` columns required, the rest matching `POST /tasks`) validates and creates each row independently, capped at 1000 rows: one bad or out-of-team row does not fail the rest, and the response lists every row's outcome (`{"created": [...], "errors": [{"row": N, "error": "..."}], "created_count": N, "error_count": N}`).
 
 **Webhook (G2).** Assigning a task (on create or update) also queues `tasks.deliver_webhook`, which `POST`s `{"event": "task.assigned", "data": {task_id, title, project_id, assignee_id}}` to `WEBHOOK_URL` (§3) — a no-op when unset. Signed with `X-Webhook-Signature: sha256=<hmac>` when `WEBHOOK_SECRET` is set. No transactional outbox: it is dispatched from the request path after the database commit, exactly like the existing assignment email, and a broker failure at that moment is logged, not raised — the request that made the change still succeeds. Delivery reuses the task-retry and dead-letter mechanism every Celery task already has (§6 "Task retries and dead letters"): a connection failure, timeout or `5xx` response is retried with backoff; a `4xx` response is treated as a bug in the payload and fails at once, landing in the `dead_letter:<queue>` Redis list like any other permanently-failed task. Only this one event exists today; other events (creation, comments, other entities) are **Planned**.
+
+**API keys (G6).** `POST /api-keys {name, scope}` creates a key (`scope` defaults to, and today can only be, `"read"`) and returns the plaintext exactly once, in that response — it is never stored, only its SHA-256 hash, and cannot be recovered later, only revoked and replaced. `GET /api-keys` lists the caller's own keys (id, name, scope, timestamps — never the plaintext or hash); `DELETE /api-keys/{id}` revokes one, idempotently, and is allowed for the key's own owner or an admin. A key authenticates a request via `X-Api-Key: <key>` **instead of** a JWT, as the caller's own user, on exactly two read-only routes today: `GET /search` and `GET /tasks/export` — not `POST /tasks/import` or anything else, and never JWT-only routes with no explicit key support. An unknown or revoked key is `401`; a key whose scope does not cover the route is `403` (moot today, since `"read"` is the only scope and both retrofitted routes are reads). Meant for a server-to-server integration (a reporting job, a sync script), not a person — there is no login flow for a key. A write scope, and key support on more routes, are **Planned**.
 
 **ETag / If-Match (G6).** `GET /tasks/{id}` and `GET /projects/{id}` carry a weak `ETag` header (derived from the row's id and `updated_at`, no new column). `PUT` on either accepts an optional `If-Match` header: a value that does not match the row's current `ETag` is `412` and the update does not happen — the caller last read a version of the row that something else has since changed. No `If-Match` header means no precondition was asked for, and the update proceeds as before. Not yet on comments, attachments, teams or users — **Planned**.
 
@@ -351,6 +354,7 @@ Give each slot its own `CELERY_TASK_QUEUE`. Each slot's worker is then the only 
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
 - **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.
 - Leave `ENABLE_SWAGGER` off in production unless deliberately exposed.
+- A holder revokes their own API keys (`DELETE /api-keys/{id}`) when a key is no longer needed; nothing on the platform side rotates or expires them (there is no TTL) — treat an issued key like any other long-lived credential.
 
 ## 9. Compatibility and change policy
 

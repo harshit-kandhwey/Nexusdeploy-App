@@ -8,6 +8,7 @@ api_v1 = Blueprint("api_v1", __name__)
 from . import (  # noqa: F401, E402
     activity,
     analytics,
+    api_keys,
     attachments,
     auth,
     comments,

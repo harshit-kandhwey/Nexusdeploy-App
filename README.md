@@ -42,7 +42,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Workload analytics per team, cached and refreshed by beat | Current |
 | Project activity feed from the audit log | Current |
 | ETag/If-Match on task and project updates (optimistic concurrency) | Current |
-| Labels, subtasks, time tracking, project/team archive, watchers/mentions, burndown/cycle-time analytics, ETag/If-Match on other resources, API keys | Planned |
+| Scoped, revocable API keys (`X-Api-Key`, read-only) on search and task export | Current |
+| Labels, subtasks, time tracking, project/team archive, watchers/mentions, burndown/cycle-time analytics, ETag/If-Match on other resources, write-scoped API keys | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |
@@ -176,6 +177,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Search | `GET /search?q=` (tasks and projects, scoped to your team) |
 | Export/Import | `GET /tasks/export` (CSV/JSON) · `POST /tasks/import` (CSV, row-level errors) |
 | Activity | `GET /projects/{id}/activity` (audit log, project + its tasks) |
+| API keys | `POST/GET /api-keys` · `DELETE /api-keys/{id}` (create, list your own, revoke) |
 | Users | `GET /users` · `GET/PUT/DELETE /users/{id}` |
 | Teams | `GET/POST /teams` · `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects` · `GET/PUT /projects/{id}` |

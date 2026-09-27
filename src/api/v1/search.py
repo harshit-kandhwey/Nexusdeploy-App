@@ -1,8 +1,7 @@
 from flask import jsonify, request
-from flask_jwt_extended import jwt_required
 
 from ...services.search import search_tasks_and_projects
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
 from . import api_v1
 
 MIN_QUERY_LENGTH = 2
@@ -10,15 +9,17 @@ MAX_QUERY_LENGTH = 200
 
 
 @api_v1.route("/search", methods=["GET"])
-@jwt_required()
+@jwt_or_api_key_required
 def search():
     """
     Search tasks (title, description) and projects (name), scoped to the caller's team.
+    Accepts an X-Api-Key of "read" scope (G6) instead of a JWT.
     ---
     tags:
       - Search
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: q
         in: query
@@ -30,7 +31,7 @@ def search():
       400:
         description: q missing, too short or too long
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="read")
     if error_response:
         return error_response
 

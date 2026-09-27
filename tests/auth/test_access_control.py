@@ -12,6 +12,7 @@ import pytest
 from flask_jwt_extended import create_access_token, create_refresh_token
 
 from src.extensions import db
+from src.models.api_key import ApiKey
 from src.models.attachment import Attachment
 from src.models.comment import Comment
 from src.models.notification import Notification
@@ -19,6 +20,7 @@ from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
 from src.models.user import User
+from src.services.api_keys import hash_key
 
 ANY = "any"  # any authenticated, active user
 PUBLIC = "public"
@@ -55,6 +57,9 @@ ROUTES = {
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"): STAFF,
     ("GET", "/api/v1/search"): ANY,
     ("GET", "/api/v1/analytics/workload"): STAFF,
+    ("POST", "/api/v1/api-keys"): ANY,
+    ("GET", "/api/v1/api-keys"): ANY,
+    ("DELETE", "/api/v1/api-keys/<int:api_key_id>"): ANY,
     ("GET", "/api/v1/tasks/export"): ANY,
     ("POST", "/api/v1/tasks/import"): ANY,
     ("GET", "/api/v1/notifications"): ANY,
@@ -131,6 +136,8 @@ def world(app):
         db.session.add(attachment)
         notification = Notification(user_id=users["admin"].id, event_type="task_assigned", title="t", body="b")
         db.session.add(notification)
+        api_key = ApiKey(user_id=users["admin"].id, name="k", key_hash=hash_key("world-fixture-key"))
+        db.session.add(api_key)
         db.session.commit()
 
         def headers(user):
@@ -148,6 +155,7 @@ def world(app):
             "team_b": team_b.id,
             "attachment_id": attachment.id,
             "notification_id": notification.id,
+            "api_key_id": api_key.id,
         }
         # The sleeper's token was issued while active; the account is disabled afterwards WITHOUT a
         # token_version bump, as a direct database change would.
