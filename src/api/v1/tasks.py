@@ -13,7 +13,7 @@ from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import parse_pagination
-from ...utils.validation import ValidationError, resolve_entity
+from ...utils.validation import ValidationError, resolve_entity, validate_status_transition
 from . import api_v1
 
 
@@ -392,6 +392,7 @@ def update_task(task_id):
               type: string
             status:
               type: string
+              description: A valid move only (forward one step, back one step, or reopen from done).
             priority:
               type: string
             assignee_id:
@@ -434,6 +435,9 @@ def update_task(task_id):
         parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
         _check_parent_task(parent, task, task.project)
         data["parent_task_id"] = parent.id
+
+    if "status" in data:
+        validate_status_transition(task.status, data["status"])
 
     changes = {}
     notify_assignee = None

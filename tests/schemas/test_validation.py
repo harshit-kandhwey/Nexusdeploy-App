@@ -142,10 +142,9 @@ def test_update_task_invalid_status(client, auth_headers, task_id):
 
 
 def test_update_task_valid_status(client, auth_headers, task_id):
-    response = client.put(f"/api/v1/tasks/{task_id}", json={"status": "done"}, headers=auth_headers)
+    response = client.put(f"/api/v1/tasks/{task_id}", json={"status": "in_progress"}, headers=auth_headers)
     assert response.status_code == 200
-    assert response.json["status"] == "done"
-    assert response.json["completed_at"] is not None
+    assert response.json["status"] == "in_progress"
 
 
 def test_invalid_status_does_not_partially_update(client, auth_headers, task_id):

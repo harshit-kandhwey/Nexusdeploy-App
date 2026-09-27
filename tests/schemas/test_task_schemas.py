@@ -201,6 +201,8 @@ def test_update_null_clears_the_due_date_and_the_assignee(app, client, world):
 
 
 def test_update_completing_a_task_stamps_completed_at(client, world):
+    _update(client, world, status="in_progress")
+    _update(client, world, status="in_review")
     assert _update(client, world, status="done").json["completed_at"] is not None
 
 

@@ -140,6 +140,8 @@ def test_due_date_is_read_as_utc_and_returned_in_utc(client, world, sent, expect
 
 def test_completing_a_task_records_an_aware_time(client, world):
     task_id = _create(client, world).json["id"]
+    client.put(f"/api/v1/tasks/{task_id}", headers=world["h"], json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=world["h"], json={"status": "in_review"})
 
     r = client.put(f"/api/v1/tasks/{task_id}", headers=world["h"], json={"status": "done"})
 

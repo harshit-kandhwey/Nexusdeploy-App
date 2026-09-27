@@ -15,6 +15,16 @@ from datetime import datetime, timezone
 # rejects an unknown value — the DB columns are plain strings and would
 # happily store anything.
 TASK_STATUSES = ("todo", "in_progress", "in_review", "done")
+# G4 status workflow: which transitions PUT /tasks/{id} accepts. Forward one step, back one
+# step for a correction, or reopen from done -- not an arbitrary jump (todo -> done, or
+# done -> todo). Only checked on update; creation may start a task at any status (e.g.
+# importing already-finished work), which is a deliberate, documented scope line.
+TASK_STATUS_TRANSITIONS = {
+    "todo": {"in_progress"},
+    "in_progress": {"todo", "in_review"},
+    "in_review": {"in_progress", "done"},
+    "done": {"in_progress"},
+}
 TASK_PRIORITIES = ("low", "medium", "high", "critical")
 PROJECT_STATUSES = ("active", "archived", "on_hold")
 TEAM_STATUSES = ("active", "archived")
@@ -238,6 +248,15 @@ def resolve_entity(session, model, entity_id, field):
     if entity is None:
         raise ValidationError(f"{field} {parsed_id} does not exist")
     return entity
+
+
+def validate_status_transition(old_status, new_status):
+    """A no-op (old == new) is always allowed; otherwise the move must be in
+    TASK_STATUS_TRANSITIONS[old_status]."""
+    if old_status == new_status:
+        return
+    if new_status not in TASK_STATUS_TRANSITIONS.get(old_status, set()):
+        raise ValidationError(f"cannot move a task from {old_status!r} to {new_status!r}")
 
 
 def validate_password(password, min_length=8):

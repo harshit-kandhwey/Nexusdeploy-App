@@ -206,10 +206,73 @@ def test_update_task_status(client, auth_headers, task_id):
 
 
 def test_update_task_status_to_done_sets_completed_at(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
     response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "done"})
     assert response.status_code == 200
     assert response.json["status"] == "done"
     assert response.json["completed_at"] is not None
+
+
+# --- STATUS WORKFLOW (G4) ---
+
+
+def test_status_cannot_skip_ahead(client, auth_headers, task_id):
+    """todo -> done directly, skipping in_progress and in_review, is not a valid move."""
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "done"})
+    assert response.status_code == 400
+
+
+def test_status_cannot_skip_backward(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
+
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "todo"})
+    assert response.status_code == 400
+
+
+def test_status_can_move_back_one_step_for_a_correction(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
+
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    assert response.status_code == 200
+    assert response.json["status"] == "in_progress"
+
+
+def test_status_can_reopen_from_done(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "done"})
+
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    assert response.status_code == 200
+    assert response.json["status"] == "in_progress"
+
+
+def test_status_cannot_jump_from_done_to_in_review(client, auth_headers, task_id):
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_progress"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
+    client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "done"})
+
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "in_review"})
+    assert response.status_code == 400
+
+
+def test_setting_status_to_its_current_value_is_a_no_op(client, auth_headers, task_id):
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"status": "todo"})
+    assert response.status_code == 200
+    assert response.json["status"] == "todo"
+
+
+def test_an_invalid_transition_leaves_the_task_unchanged(client, auth_headers, task_id):
+    """A rejected move must not also touch a field earlier in the same request body."""
+    response = client.put(f"/api/v1/tasks/{task_id}", headers=auth_headers, json={"title": "Renamed", "status": "done"})
+    assert response.status_code == 400
+
+    get = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers)
+    assert get.json["title"] == "Existing Task"
+    assert get.json["status"] == "todo"
 
 
 def test_update_task_priority(client, auth_headers, task_id):
