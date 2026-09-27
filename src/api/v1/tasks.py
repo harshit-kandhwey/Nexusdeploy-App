@@ -9,6 +9,7 @@ from ...models.types import utcnow
 from ...models.user import User
 from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
+from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
 from ...utils.validation import ValidationError, resolve_entity
@@ -188,17 +189,31 @@ def create_task():
             due_date:
               type: string
               format: date-time
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: A retry with the same key and body replays the first response instead of creating a second task.
     responses:
       201:
         description: Task created
       400:
         description: Validation error
+      409:
+        description: The Idempotency-Key was already used with a different body
     """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
 
     user_id = user.id
+
+    idempotency_key = request.headers.get("Idempotency-Key")
+    raw_body = request.get_json(silent=True) or {}
+    if idempotency_key:
+        cached_status, cached_body = idempotency.begin(user_id, "POST /tasks", idempotency_key, raw_body)
+        if cached_status is not None:
+            return jsonify(cached_body), cached_status
 
     data = load_body(TaskCreate)
     # Resolved after the shape is valid: an unknown id would otherwise reach the database as
@@ -241,7 +256,11 @@ def create_task():
     if task.assignee_id:
         _queue_assignment_email(task.id, task.assignee_id)
 
-    return jsonify(task.to_dict()), 201
+    response_body = task.to_dict()
+    if idempotency_key:
+        idempotency.finish(user_id, "POST /tasks", idempotency_key, raw_body, 201, response_body)
+
+    return jsonify(response_body), 201
 
 
 @api_v1.route("/tasks/<int:task_id>", methods=["PUT"])

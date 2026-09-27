@@ -24,6 +24,7 @@ from .runtime.otel import instrument, setup_tracing
 from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
+from .services.idempotency import IdempotencyConflict
 from .utils.validation import ValidationError
 
 # Defined at module level so they survive across requests; exposed at /metrics.
@@ -405,6 +406,10 @@ def create_app(config_name="default"):
         if error.errors:
             body["errors"] = error.errors
         return jsonify(body), 400
+
+    @app.errorhandler(IdempotencyConflict)
+    def idempotency_conflict(error):
+        return jsonify({"error": "Idempotency-Key was already used with a different request body"}), 409
 
     @app.errorhandler(413)
     def payload_too_large(error):

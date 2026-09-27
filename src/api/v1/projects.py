@@ -7,6 +7,7 @@ from ...models.project import Project
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.projects import ProjectCreate, ProjectUpdate
+from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import parse_pagination
 from ...utils.validation import resolve_entity
@@ -111,15 +112,29 @@ def create_project():
               type: string
             team_id:
               type: integer
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: A retry with the same key and body replays the first response instead of creating a second project.
     responses:
       201:
         description: Project created
+      409:
+        description: The Idempotency-Key was already used with a different body
     """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
 
     user_id = user.id
+
+    idempotency_key = request.headers.get("Idempotency-Key")
+    raw_body = request.get_json(silent=True) or {}
+    if idempotency_key:
+        cached_status, cached_body = idempotency.begin(user_id, "POST /projects", idempotency_key, raw_body)
+        if cached_status is not None:
+            return jsonify(cached_body), cached_status
 
     data = load_body(ProjectCreate)
     # An unknown team_id would otherwise reach the DB as a foreign-key
@@ -152,7 +167,11 @@ def create_project():
     db.session.add(audit)
     db.session.commit()
 
-    return jsonify(project.to_dict()), 201
+    response_body = project.to_dict()
+    if idempotency_key:
+        idempotency.finish(user_id, "POST /projects", idempotency_key, raw_body, 201, response_body)
+
+    return jsonify(response_body), 201
 
 
 @api_v1.route("/projects/<int:project_id>", methods=["PUT"])
