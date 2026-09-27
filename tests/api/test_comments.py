@@ -66,3 +66,15 @@ def test_get_comments(client, auth_headers, task_id):
 def test_get_comments_unauthenticated(client, task_id):
     response = client.get(f"/api/v1/tasks/{task_id}/comments")
     assert response.status_code == 401
+
+
+def test_creating_a_comment_writes_an_audit_log_entry(app, client, auth_headers, task_id):
+    response = client.post(f"/api/v1/tasks/{task_id}/comments", headers=auth_headers, json={"content": "hi"})
+    comment_id = response.json["id"]
+
+    with app.app_context():
+        from src.models.audit_log import AuditLog
+
+        entry = AuditLog.query.filter_by(entity_type="comment", entity_id=comment_id).first()
+
+    assert entry is not None and entry.action == "created" and entry.changes["task_id"] == task_id

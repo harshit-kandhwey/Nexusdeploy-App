@@ -13,10 +13,9 @@ from . import api_v1
 @jwt_required()
 def project_activity(project_id):
     """
-    G4: a project's activity feed — audit_logs entries for the project itself and its tasks,
-    newest first, paginated the same way as every other list endpoint. Comments and
-    attachments are not included yet: each writes audit_logs under its own entity_type, left
-    as follow-up rather than folded into this commit.
+    G4: a project's activity feed — audit_logs entries for the project itself, its tasks, and
+    those tasks' comments and attachments, newest first, paginated the same way as every other
+    list endpoint.
     ---
     tags:
       - Activity
@@ -50,10 +49,14 @@ def project_activity(project_id):
         return jsonify({"error": "Access denied"}), 403
 
     task_ids = [task.id for task in project.tasks]
+    comment_ids = [comment.id for task in project.tasks for comment in task.comments]
+    attachment_ids = [attachment.id for task in project.tasks for attachment in task.attachments]
     query = AuditLog.query.filter(
         db.or_(
             db.and_(AuditLog.entity_type == "project", AuditLog.entity_id == project.id),
             db.and_(AuditLog.entity_type == "task", AuditLog.entity_id.in_(task_ids)),
+            db.and_(AuditLog.entity_type == "comment", AuditLog.entity_id.in_(comment_ids)),
+            db.and_(AuditLog.entity_type == "attachment", AuditLog.entity_id.in_(attachment_ids)),
         )
     )
 

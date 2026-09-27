@@ -1,7 +1,8 @@
-from flask import current_app, jsonify
+from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
+from ...models.audit_log import AuditLog
 from ...models.comment import Comment
 from ...models.task import Task
 from ...schemas import load_body
@@ -78,6 +79,17 @@ def create_comment(task_id):
     comment = Comment(content=data["content"], task_id=task_id, author_id=user_id)
 
     db.session.add(comment)
+    db.session.flush()  # assigns comment.id without committing
+
+    audit = AuditLog(
+        user_id=user_id,
+        action="created",
+        entity_type="comment",
+        entity_id=comment.id,
+        changes={"task_id": task_id},
+        ip_address=request.remote_addr,
+    )
+    db.session.add(audit)
     db.session.commit()
 
     # Notify the assignee and every watcher (G4), except whoever just wrote the comment.
