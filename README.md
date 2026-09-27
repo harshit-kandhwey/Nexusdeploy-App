@@ -49,7 +49,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Task watchers: watch/unwatch, notified of comments alongside the assignee | Current |
 | Single-level subtasks (`parent_task_id`), status workflow transitions, time tracking (`time_entries`), @mentions in comments | Current |
 | Burndown analytics per team, cached and refreshed by beat | Current |
-| ETag/If-Match on other resources, write-scoped API keys | Planned |
+| Uniform error envelope: every error response carries an `error` key (JWT auth errors keep `msg` too, for compatibility) | Current |
+| ETag/If-Match on other resources, write-scoped API keys, cursor pagination, OpenAPI generated from marshmallow schemas, Schemathesis in CI | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |

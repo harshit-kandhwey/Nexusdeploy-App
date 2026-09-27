@@ -108,7 +108,7 @@ def test_the_replay_response_looks_like_any_revoked_token(no_grace, client, auth
 
     r = _refresh(client, refresh)
 
-    assert r.status_code == 401 and r.json == {"msg": "Token has been revoked"}
+    assert r.status_code == 401 and r.json == {"msg": "Token has been revoked", "error": "Token has been revoked"}
 
 
 def test_another_login_of_the_same_user_is_not_touched(no_grace, client, auth_headers):

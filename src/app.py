@@ -248,8 +248,10 @@ def create_app(config_name="default"):
 
     @jwt.revoked_token_loader
     def revoked_token(jwt_header, jwt_payload):
-        # Same body as flask-jwt-extended's default, so clients see no difference. A refresh
-        # token that was already consumed is the signal of a replay: see services/sessions.py.
+        # "msg" matches flask-jwt-extended's default, so an existing client reading that key
+        # sees no difference; "error" is added (G7) so every error response from this API,
+        # JWT-specific or not, carries the same uniform key. A refresh token that was already
+        # consumed is the signal of a replay: see services/sessions.py.
         if jwt_payload.get("type") == "refresh":
             try:
                 reuse = sessions.handle_reuse(jwt_payload, app.config["REFRESH_REUSE_GRACE_SECONDS"])
@@ -258,7 +260,23 @@ def create_app(config_name="default"):
                 reuse = None
             if reuse and reuse[1]:
                 sessions.record_reuse(int(jwt_payload["sub"]))
-        return jsonify({"msg": "Token has been revoked"}), 401
+        return jsonify({"msg": "Token has been revoked", "error": "Token has been revoked"}), 401
+
+    @jwt.unauthorized_loader
+    def missing_token(error_string):
+        # Same status and "msg" as flask-jwt-extended's default (no JWT supplied); "error" is
+        # added (G7) for envelope uniformity, same reasoning as revoked_token above.
+        return jsonify({"msg": error_string, "error": error_string}), 401
+
+    @jwt.invalid_token_loader
+    def invalid_token(error_string):
+        # Same status (422) and "msg" as the default (a malformed or unverifiable token).
+        return jsonify({"msg": error_string, "error": error_string}), 422
+
+    @jwt.expired_token_loader
+    def expired_token(jwt_header, jwt_payload):
+        # Same status and "msg" as the default (a syntactically valid but expired token).
+        return jsonify({"msg": "Token has expired", "error": "Token has expired"}), 401
 
     # Off in production by default — /apidocs advertises every route and schema.
     # Set ENABLE_SWAGGER=true to expose it deliberately (e.g. a staging demo).
