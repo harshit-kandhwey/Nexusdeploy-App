@@ -1,0 +1,10 @@
+# What the api needs so a load test measures the app and not the rate limiter. Use it on top of the root file:
+#   docker compose -f docker-compose.yml -f loadtest/compose.yml up -d --build
+# Each simulated user has its own client address, as behind an ingress, so the api must trust one proxy hop; and the
+# per-user and anonymous budgets are set far above what the test sends. Do not use these values anywhere else.
+services:
+  api:
+    environment:
+      - TRUSTED_PROXY_COUNT=1
+      - RATELIMIT_PER_USER=1000000 per hour
+      - RATELIMIT_DEFAULT=1000000 per hour
