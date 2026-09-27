@@ -7,7 +7,7 @@ from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
 from src.models.user import User
-from src.tasks.email_tasks import send_comment_notification, send_daily_digest, send_task_assignment_email
+from src.tasks.email_tasks import send_comment_notification, send_task_assignment_email
 
 # @celery.task-decorated functions remain synchronously callable without a
 # broker — calling them directly (not .delay()) is how these are unit tested.
@@ -112,44 +112,3 @@ def test_send_comment_notification_missing_comment_or_user_returns_none(app):
         db.session.add(comment)
         db.session.commit()
         assert send_comment_notification(comment.id, 999999) is None
-
-
-def test_send_daily_digest_only_counts_active_users(app, caplog):
-    with app.app_context():
-        team, active_user = _make_team_and_user(email="active@example.com", username="active", is_active=True)
-        _, inactive_user = _make_team_and_user(email="inactive@example.com", username="inactive", is_active=False)
-        _make_task(team, active_user)
-
-        with caplog.at_level(logging.INFO):
-            result = send_daily_digest()
-
-        assert result == "Digest logged for 1 users (no email provider configured)"
-        assert f"user_id={inactive_user.id}" not in caplog.text
-
-
-def test_send_daily_digest_counts_only_non_done_tasks_per_user(app, caplog):
-    """Plant-confirmed: flipping the status filter's != to == turns this
-    assertion red even though 'digest sent to N users' alone would not."""
-    with app.app_context():
-        team, user = _make_team_and_user()
-        project = Project(name="Proj", team_id=team.id)
-        db.session.add(project)
-        db.session.commit()
-        statuses = ["todo", "in_progress", "done"]
-        for status in statuses:
-            db.session.add(
-                Task(title=status, status=status, project_id=project.id, creator_id=user.id, assignee_id=user.id)
-            )
-        db.session.commit()
-
-        with caplog.at_level(logging.INFO):
-            send_daily_digest()
-
-        digest_lines = [r.message for r in caplog.records if f"user_id={user.id}" in r.message]
-        assert len(digest_lines) == 1
-        assert "2 pending tasks" in digest_lines[0]
-
-
-def test_send_daily_digest_zero_users_returns_zero_count(app):
-    with app.app_context():
-        assert send_daily_digest() == "Digest logged for 0 users (no email provider configured)"

@@ -63,26 +63,6 @@ def send_comment_notification(comment_id, user_id):
     return f"Notified user_id={user.id} of a comment on task {comment.task_id}"
 
 
-@celery.task(name="tasks.send_daily_digest")
-def send_daily_digest():
-    """Log daily digest of tasks for all users (no real email provider wired in yet)"""
-    users = db.session.execute(db.select(User).filter_by(is_active=True)).scalars().all()
-
-    # One grouped query instead of one COUNT per user (was a textbook N+1).
-    pending_counts = dict(
-        db.session.execute(
-            db.select(Task.assignee_id, db.func.count(Task.id)).where(Task.status != "done").group_by(Task.assignee_id)
-        ).all()
-    )
-
-    for user in users:
-        pending_tasks = pending_counts.get(user.id, 0)
-        # Log user_id instead of email — PII compliance (GDPR/CCPA)
-        current_app.logger.info(f"[DIGEST-STUB] user_id={user.id}: {pending_tasks} pending tasks")
-
-    return f"Digest logged for {len(users)} users (no email provider configured)"
-
-
 # The two account emails build their token here, not in the caller: a task's arguments sit in the
 # broker, and a token in the broker would be a credential at rest in Redis.
 def _send_account_email(user, subject, intro, link_setting, token, ttl_setting):
