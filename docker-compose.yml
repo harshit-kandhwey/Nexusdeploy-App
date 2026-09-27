@@ -60,13 +60,24 @@ services:
       - VERSION=local-dev
       - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
+      - STORAGE_BACKEND=s3
+      - S3_ENDPOINT_URL=http://minio:9000
       - STORAGE_S3_REGION=us-east-1
-      - STORAGE_S3_BUCKET=nexusdeploy-attachments-local
+      - STORAGE_S3_BUCKET=nexusdeploy-attachments
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - EMAIL_BACKEND=smtp
+      - SMTP_HOST=mailhog
+      - SMTP_PORT=1025
     depends_on:
       init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      minio:
+        condition: service_started
+      mailhog:
+        condition: service_started
     healthcheck:
       # The distroless runtime image has no curl or shell, so the check is a
       # Python script.
@@ -87,14 +98,25 @@ services:
       - ENV=development
       - SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
       - JWT_SECRET_KEY=dev-secret-key-DO-NOT-USE-IN-PROD-32b
+      - STORAGE_BACKEND=s3
+      - S3_ENDPOINT_URL=http://minio:9000
       - STORAGE_S3_REGION=us-east-1
-      - STORAGE_S3_BUCKET=nexusdeploy-attachments-local
+      - STORAGE_S3_BUCKET=nexusdeploy-attachments
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - EMAIL_BACKEND=smtp
+      - SMTP_HOST=mailhog
+      - SMTP_PORT=1025
       - SKIP_INIT_DB=true
     depends_on:
       init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      minio:
+        condition: service_started
+      mailhog:
+        condition: service_started
 
   beat:
     build:
@@ -119,6 +141,48 @@ services:
       redis:
         condition: service_healthy
 
+  # S3-compatible object storage for attachments. The image has no shell or curl, so it has no healthcheck and
+  # the api and worker wait for it to start rather than to be healthy. Chainguard's image is used because MinIO
+  # no longer publishes images on Docker Hub or quay.io; it only has a `latest` tag, so it is not pinned by digest.
+  # The console is on :9001 (minioadmin / minioadmin). A download redirects to a presigned URL on `minio:9000`,
+  # so a browser on the host needs `127.0.0.1 minio` in its hosts file to follow it.
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+  # One-shot: MinIO treats a top-level directory of its data folder as a bucket, so creating it (owned by the
+  # uid MinIO runs as) is the whole job. Idempotent.
+  minio-init:
+    image: busybox:1.37
+    command:
+      [
+        "sh",
+        "-c",
+        "mkdir -p /data/nexusdeploy-attachments && chown -R 65532:65532 /data",
+      ]
+    restart: "no"
+    volumes:
+      - minio_data:/data
+
+  # Catches every email the app sends (EMAIL_BACKEND=smtp): read them at http://localhost:8025.
+  mailhog:
+    # Pinned by digest: the project is unmaintained and only publishes `latest`.
+    image: mailhog/mailhog@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
   redis-commander:
     # Pinned by digest: the project publishes no version tags, only `latest`.
     image: rediscommander/redis-commander@sha256:19cd0c49f418779fa2822a0496c5e6516d0c792effc39ed20089e6268477e40a
@@ -131,3 +195,4 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
