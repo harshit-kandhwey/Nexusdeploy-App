@@ -43,6 +43,7 @@ class User(db.Model):
     created_tasks = db.relationship("Task", back_populates="creator", foreign_keys="Task.creator_id")
     assigned_tasks = db.relationship("Task", back_populates="assignee", foreign_keys="Task.assignee_id")
     comments = db.relationship("Comment", back_populates="author", cascade="all, delete-orphan")
+    watched_tasks = db.relationship("Task", secondary="task_watchers", back_populates="watchers")
 
     # Case-insensitive uniqueness, whatever wrote the row (the columns' own unique
     # constraints are case-sensitive). Migration e7a3b1c94d05 creates them.

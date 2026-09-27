@@ -1,6 +1,15 @@
 from ..extensions import db
 from .types import UTCDateTime, utcnow
 
+# G4: who gets notified of a task's comments beyond the assignee. A pure join table (no
+# extra columns), so no dedicated model class -- mirrors the plain-association-table pattern
+# already used for many-to-many links in this codebase's migrations.
+task_watchers = db.Table(
+    "task_watchers",
+    db.Column("task_id", db.Integer, db.ForeignKey("tasks.id"), primary_key=True),
+    db.Column("user_id", db.Integer, db.ForeignKey("users.id"), primary_key=True),
+)
+
 
 class Task(db.Model):
     __tablename__ = "tasks"
@@ -34,6 +43,7 @@ class Task(db.Model):
     assignee = db.relationship("User", back_populates="assigned_tasks", foreign_keys=[assignee_id])
     comments = db.relationship("Comment", back_populates="task", cascade="all, delete-orphan")
     attachments = db.relationship("Attachment", back_populates="task", cascade="all, delete-orphan")
+    watchers = db.relationship("User", secondary=task_watchers, back_populates="watched_tasks")
 
     def to_dict(self, include_comments=False):
         data = {
@@ -53,6 +63,7 @@ class Task(db.Model):
             "completed_at": (self.completed_at.isoformat() if self.completed_at else None),
             "comment_count": len(self.comments),
             "attachment_count": len(self.attachments),
+            "watcher_count": len(self.watchers),
         }
 
         if include_comments:

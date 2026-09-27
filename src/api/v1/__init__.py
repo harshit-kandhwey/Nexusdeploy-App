@@ -16,6 +16,7 @@ from . import (  # noqa: F401, E402
     projects,
     search,
     task_export,
+    task_watchers,
     tasks,
     teams,
     users,

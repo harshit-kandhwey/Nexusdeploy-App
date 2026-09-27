@@ -80,14 +80,23 @@ def create_comment(task_id):
     db.session.add(comment)
     db.session.commit()
 
-    # Notify task assignee
-    if task.assignee_id and task.assignee_id != user_id:
+    # Notify the assignee and every watcher (G4), except whoever just wrote the comment.
+    # A set: the assignee may also be a watcher, and each recipient is notified once.
+    recipient_ids = {watcher.id for watcher in task.watchers}
+    if task.assignee_id:
+        recipient_ids.add(task.assignee_id)
+    recipient_ids.discard(user_id)
+
+    if recipient_ids:
         from ...tasks.email_tasks import send_comment_notification
 
         # After the commit above; a broker failure must not fail a saved comment.
-        try:
-            send_comment_notification.delay(comment.id, task.assignee_id)
-        except Exception:
-            current_app.logger.exception("Could not queue the comment notification for comment %s", comment.id)
+        for recipient_id in recipient_ids:
+            try:
+                send_comment_notification.delay(comment.id, recipient_id)
+            except Exception:
+                current_app.logger.exception(
+                    "Could not queue the comment notification for comment %s, user %s", comment.id, recipient_id
+                )
 
     return jsonify(comment.to_dict()), 201
