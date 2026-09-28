@@ -12,12 +12,27 @@ GOOD_JWT = "z" * 32 + "9y8x7w6v"
 
 @pytest.fixture
 def prod(monkeypatch):
-    """Set the production config's secrets; ProductionConfig reads env at import, so patch the class."""
+    """Set the production config's secrets; ProductionConfig reads env at import, so patch the class.
 
-    def _set(secret=GOOD_SECRET, jwt_secret=GOOD_JWT, db_uri="sqlite:///:memory:"):
+    JWT_RETIRED_SIGNING_KEYS is different: app.py reads it straight from os.environ at request
+    time (not through the Config class), so it is set via monkeypatch.setenv, not setattr.
+    """
+
+    def _set(
+        secret=GOOD_SECRET,
+        jwt_secret=GOOD_JWT,
+        db_uri="sqlite:///:memory:",
+        jwt_key_id="primary",
+        retired_signing_keys=None,
+    ):
         monkeypatch.setattr(ProductionConfig, "SECRET_KEY", secret)
         monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", jwt_secret)
         monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", db_uri)
+        monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY_ID", jwt_key_id)
+        if retired_signing_keys is None:
+            monkeypatch.delenv("JWT_RETIRED_SIGNING_KEYS", raising=False)
+        else:
+            monkeypatch.setenv("JWT_RETIRED_SIGNING_KEYS", retired_signing_keys)
 
     return _set
 
@@ -111,3 +126,79 @@ def test_token_signed_with_another_algorithm_is_rejected(client, auth_headers, a
     response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
 
     assert response.status_code in (401, 422)
+
+
+# ── JWT signing-key rotation ─────────────────────────────────────────────────
+
+
+def test_issued_tokens_carry_the_current_kid_header(client, auth_headers, app):
+    token = auth_headers["Authorization"].split()[1]
+    header = pyjwt.get_unverified_header(token)
+    assert header["kid"] == app.config["JWT_SECRET_KEY_ID"]
+
+
+def test_jwt_signing_keys_defaults_to_just_the_current_key(app):
+    assert app.config["JWT_SIGNING_KEYS"] == {app.config["JWT_SECRET_KEY_ID"]: app.config["JWT_SECRET_KEY"]}
+
+
+def test_a_token_signed_with_a_retired_key_still_verifies(prod):
+    prod(retired_signing_keys=f"old-key={GOOD_JWT[::-1]}")
+    app = create_app("production")
+
+    with app.app_context():
+        forged = pyjwt.encode(
+            {"sub": "1", "type": "access", "fresh": False, "tv": 0},
+            GOOD_JWT[::-1],
+            algorithm="HS256",
+            headers={"kid": "old-key"},
+        )
+
+    with app.test_client() as client:
+        response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
+
+    # Rejected for a reason unrelated to the key (no matching user in this app's empty test db,
+    # or a missing claim) rather than an invalid-signature 422/401 with "Signature verification
+    # failed" — proves the retired key was accepted for decoding.
+    assert response.status_code != 422
+
+
+def test_an_unrecognized_kid_is_rejected(app, client):
+    forged = pyjwt.encode(
+        {"sub": "1", "type": "access", "fresh": False, "tv": 0},
+        "some-other-secret-entirely-unrelated-to-any-configured-key",
+        algorithm="HS256",
+        headers={"kid": "never-configured"},
+    )
+    response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
+    assert response.status_code in (401, 422)
+
+
+def test_jwt_retired_signing_keys_malformed_pair_is_rejected(prod):
+    prod(retired_signing_keys="not-a-kid-equals-secret-pair")
+    assert "JWT_RETIRED_SIGNING_KEYS" in _startup_error()
+
+
+def test_jwt_retired_signing_keys_duplicate_kid_is_rejected(prod):
+    prod(retired_signing_keys=f"old={GOOD_JWT[::-1]},old={GOOD_SECRET[::-1]}")
+    assert "more than once" in _startup_error()
+
+
+def test_jwt_retired_signing_keys_same_kid_as_current_is_rejected(prod):
+    prod(jwt_key_id="shared-kid", retired_signing_keys=f"shared-kid={GOOD_JWT[::-1]}")
+    assert "the same as the current JWT_SECRET_KEY_ID" in _startup_error()
+
+
+def test_jwt_retired_signing_keys_placeholder_secret_is_rejected(prod):
+    prod(retired_signing_keys="old=change-me-in-production")
+    assert "is a placeholder" in _startup_error()
+
+
+def test_jwt_retired_signing_keys_short_secret_is_rejected(prod):
+    prod(retired_signing_keys="old=" + "s" * 10)
+    assert "is shorter than" in _startup_error()
+
+
+def test_jwt_retired_signing_keys_accepts_a_valid_rotation(prod):
+    prod(jwt_key_id="new-key", retired_signing_keys=f"old-key={GOOD_SECRET[::-1]}")
+    app = create_app("production")
+    assert app.config["JWT_SIGNING_KEYS"] == {"new-key": GOOD_JWT, "old-key": GOOD_SECRET[::-1]}

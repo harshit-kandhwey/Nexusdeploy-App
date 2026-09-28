@@ -52,6 +52,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Uniform error envelope: every error response carries an `error` key (JWT auth errors keep `msg` too, for compatibility) | Current |
 | Cursor pagination (`?cursor=`) on tasks, projects, teams, users and notifications, opt-in alongside the existing `page`/`per_page` | Current |
 | Schemathesis fuzzing the OpenAPI spec in CI (report-only, `continue-on-error`) | Current |
+| JWT signing-key rotation (`kid`-tagged tokens, `JWT_RETIRED_SIGNING_KEYS`), no forced logout | Current |
 | ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |

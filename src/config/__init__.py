@@ -10,7 +10,13 @@ import os
 import tempfile
 from datetime import timedelta
 
-from .auth import MIN_SECRET_LENGTH, PRODUCTION_MIN_BCRYPT_ROUNDS, parse_security_options, secret_problems
+from .auth import (
+    MIN_SECRET_LENGTH,
+    PRODUCTION_MIN_BCRYPT_ROUNDS,
+    parse_jwt_signing_keys,
+    parse_security_options,
+    secret_problems,
+)
 from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
 from .db import is_disposable_test_database, parse_engine_options, resolve_sslmode
@@ -24,6 +30,7 @@ resolve_file_secrets(os.environ)
 __all__ = [
     "MIN_SECRET_LENGTH",
     "PRODUCTION_MIN_BCRYPT_ROUNDS",
+    "parse_jwt_signing_keys",
     "parse_security_options",
     "secret_problems",
     "parse_celery_options",
@@ -74,6 +81,10 @@ class Config:
     CELERY_TASK_QUEUE = os.environ.get("CELERY_TASK_QUEUE") or "celery"
 
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY")
+    # The kid embedded in every token this instance signs. Rotate by changing this (and
+    # JWT_SECRET_KEY) together while moving the old pair into JWT_RETIRED_SIGNING_KEYS — see
+    # config/auth.py's parse_jwt_signing_keys.
+    JWT_SECRET_KEY_ID = os.environ.get("JWT_SECRET_KEY_ID") or "primary"
     # Pinned rather than left to the library default, so the accepted signing
     # algorithm is a stated decision: a token signed with any other one is rejected.
     JWT_ALGORITHM = "HS256"

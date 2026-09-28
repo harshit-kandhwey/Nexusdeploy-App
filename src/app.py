@@ -12,6 +12,7 @@ from .config import (
     is_disposable_test_database,
     parse_celery_options,
     parse_engine_options,
+    parse_jwt_signing_keys,
     parse_metrics_port,
     parse_security_options,
     parse_trusted_proxy_count,
@@ -110,6 +111,20 @@ def create_app(config_name="default"):
             app.logger.critical("STARTUP FAILED: %s", error)
         raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in celery_errors))
     app.config["CELERY_OPTIONS"] = celery_options
+
+    # JWT signing-key rotation: retired keys still verify an already-issued token, never sign
+    # a new one. See config/auth.py's parse_jwt_signing_keys for the rotation procedure.
+    retired_keys, jwt_key_errors = parse_jwt_signing_keys(
+        os.environ,
+        app.config["JWT_SECRET_KEY_ID"],
+        app.config["JWT_SECRET_KEY"],
+        production=config_name == "production",
+    )
+    if jwt_key_errors:
+        for error in jwt_key_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in jwt_key_errors))
+    app.config["JWT_SIGNING_KEYS"] = {app.config["JWT_SECRET_KEY_ID"]: app.config["JWT_SECRET_KEY"], **retired_keys}
 
     security, security_errors = parse_security_options(
         os.environ,
@@ -219,6 +234,30 @@ def create_app(config_name="default"):
 
     init_redis(app)
     init_celery(app)
+
+    @jwt.additional_headers_loader
+    def add_kid_header(identity):
+        # Every token this instance signs carries which key signed it, so a rotation can
+        # retire an old key without invalidating every session created before the rotation.
+        return {"kid": app.config["JWT_SECRET_KEY_ID"]}
+
+    @jwt.encode_key_loader
+    def encode_key(identity):
+        # Always the current key: only decode_key_loader below ever considers a retired one.
+        return app.config["JWT_SECRET_KEY"]
+
+    @jwt.decode_key_loader
+    def decode_key(jwt_header, jwt_payload):
+        # The header is unverified at this point (that is the whole reason a key must be
+        # chosen before verification can happen) — an unrecognised or missing kid falls back to
+        # a value that will not match any real signature, so verification fails exactly as it
+        # would for a token signed with a wrong key. It must not be empty: PyJWT treats an
+        # empty HMAC key as a caller error (InvalidKeyError, an unhandled 500) rather than a
+        # signature mismatch (InvalidSignatureError, which flask-jwt-extended already turns
+        # into the normal 401/422 invalid-token response) — found by testing this path, not
+        # assumed.
+        kid = jwt_header.get("kid", app.config["JWT_SECRET_KEY_ID"])
+        return app.config["JWT_SIGNING_KEYS"].get(kid) or "no-such-signing-key"
 
     @jwt.token_in_blocklist_loader
     def check_if_token_revoked(jwt_header, jwt_payload):

@@ -56,6 +56,8 @@ The app refuses to start and logs every missing variable at once.
 | `DATABASE_URL` | May embed credentials | SQLAlchemy URL, e.g. `postgresql://user:pass@host:5432/db` |
 | `SECRET_KEY` | Secret | Flask secret. At least 32 characters of random data (for example `openssl rand -hex 32`). In production, startup fails if it is unset, shorter than 32 characters, or a placeholder (contains `change-me`, `changeme`, `do-not-use`, `not-used-anywhere`, `your-secret` or `example`). |
 | `JWT_SECRET_KEY` | Secret | JWT signing key, HS256. In production it is **required**, must pass the same checks, and must **differ** from `SECRET_KEY`; there is no fallback to `SECRET_KEY` there (development and test configs still fall back). Every violation is reported in one startup error, naming the variable and never the value. |
+| `JWT_SECRET_KEY_ID` | No (default `primary`) | The `kid` embedded in every token this instance signs. Part of key rotation — see below. |
+| `JWT_RETIRED_SIGNING_KEYS` | Secret, optional | `kid=secret,kid=secret` pairs still accepted to verify an already-issued token, never used to sign a new one. Part of key rotation — see below. |
 
 ### Common
 
@@ -371,9 +373,18 @@ Give each slot its own `CELERY_TASK_QUEUE`. Each slot's worker is then the only 
 - **Logs:** stdout. Passwords in DB/Redis URLs are redacted where the app logs them.
 - **Audit trail:** the `audit_logs` table, including failed logins.
 
+### JWT signing-key rotation
+
+Every token this app issues carries a `kid` header naming the key that signed it (`JWT_SECRET_KEY_ID`, default `primary`). To rotate `JWT_SECRET_KEY` without forcing every user to log in again:
+
+1. Deploy with the old key moved into `JWT_RETIRED_SIGNING_KEYS` under its own `kid` (`old-kid=old-secret-value`), and a new `JWT_SECRET_KEY` / `JWT_SECRET_KEY_ID` pair. New tokens are signed with the new key; tokens already issued under the old key still verify, since their `kid` resolves to the retired entry.
+2. Once every token signed with the old key has expired — at most `JWT_REFRESH_TOKEN_EXPIRES_SECONDS` later, the longest-lived token type — remove the old key from `JWT_RETIRED_SIGNING_KEYS` entirely. A token whose `kid` is not `JWT_SECRET_KEY_ID` or in `JWT_RETIRED_SIGNING_KEYS` fails verification the same way a token signed with any wrong key would.
+
+`JWT_RETIRED_SIGNING_KEYS` entries are validated the same way `SECRET_KEY`/`JWT_SECRET_KEY` are in production (not a placeholder, at least 32 characters); every problem is reported in one startup error, same as the rest of this app's fail-fast secret checks.
+
 ## 8. Security expectations of the platform
 
-- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `JWT_SECRET_KEY` invalidates all sessions.
+- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `SECRET_KEY` invalidates all sessions; rotating `JWT_SECRET_KEY` does not have to — see "JWT signing-key rotation" below.
 - Give the app the **least-privilege** DB role (`DB_APP_USER`); keep master credentials out of long-running pods.
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
 - **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.

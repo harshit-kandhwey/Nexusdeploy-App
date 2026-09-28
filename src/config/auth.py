@@ -67,3 +67,43 @@ def parse_security_options(environ, production=False, bcrypt_default=12, lockout
         if "*" in [o.strip() for o in environ.get("CORS_ORIGINS", "").split(",")]:
             errors.append("CORS_ORIGINS must list origins explicitly in production, not '*'")
     return options, errors
+
+
+def parse_jwt_signing_keys(environ, current_kid, current_secret, production=False):
+    """
+    Retired JWT signing keys for rotation: JWT_RETIRED_SIGNING_KEYS is a comma-separated list
+    of kid=secret pairs, still accepted to *verify* an already-issued token during a rotation
+    window, never used to sign a new one. Rotate by: (1) deploy with the old key moved from
+    JWT_SECRET_KEY into JWT_RETIRED_SIGNING_KEYS under its own kid, and a new JWT_SECRET_KEY /
+    JWT_SECRET_KEY_ID; (2) once every token signed with the old key has expired (at most
+    JWT_REFRESH_TOKEN_EXPIRES_SECONDS later), remove it from JWT_RETIRED_SIGNING_KEYS entirely.
+
+    Returns (retired, errors): retired maps kid -> secret, never including current_kid itself.
+    """
+    raw = environ.get("JWT_RETIRED_SIGNING_KEYS", "")
+    errors = []
+    retired = {}
+    for pair in (p.strip() for p in raw.split(",")):
+        if not pair:
+            continue
+        if "=" not in pair:
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry {pair!r} must be kid=secret")
+            continue
+        kid, secret = pair.split("=", 1)
+        kid, secret = kid.strip(), secret.strip()
+        if not kid or not secret:
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry {pair!r} must be kid=secret, both non-empty")
+            continue
+        if kid == current_kid:
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS has kid {kid!r}, the same as the current JWT_SECRET_KEY_ID")
+            continue
+        if kid in retired:
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS has kid {kid!r} more than once")
+            continue
+        if production:
+            problems = secret_problems(f"JWT_RETIRED_SIGNING_KEYS[{kid}]", secret)
+            if problems:
+                errors.extend(problems)
+                continue
+        retired[kid] = secret
+    return retired, errors
