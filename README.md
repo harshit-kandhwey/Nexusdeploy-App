@@ -51,7 +51,8 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Burndown analytics per team, cached and refreshed by beat | Current |
 | Uniform error envelope: every error response carries an `error` key (JWT auth errors keep `msg` too, for compatibility) | Current |
 | Cursor pagination (`?cursor=`) on tasks, projects, teams, users and notifications, opt-in alongside the existing `page`/`per_page` | Current |
-| ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas, Schemathesis in CI | Planned |
+| Schemathesis fuzzing the OpenAPI spec in CI (report-only, `continue-on-error`) | Current |
+| ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |

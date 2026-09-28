@@ -136,6 +136,74 @@ jobs:
           CLAMAV_TEST_HOST: localhost
         run: pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
+  schemathesis:
+    name: Schemathesis (OpenAPI contract fuzz)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
+    # First pass (G7): report-only, not yet a merge gate. The hand-maintained Flasgger
+    # docstrings this fuzzes against are known to be looser than the app's real behaviour in
+    # ways that are not bugs (see docs/TODO.md's G7 entry) — every JWT-protected route can
+    # return 401/422 but few declare it, and several body fields accept any string in the spec
+    # while the app's real validation rejects an empty one. Promote to blocking once those
+    # gaps are closed or explicitly accepted per-route.
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: nexusdeploy_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 3s --health-retries 5
+    env:
+      ENV: testing
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexusdeploy_test
+      REDIS_URL: redis://localhost:6379/15
+      SECRET_KEY: test-secret-key
+      JWT_SECRET_KEY: test-jwt-secret-key-minimum-32-bytes!!
+      ENABLE_SWAGGER: "true"
+      SCHEMATHESIS_FUZZ_PASSWORD: ${{ github.run_id }}-fuzz-pw
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+      - run: pip install -r requirements-dev.txt
+      - name: Seed one admin user for the fuzzer to authenticate as
+        run: python scripts/ci/seed_schemathesis_fixtures.py
+      - name: Start the app
+        run: |
+          nohup python -m flask --app "src.app:create_app('testing')" run --host 0.0.0.0 --port 8000 \
+            > flask.log 2>&1 &
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/live || true)
+            [ "$code" = "200" ] && exit 0
+            sleep 1
+          done
+          echo "App did not become live in time" >&2
+          cat flask.log
+          exit 1
+      - name: Log in and fuzz the OpenAPI spec
+        run: |
+          token=$(curl -sf -X POST http://localhost:8000/api/v1/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"username\": \"schemathesis-fuzzer\", \"password\": \"$SCHEMATHESIS_FUZZ_PASSWORD\"}" \
+            | python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
+          st run http://localhost:8000/apispec_1.json \
+            --header "Authorization: Bearer $token" \
+            --url http://localhost:8000 \
+            --max-examples 20
+
   docker-build:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
@@ -170,7 +238,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     if: always()
-    needs: [changes, lint, test, docker-build]
+    needs: [changes, lint, test, docker-build, schemathesis]
     steps:
       - name: Fail if any required job failed
         run: |
