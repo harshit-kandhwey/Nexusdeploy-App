@@ -1,3 +1,6 @@
+import base64
+import binascii
+
 DEFAULT_PER_PAGE = 20
 MAX_PER_PAGE = 100
 
@@ -21,6 +24,28 @@ def parse_pagination(args):
     page = _positive_int(args.get("page"), 1)
     per_page = min(_positive_int(args.get("per_page"), DEFAULT_PER_PAGE), MAX_PER_PAGE)
     return page, per_page
+
+
+def encode_cursor(created_at, item_id):
+    """
+    An opaque token for keyset pagination: the sort key (created_at, id -- the same tiebreaker
+    order every list endpoint already uses) of the last item on a page, so the next page can
+    resume with `WHERE (created_at, id) < (cursor_created_at, cursor_id)` instead of an OFFSET
+    that drifts when rows are inserted between requests (G7).
+    """
+    raw = f"{created_at.isoformat()}|{item_id}"
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+
+
+def decode_cursor(token):
+    """The (created_at ISO string, id) a cursor token encodes, or None if it is not a token
+    this app produced -- an invalid cursor is a 400 for the caller, never a 500 here."""
+    try:
+        raw = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
+        created_at_iso, item_id = raw.rsplit("|", 1)
+        return created_at_iso, int(item_id)
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError):
+        return None
 
 
 def paginate(query, page=1, per_page=20):

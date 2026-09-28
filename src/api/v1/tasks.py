@@ -1,5 +1,8 @@
+from datetime import datetime
+
 from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
+from sqlalchemy import and_, or_
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
@@ -12,7 +15,7 @@ from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
-from ...utils.pagination import parse_pagination
+from ...utils.pagination import decode_cursor, encode_cursor, parse_pagination
 from ...utils.validation import ValidationError, resolve_entity, validate_status_transition
 from . import api_v1
 
@@ -107,9 +110,19 @@ def get_tasks():
       - name: assignee_id
         in: query
         type: integer
+      - name: cursor
+        in: query
+        type: string
+        description: >
+          Opt-in keyset pagination (G7). When present, page/per_page are ignored and the
+          response has no total/pages/current_page, only tasks and next_cursor. Every page
+          (offset or cursor) carries next_cursor, so a client can switch to cursor mode from
+          any response.
     responses:
       200:
         description: List of tasks
+      400:
+        description: An id filter is not an integer, or cursor is not a valid token
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -143,10 +156,41 @@ def get_tasks():
         query = query.filter(Task.project_id.in_(team_project_ids))
 
     page, per_page = parse_pagination(request.args)
+    query = query.order_by(Task.created_at.desc(), Task.id.desc())
 
-    tasks = query.order_by(Task.created_at.desc(), Task.id.desc()).paginate(
-        page=page, per_page=per_page, error_out=False
-    )
+    cursor_param = request.args.get("cursor")
+    if cursor_param:
+        decoded = decode_cursor(cursor_param)
+        if decoded is None:
+            return jsonify({"error": "cursor is invalid"}), 400
+        cursor_created_at_iso, cursor_id = decoded
+        try:
+            cursor_created_at = datetime.fromisoformat(cursor_created_at_iso)
+        except ValueError:
+            return jsonify({"error": "cursor is invalid"}), 400
+
+        # Resume strictly after the cursor's sort position (created_at desc, id desc): every
+        # row that sorted after it, whether by an earlier created_at or a tied created_at with
+        # a lower id. Fetch one extra row to know whether a further page exists, without a
+        # separate COUNT query.
+        query = query.filter(
+            or_(
+                Task.created_at < cursor_created_at,
+                and_(Task.created_at == cursor_created_at, Task.id < cursor_id),
+            )
+        )
+        items = query.limit(per_page + 1).all()
+        has_more = len(items) > per_page
+        items = items[:per_page]
+        next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
+
+        return jsonify({"tasks": [task.to_dict() for task in items], "next_cursor": next_cursor}), 200
+
+    tasks = query.paginate(page=page, per_page=per_page, error_out=False)
+    next_cursor = None
+    if tasks.items and tasks.has_next:
+        last = tasks.items[-1]
+        next_cursor = encode_cursor(last.created_at, last.id)
 
     return (
         jsonify(
@@ -155,6 +199,7 @@ def get_tasks():
                 "total": tasks.total,
                 "pages": tasks.pages,
                 "current_page": tasks.page,
+                "next_cursor": next_cursor,
             }
         ),
         200,

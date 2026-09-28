@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
-from src.utils.pagination import paginate
+from src.models.types import utcnow
+from src.utils.pagination import decode_cursor, encode_cursor, paginate
 
 
 def _fake_paginated_query(total_items, page, per_page):
@@ -155,3 +156,97 @@ def test_every_list_endpoint_reads_the_query_string_the_same_way(client, six_of_
     total = body["total"]
     assert body["current_page"] == page
     assert len(body[key]) == max(0, min(per_page, total - (page - 1) * per_page))
+
+
+# ── cursor pagination (G7, GET /tasks only) ───────────────────────────────────
+
+
+def test_encode_decode_cursor_round_trips():
+    now = utcnow()
+    token = encode_cursor(now, 42)
+
+    decoded_iso, decoded_id = decode_cursor(token)
+
+    assert decoded_id == 42
+    assert decoded_iso == now.isoformat()
+
+
+def test_decode_cursor_rejects_garbage():
+    assert decode_cursor("not-a-real-cursor!!!") is None
+
+
+def test_decode_cursor_rejects_a_well_formed_but_unrelated_string():
+    import base64
+
+    token = base64.urlsafe_b64encode(b"no-pipe-separator-here").decode("ascii")
+    assert decode_cursor(token) is None
+
+
+def test_cursor_walk_through_all_tasks_visits_each_exactly_once(client, six_of_everything):
+    seen_ids = []
+    cursor = None
+    for hop in range(10):  # generous upper bound; 6 tasks at per_page=2 should finish in 3 hops
+        query = f"?per_page=2&cursor={cursor}" if cursor else "?per_page=2"
+        body = client.get(f"/api/v1/tasks{query}", headers=six_of_everything).json
+        if hop > 0:
+            assert "total" not in body  # cursor mode (every hop after the first) has no total/pages/current_page
+        seen_ids.extend(t["id"] for t in body["tasks"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert cursor is None  # the walk terminated, not the loop bound
+    assert len(seen_ids) == len(set(seen_ids)) == 6  # no duplicate, no missed row
+
+
+def test_an_invalid_cursor_is_400(client, six_of_everything):
+    r = client.get("/api/v1/tasks?cursor=not-valid", headers=six_of_everything)
+    assert r.status_code == 400
+
+
+def test_cursor_does_not_skip_a_row_when_created_at_ties(app, client, admin_headers):
+    """Real timestamps can collide (bulk-imported rows, low-resolution clocks); the cursor must
+    fall back to the id tiebreaker within a tie, or a row can be silently skipped."""
+    with app.app_context():
+        admin = User.query.filter_by(username="adminuser").first()
+        team = Team.query.first()
+        project = Project(name="Tie Project", team_id=team.id)
+        db.session.add(project)
+        db.session.commit()
+        tasks = [Task(title=f"tie-{i}", project_id=project.id, creator_id=admin.id) for i in range(4)]
+        db.session.add_all(tasks)
+        db.session.commit()
+        # Force an identical created_at on every row -- the id tiebreaker is the only thing
+        # that can still order and page through them correctly.
+        tied_at = utcnow()
+        for t in tasks:
+            t.created_at = tied_at
+        db.session.commit()
+        task_ids = {t.id for t in tasks}
+        project_id = project.id
+
+    seen_ids = []
+    cursor = None
+    for _ in range(10):
+        query = f"?per_page=1&cursor={cursor}" if cursor else "?per_page=1"
+        body = client.get(f"/api/v1/tasks{query}&project_id={project_id}", headers=admin_headers).json
+        seen_ids.extend(t["id"] for t in body["tasks"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert set(seen_ids) & task_ids == task_ids  # every tied-timestamp row was visited
+
+
+def test_offset_mode_response_carries_a_next_cursor_too(client, six_of_everything):
+    """A client can discover cursor mode from an ordinary page=1 response, without having
+    asked for cursor pagination first."""
+    r = client.get("/api/v1/tasks?per_page=2", headers=six_of_everything)
+    assert r.status_code == 200
+    assert r.json["next_cursor"] is not None
+
+
+def test_the_last_page_has_no_next_cursor(client, six_of_everything):
+    r = client.get("/api/v1/tasks?per_page=100", headers=six_of_everything)  # one page holds all 6
+    assert r.status_code == 200
+    assert r.json["next_cursor"] is None
