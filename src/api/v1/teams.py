@@ -7,7 +7,7 @@ from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
 from ...utils.decorators import get_current_user_or_401, role_required
-from ...utils.pagination import parse_pagination
+from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
 
@@ -21,9 +21,16 @@ def get_teams():
       - Teams
     security:
       - Bearer: []
+    parameters:
+      - name: cursor
+        in: query
+        type: string
+        description: Opt-in keyset pagination (G7), same contract as GET /tasks.
     responses:
       200:
         description: List of teams
+      400:
+        description: cursor is not a valid token
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -35,9 +42,22 @@ def get_teams():
         query = query.filter(Team.id == user.team_id)
 
     page, per_page = parse_pagination(request.args)
+
+    cursor_param = request.args.get("cursor")
+    if cursor_param:
+        items, next_cursor, error_message = cursor_paginate(query, Team, cursor_param, per_page)
+        if error_message:
+            return jsonify({"error": error_message}), 400
+        return jsonify({"teams": [t.to_dict() for t in items], "next_cursor": next_cursor}), 200
+
     teams = query.order_by(Team.created_at.desc(), Team.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
+    next_cursor = None
+    if teams.items and teams.has_next:
+        last = teams.items[-1]
+        next_cursor = encode_cursor(last.created_at, last.id)
+
     return (
         jsonify(
             {
@@ -45,6 +65,7 @@ def get_teams():
                 "total": teams.total,
                 "pages": teams.pages,
                 "current_page": teams.page,
+                "next_cursor": next_cursor,
             }
         ),
         200,

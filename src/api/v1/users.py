@@ -7,7 +7,7 @@ from ...models.user import User
 from ...schemas import load_body
 from ...schemas.users import AdminUserUpdate, UserUpdate
 from ...utils.decorators import get_current_user_or_401, role_required
-from ...utils.pagination import parse_pagination
+from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
 
@@ -58,9 +58,16 @@ def get_users():
       - Users
     security:
       - Bearer: []
+    parameters:
+      - name: cursor
+        in: query
+        type: string
+        description: Opt-in keyset pagination (G7), same contract as GET /tasks.
     responses:
       200:
         description: List of users
+      400:
+        description: cursor is not a valid token
     """
     current_user, error_response = get_current_user_or_401()
     if error_response:
@@ -76,9 +83,25 @@ def get_users():
         )
 
     page, per_page = parse_pagination(request.args)
+
+    cursor_param = request.args.get("cursor")
+    if cursor_param:
+        items, next_cursor, error_message = cursor_paginate(query, User, cursor_param, per_page)
+        if error_message:
+            return jsonify({"error": error_message}), 400
+        return (
+            jsonify({"users": [u.to_dict(include_email=True) for u in items], "next_cursor": next_cursor}),
+            200,
+        )
+
     users = query.order_by(User.created_at.desc(), User.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
+    next_cursor = None
+    if users.items and users.has_next:
+        last = users.items[-1]
+        next_cursor = encode_cursor(last.created_at, last.id)
+
     return (
         jsonify(
             {
@@ -86,6 +109,7 @@ def get_users():
                 "total": users.total,
                 "pages": users.pages,
                 "current_page": users.page,
+                "next_cursor": next_cursor,
             }
         ),
         200,

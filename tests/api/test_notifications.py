@@ -154,3 +154,38 @@ def test_mark_read_is_denied_for_someone_elses_notification(app, client, me, adm
     r = client.put(f"/api/v1/notifications/{n_id}/read", headers=me["h"])
 
     assert r.status_code == 403
+
+
+# ── cursor pagination (G7) ────────────────────────────────────────────────────
+
+
+def test_cursor_walk_visits_every_notification_exactly_once(app, client, me):
+    for _ in range(6):
+        _notify(app, me["id"])
+
+    seen_ids = []
+    cursor = None
+    for _ in range(10):
+        query = f"?per_page=2&cursor={cursor}" if cursor else "?per_page=2"
+        body = client.get(f"/api/v1/notifications{query}", headers=me["h"]).json
+        seen_ids.extend(n["id"] for n in body["notifications"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert cursor is None
+    assert len(seen_ids) == len(set(seen_ids)) == 6
+
+
+def test_notifications_invalid_cursor_is_400(client, me):
+    r = client.get("/api/v1/notifications?cursor=not-valid", headers=me["h"])
+    assert r.status_code == 400
+
+
+def test_notifications_offset_mode_carries_a_next_cursor(app, client, me):
+    for _ in range(3):
+        _notify(app, me["id"])
+
+    r = client.get("/api/v1/notifications?per_page=2", headers=me["h"])
+    assert r.status_code == 200
+    assert r.json["next_cursor"] is not None

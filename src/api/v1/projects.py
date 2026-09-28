@@ -10,7 +10,7 @@ from ...schemas.projects import ProjectCreate, ProjectUpdate
 from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
-from ...utils.pagination import parse_pagination
+from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import resolve_entity
 from . import api_v1
 
@@ -36,9 +36,16 @@ def get_projects():
       - Projects
     security:
       - Bearer: []
+    parameters:
+      - name: cursor
+        in: query
+        type: string
+        description: Opt-in keyset pagination (G7), same contract as GET /tasks.
     responses:
       200:
         description: List of projects
+      400:
+        description: cursor is not a valid token
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -51,11 +58,23 @@ def get_projects():
     elif user.team:
         query = Project.query.filter_by(team_id=user.team.id)
     else:
-        return jsonify({"projects": [], "total": 0, "pages": 0, "current_page": 1}), 200
+        return jsonify({"projects": [], "total": 0, "pages": 0, "current_page": 1, "next_cursor": None}), 200
+
+    cursor_param = request.args.get("cursor")
+    if cursor_param:
+        items, next_cursor, error_message = cursor_paginate(query, Project, cursor_param, per_page)
+        if error_message:
+            return jsonify({"error": error_message}), 400
+        return jsonify({"projects": [p.to_dict() for p in items], "next_cursor": next_cursor}), 200
 
     projects = query.order_by(Project.created_at.desc(), Project.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
+    next_cursor = None
+    if projects.items and projects.has_next:
+        last = projects.items[-1]
+        next_cursor = encode_cursor(last.created_at, last.id)
+
     return (
         jsonify(
             {
@@ -63,6 +82,7 @@ def get_projects():
                 "total": projects.total,
                 "pages": projects.pages,
                 "current_page": projects.page,
+                "next_cursor": next_cursor,
             }
         ),
         200,

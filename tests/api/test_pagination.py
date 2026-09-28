@@ -158,7 +158,7 @@ def test_every_list_endpoint_reads_the_query_string_the_same_way(client, six_of_
     assert len(body[key]) == max(0, min(per_page, total - (page - 1) * per_page))
 
 
-# ── cursor pagination (G7, GET /tasks only) ───────────────────────────────────
+# ── cursor pagination (G7) ─────────────────────────────────────────────────────
 
 
 def test_encode_decode_cursor_round_trips():
@@ -180,6 +180,43 @@ def test_decode_cursor_rejects_a_well_formed_but_unrelated_string():
 
     token = base64.urlsafe_b64encode(b"no-pipe-separator-here").decode("ascii")
     assert decode_cursor(token) is None
+
+
+def test_cursor_paginate_does_not_skip_a_row_when_created_at_ties(app):
+    """Direct, deterministic test of the shared helper: real timestamps can collide (bulk
+    inserts, low-resolution clocks), and only the id tiebreaker keeps a keyset walk from
+    silently skipping a tied row. Uses Team since it needs no other model to set up."""
+    from src.utils.pagination import cursor_paginate
+
+    with app.app_context():
+        teams = [Team(name=f"tie-team-{i}") for i in range(4)]
+        db.session.add_all(teams)
+        db.session.commit()
+        tied_at = utcnow()
+        for t in teams:
+            t.created_at = tied_at
+        db.session.commit()
+        team_ids = {t.id for t in teams}
+
+        seen_ids = set()
+        cursor = None
+        query = Team.query.filter(Team.id.in_(team_ids))
+        for _ in range(10):
+            if cursor is None:
+                # First hop has no cursor yet -- seed it from the first row directly, the same
+                # way an offset-mode first page hands a client its first next_cursor.
+                first_page = query.order_by(Team.created_at.desc(), Team.id.desc()).limit(1).all()
+                seen_ids.update(t.id for t in first_page)
+                cursor = encode_cursor(first_page[0].created_at, first_page[0].id)
+                continue
+            items, next_cursor, error_message = cursor_paginate(query, Team, cursor, per_page=1)
+            assert error_message is None
+            seen_ids.update(t.id for t in items)
+            cursor = next_cursor
+            if cursor is None:
+                break
+
+    assert seen_ids == team_ids  # every tied-timestamp row was visited, none skipped
 
 
 def test_cursor_walk_through_all_tasks_visits_each_exactly_once(client, six_of_everything):
@@ -250,3 +287,41 @@ def test_the_last_page_has_no_next_cursor(client, six_of_everything):
     r = client.get("/api/v1/tasks?per_page=100", headers=six_of_everything)  # one page holds all 6
     assert r.status_code == 200
     assert r.json["next_cursor"] is None
+
+
+# ── cursor pagination on the other list endpoints (G7, shared cursor_paginate helper) ────────
+
+CURSOR_ENDPOINTS = [
+    ("/api/v1/projects", "projects"),
+    ("/api/v1/teams", "teams"),
+    ("/api/v1/users", "users"),
+]
+
+
+@pytest.mark.parametrize("path,key", CURSOR_ENDPOINTS)
+def test_cursor_walk_visits_every_row_exactly_once(client, six_of_everything, path, key):
+    seen_ids = []
+    cursor = None
+    for _ in range(10):  # generous upper bound for 6 rows at per_page=2
+        query = f"?per_page=2&cursor={cursor}" if cursor else "?per_page=2"
+        body = client.get(f"{path}{query}", headers=six_of_everything).json
+        seen_ids.extend(row["id"] for row in body[key])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert cursor is None  # the walk terminated, not the loop bound
+    assert len(seen_ids) == len(set(seen_ids)) == 6  # no duplicate, no missed row
+
+
+@pytest.mark.parametrize("path", [p for p, _ in CURSOR_ENDPOINTS])
+def test_an_invalid_cursor_on_other_endpoints_is_400(client, six_of_everything, path):
+    r = client.get(f"{path}?cursor=not-valid", headers=six_of_everything)
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("path", [p for p, _ in CURSOR_ENDPOINTS])
+def test_offset_mode_on_other_endpoints_also_carries_a_next_cursor(client, six_of_everything, path):
+    r = client.get(f"{path}?per_page=2", headers=six_of_everything)
+    assert r.status_code == 200
+    assert r.json["next_cursor"] is not None

@@ -1,5 +1,8 @@
 import base64
 import binascii
+from datetime import datetime
+
+from sqlalchemy import and_, or_
 
 DEFAULT_PER_PAGE = 20
 MAX_PER_PAGE = 100
@@ -46,6 +49,46 @@ def decode_cursor(token):
         return created_at_iso, int(item_id)
     except (ValueError, TypeError, binascii.Error, UnicodeDecodeError):
         return None
+
+
+def cursor_paginate(query, model, cursor_token, per_page):
+    """
+    Keyset-paginate an already-filtered/scoped `query` of `model` rows by (created_at desc, id
+    desc) -- the same tiebreaker order every list endpoint's offset pagination already uses
+    (G7; introduced for GET /tasks, shared here for the other list endpoints rather than
+    reimplemented per route).
+
+    Returns (items, next_cursor, error_message). Exactly one of (items, error_message) is not
+    None: error_message is set ("cursor is invalid") when cursor_token doesn't decode to a
+    real token, for the caller to turn into its own 400 response -- this module stays
+    Flask-response-free, the same style as validation.py. Otherwise items is the page's rows,
+    ordered, and next_cursor is the token for the next page, or None on the last page.
+    """
+    query = query.order_by(model.created_at.desc(), model.id.desc())
+
+    decoded = decode_cursor(cursor_token)
+    if decoded is None:
+        return None, None, "cursor is invalid"
+    cursor_created_at_iso, cursor_id = decoded
+    try:
+        cursor_created_at = datetime.fromisoformat(cursor_created_at_iso)
+    except ValueError:
+        return None, None, "cursor is invalid"
+
+    # Resume strictly after the cursor's sort position: every row that sorted after it, whether
+    # by an earlier created_at or a tied created_at with a lower id. Fetch one extra row to know
+    # whether a further page exists, without a separate COUNT query.
+    query = query.filter(
+        or_(
+            model.created_at < cursor_created_at,
+            and_(model.created_at == cursor_created_at, model.id < cursor_id),
+        )
+    )
+    items = query.limit(per_page + 1).all()
+    has_more = len(items) > per_page
+    items = items[:per_page]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
+    return items, next_cursor, None
 
 
 def paginate(query, page=1, per_page=20):
