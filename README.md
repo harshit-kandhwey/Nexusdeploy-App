@@ -250,6 +250,7 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 | [docs/decisions/](docs/decisions/) | Maintainers and consumers | One record per design decision (context, decision, consequences) |
 | [CHANGELOG.md](CHANGELOG.md) | Everyone | What changed, release by release |
 | [SECURITY.md](SECURITY.md) | Everyone | How to report a vulnerability, and this repo's security scope |
+| [RUNBOOK.md](RUNBOOK.md) | Operators | Backup/restore (tested), common incidents |
 
 ## Roadmap
 
