@@ -2,13 +2,18 @@ from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
+from ...models.audit_log import AuditLog
+from ...models.notification import Notification
 from ...models.team import Team
+from ...models.time_entry import TimeEntry
 from ...models.user import User
 from ...schemas import load_body
 from ...schemas.users import AdminUserUpdate, UserUpdate
 from ...utils.decorators import get_current_user_or_401, role_required
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
+
+ERASED_EMAIL_DOMAIN = "erased.invalid"
 
 
 def _set_active(user, active):
@@ -220,3 +225,119 @@ def delete_user(user_id):
     _set_active(user, False)
     db.session.commit()
     return jsonify({"message": "User deactivated"}), 200
+
+
+@api_v1.route("/users/<int:user_id>/export", methods=["GET"])
+@jwt_required()
+def export_user_data(user_id):
+    """
+    Export a user's personal data (GDPR data portability): profile, tasks created and
+    assigned, comments, watched tasks, notifications, and logged time. Self or admin only.
+    ---
+    tags:
+      - Users
+    security:
+      - Bearer: []
+    parameters:
+      - name: user_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The user's own data across every resource that references them
+      403:
+        description: Not this user and not an admin
+      404:
+        description: User not found
+    """
+    current_user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+    user = db.get_or_404(User, user_id)
+
+    if current_user.id != user_id and current_user.role != "admin":
+        return jsonify({"error": "Access denied"}), 403
+
+    notifications = Notification.query.filter_by(user_id=user.id).all()
+    time_entries = TimeEntry.query.filter_by(user_id=user.id).all()
+
+    return (
+        jsonify(
+            {
+                "profile": user.to_dict(include_email=True),
+                "created_tasks": [t.to_dict() for t in user.created_tasks],
+                "assigned_tasks": [t.to_dict() for t in user.assigned_tasks],
+                "comments": [c.to_dict() for c in user.comments],
+                "watched_tasks": [t.to_dict() for t in user.watched_tasks],
+                "notifications": [n.to_dict() for n in notifications],
+                "time_entries": [e.to_dict() for e in time_entries],
+            }
+        ),
+        200,
+    )
+
+
+@api_v1.route("/users/<int:user_id>/erase", methods=["POST"])
+@jwt_required()
+def erase_user(user_id):
+    """
+    Erase a user's personal data (GDPR right to erasure): replaces email, username and
+    full_name with an anonymised placeholder and deactivates the account. Self or admin only.
+    Idempotent. Content the user created (tasks, comments) is not deleted, matching the "no
+    hard delete" choice already made for tasks and teams — it stays, attributed to the erased
+    placeholder identity instead of cascading a delete through a team's other data.
+    ---
+    tags:
+      - Users
+    security:
+      - Bearer: []
+    parameters:
+      - name: user_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: User erased (or already was)
+      403:
+        description: Not this user and not an admin
+      404:
+        description: User not found
+      409:
+        description: Erasing would leave no active admin
+    """
+    current_user, error_response = get_current_user_or_401()
+    if error_response:
+        return error_response
+    user = db.get_or_404(User, user_id)
+
+    if current_user.id != user_id and current_user.role != "admin":
+        return jsonify({"error": "Access denied"}), 403
+
+    placeholder_email = f"erased-user-{user.id}@{ERASED_EMAIL_DOMAIN}"
+    if user.email == placeholder_email:
+        return jsonify({"message": "Already erased"}), 200
+
+    conflict = _last_admin_conflict(user, user.role, False)
+    if conflict:
+        return conflict
+
+    user.email = placeholder_email
+    user.username = f"erased-user-{user.id}"
+    user.full_name = None
+    user.email_verified_at = None
+    _set_active(user, False)
+
+    db.session.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="erased",
+            entity_type="user",
+            entity_id=user.id,
+            changes={},
+            ip_address=request.remote_addr,
+        )
+    )
+    db.session.commit()
+    return jsonify({"message": "User erased"}), 200

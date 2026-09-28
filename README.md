@@ -53,6 +53,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Cursor pagination (`?cursor=`) on tasks, projects, teams, users and notifications, opt-in alongside the existing `page`/`per_page` | Current |
 | Schemathesis fuzzing the OpenAPI spec in CI (report-only, `continue-on-error`) | Current |
 | JWT signing-key rotation (`kid`-tagged tokens, `JWT_RETIRED_SIGNING_KEYS`), no forced logout | Current |
+| GDPR data export (`GET /users/{id}/export`) and erasure (`POST /users/{id}/erase`, anonymises without deleting content) | Current |
 | ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
@@ -188,7 +189,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Export/Import | `GET /tasks/export` (CSV/JSON) · `POST /tasks/import` (CSV, row-level errors) |
 | Activity | `GET /projects/{id}/activity` (audit log, project + its tasks) |
 | API keys | `POST/GET /api-keys` · `DELETE /api-keys/{id}` (create, list your own, revoke) |
-| Users | `GET /users` · `GET/PUT/DELETE /users/{id}` |
+| Users | `GET /users` · `GET/PUT/DELETE /users/{id}` · `GET /users/{id}/export` · `POST /users/{id}/erase` |
 | Teams | `GET/POST /teams` · `GET/PUT /teams/{id}` |
 | Projects | `GET/POST /projects` · `GET/PUT /projects/{id}` |
 | Tasks | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |

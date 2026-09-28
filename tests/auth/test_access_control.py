@@ -80,6 +80,8 @@ ROUTES = {
     ("GET", "/api/v1/users/<int:user_id>"): ANY,
     ("PUT", "/api/v1/users/<int:user_id>"): ANY,  # own profile; an admin may edit anyone
     ("DELETE", "/api/v1/users/<int:user_id>"): ADMIN,
+    ("GET", "/api/v1/users/<int:user_id>/export"): ANY,  # own data; an admin may export anyone's
+    ("POST", "/api/v1/users/<int:user_id>/erase"): ANY,  # own account; an admin may erase anyone's
 }
 
 # Not part of the API: probes, metrics and the API documentation. None of them returns application data.

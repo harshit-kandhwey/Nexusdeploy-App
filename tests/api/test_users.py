@@ -238,3 +238,105 @@ def test_token_without_version_claim_is_accepted_for_version_zero_user(client, a
 
     r = client.get(f"/api/v1/users/{dev_user_id}", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
+
+
+# ── GDPR export/erasure ───────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def dev_user_content(app, dev_user_id):
+    """A project, a task created by and assigned to dev_user, and a comment they wrote --
+    enough real content across every resource the export endpoint reports."""
+    from src.models.comment import Comment
+    from src.models.project import Project
+    from src.models.task import Task
+
+    with app.app_context():
+        team_id = db.session.get(User, dev_user_id).team_id
+        project = Project(name="Export Test Project", team_id=team_id)
+        db.session.add(project)
+        db.session.commit()
+        task = Task(title="Export Test Task", project_id=project.id, creator_id=dev_user_id, assignee_id=dev_user_id)
+        db.session.add(task)
+        db.session.commit()
+        comment = Comment(content="a comment", task_id=task.id, author_id=dev_user_id)
+        db.session.add(comment)
+        db.session.commit()
+        return {"task_id": task.id, "project_id": project.id}
+
+
+def test_export_own_data(client, auth_headers, dev_user_id, dev_user_content):
+    r = client.get(f"/api/v1/users/{dev_user_id}/export", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json["profile"]["id"] == dev_user_id
+    assert len(r.json["created_tasks"]) == 1
+    assert len(r.json["assigned_tasks"]) == 1
+    assert len(r.json["comments"]) == 1
+    assert r.json["created_tasks"][0]["id"] == dev_user_content["task_id"]
+
+
+def test_export_someone_elses_data_as_developer_is_forbidden(client, auth_headers, admin_user_id):
+    r = client.get(f"/api/v1/users/{admin_user_id}/export", headers=auth_headers)
+    assert r.status_code == 403
+
+
+def test_export_someone_elses_data_as_admin(client, admin_headers, dev_user_id, dev_user_content):
+    r = client.get(f"/api/v1/users/{dev_user_id}/export", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json["profile"]["id"] == dev_user_id
+
+
+def test_erase_own_account(client, auth_headers, dev_user_id):
+    r = client.post(f"/api/v1/users/{dev_user_id}/erase", headers=auth_headers)
+    assert r.status_code == 200
+
+    with client.application.app_context():
+        user = db.session.get(User, dev_user_id)
+        assert user.email == f"erased-user-{dev_user_id}@erased.invalid"
+        assert user.username == f"erased-user-{dev_user_id}"
+        assert user.full_name is None
+        assert user.is_active is False
+
+
+def test_erasing_revokes_existing_tokens(client, auth_headers, dev_user_id):
+    client.post(f"/api/v1/users/{dev_user_id}/erase", headers=auth_headers)
+    r = client.get(f"/api/v1/users/{dev_user_id}", headers=auth_headers)
+    assert r.status_code == 401  # the token itself is revoked, same as delete_user (D1)
+
+
+def test_erase_someone_elses_account_as_developer_is_forbidden(client, auth_headers, admin_user_id):
+    r = client.post(f"/api/v1/users/{admin_user_id}/erase", headers=auth_headers)
+    assert r.status_code == 403
+
+
+def test_erase_someone_elses_account_as_admin(client, admin_headers, dev_user_id):
+    r = client.post(f"/api/v1/users/{dev_user_id}/erase", headers=admin_headers)
+    assert r.status_code == 200
+
+
+def test_erasing_is_idempotent(client, admin_headers, dev_user_id):
+    first = client.post(f"/api/v1/users/{dev_user_id}/erase", headers=admin_headers)
+    second = client.post(f"/api/v1/users/{dev_user_id}/erase", headers=admin_headers)
+    assert first.status_code == 200 and second.status_code == 200
+    assert second.json == {"message": "Already erased"}
+
+
+def test_erasing_the_last_active_admin_is_409(client, admin_headers, admin_user_id):
+    r = client.post(f"/api/v1/users/{admin_user_id}/erase", headers=admin_headers)
+    assert r.status_code == 409
+
+    with client.application.app_context():
+        admin = db.session.get(User, admin_user_id)
+        assert admin.is_active is True
+        assert admin.email == "admin@test.com"  # untouched by the rolled-back attempt
+
+
+def test_erasing_does_not_delete_the_users_content(client, auth_headers, dev_user_id, dev_user_content):
+    client.post(f"/api/v1/users/{dev_user_id}/erase", headers=auth_headers)
+
+    with client.application.app_context():
+        from src.models.task import Task
+
+        task = db.session.get(Task, dev_user_content["task_id"])
+        assert task is not None
+        assert task.creator_id == dev_user_id  # still attributed, not orphaned or deleted
