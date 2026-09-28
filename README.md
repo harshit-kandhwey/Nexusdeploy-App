@@ -248,6 +248,8 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Infra / platform engineers | Roles, dependencies, env vars, endpoints, probes, images, migrations, scaling, security |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contributors | Setup, hooks, tests, dependency policy |
 | [docs/decisions/](docs/decisions/) | Maintainers and consumers | One record per design decision (context, decision, consequences) |
+| [CHANGELOG.md](CHANGELOG.md) | Everyone | What changed, release by release |
+| [SECURITY.md](SECURITY.md) | Everyone | How to report a vulnerability, and this repo's security scope |
 
 ## Roadmap
 
