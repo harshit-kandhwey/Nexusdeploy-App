@@ -66,3 +66,25 @@ def test_smtp_email_backend_selected_by_config(monkeypatch):
     app = create_app("testing")
     with app.app_context():
         assert isinstance(get_email_backend(), SMTPEmailBackend)
+
+
+def test_s3_storage_backend_gets_circuit_breaker_settings_from_config(monkeypatch):
+    monkeypatch.setattr(TestingConfig, "STORAGE_BACKEND", "s3")
+    monkeypatch.setattr(TestingConfig, "CIRCUIT_BREAKER_FAILURE_THRESHOLD", 3)
+    monkeypatch.setattr(TestingConfig, "CIRCUIT_BREAKER_OPEN_SECONDS", 30)
+    app = create_app("testing")
+    with app.app_context():
+        backend = get_storage_backend()
+    assert backend._cb_threshold == 3
+    assert backend._cb_open_seconds == 30
+
+
+def test_smtp_email_backend_gets_circuit_breaker_settings_from_config(monkeypatch):
+    monkeypatch.setattr(TestingConfig, "EMAIL_BACKEND", "smtp")
+    monkeypatch.setattr(TestingConfig, "CIRCUIT_BREAKER_FAILURE_THRESHOLD", 3)
+    monkeypatch.setattr(TestingConfig, "CIRCUIT_BREAKER_OPEN_SECONDS", 30)
+    app = create_app("testing")
+    with app.app_context():
+        backend = get_email_backend()
+    assert backend._cb_threshold == 3
+    assert backend._cb_open_seconds == 30

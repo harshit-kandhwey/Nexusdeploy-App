@@ -124,6 +124,12 @@ class Config:
     WEBHOOK_URL = os.environ.get("WEBHOOK_URL") or None
     WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET") or None
 
+    # Circuit breaker on external calls (services/circuit_breaker.py): SMTP, S3 and the
+    # outbound webhook each open their own breaker after this many consecutive failures, and
+    # stay open (failing fast, without attempting the call) for this many seconds.
+    CIRCUIT_BREAKER_FAILURE_THRESHOLD = int(os.environ.get("CIRCUIT_BREAKER_FAILURE_THRESHOLD") or 5)
+    CIRCUIT_BREAKER_OPEN_SECONDS = int(os.environ.get("CIRCUIT_BREAKER_OPEN_SECONDS") or 60)
+
     # Beat schedule tunables (src/tasks/scheduled_tasks.py).
     DUE_SOON_WINDOW_HOURS = int(os.environ.get("DUE_SOON_WINDOW_HOURS") or 24)
     NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)

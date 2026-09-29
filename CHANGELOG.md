@@ -22,6 +22,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - A Locust load-test harness and a seed/demo-data CLI (`loadtest/`).
 - Password reset and email verification; refresh-token rotation with reuse detection; login lockout with backoff; per-user and per-IP rate limits.
 - Attachments (upload/list/download/delete) with virus scanning; email/in-app notifications with per-event opt-out; a beat schedule for due-soon/overdue digests, notification retention, and stuck-scan re-queueing.
+- Circuit breakers on external calls (SMTP email, S3 storage, the outbound webhook): after `CIRCUIT_BREAKER_FAILURE_THRESHOLD` consecutive failures, further calls fail fast for `CIRCUIT_BREAKER_OPEN_SECONDS` instead of each paying a full connect/read timeout.
 
 ### Changed
 

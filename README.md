@@ -54,6 +54,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Schemathesis fuzzing the OpenAPI spec in CI (report-only, `continue-on-error`) | Current |
 | JWT signing-key rotation (`kid`-tagged tokens, `JWT_RETIRED_SIGNING_KEYS`), no forced logout | Current |
 | GDPR data export (`GET /users/{id}/export`) and erasure (`POST /users/{id}/erase`, anonymises without deleting content) | Current |
+| Circuit breakers on external calls (SMTP, S3, outbound webhook): fail fast, without attempting the call, after repeated failures | Current |
 | ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |

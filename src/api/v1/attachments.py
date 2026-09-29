@@ -165,7 +165,11 @@ def download_attachment(attachment_id):
         return jsonify({"error": f"File is not available for download (scan_status={attachment.scan_status})"}), 409
 
     storage = get_storage_backend()
-    url = storage.download_url(attachment.storage_key)
+    try:
+        url = storage.download_url(attachment.storage_key)
+    except StorageError as e:
+        current_app.logger.error("attachment download failed: %s", e)
+        return jsonify({"error": "Could not retrieve the file"}), 502
     if url:
         return redirect(url)
 

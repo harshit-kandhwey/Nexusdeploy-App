@@ -32,5 +32,7 @@ def _build(app):
             username=app.config.get("SMTP_USER"),
             password=app.config.get("SMTP_PASSWORD"),
             use_tls=app.config["SMTP_USE_TLS"],
+            circuit_breaker_threshold=app.config["CIRCUIT_BREAKER_FAILURE_THRESHOLD"],
+            circuit_breaker_open_seconds=app.config["CIRCUIT_BREAKER_OPEN_SECONDS"],
         )
     raise ValueError(f"Unknown EMAIL_BACKEND: {backend!r}")

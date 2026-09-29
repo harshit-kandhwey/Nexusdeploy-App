@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from src.adapters.storage.base import StorageError
 from src.extensions import db
 from src.models.attachment import Attachment
 from src.models.project import Project
@@ -193,6 +194,25 @@ def test_download_is_refused_once_infected(app, client, world):
 
     assert r.status_code == 409
     assert "scan_status=infected" in r.json["error"]
+
+
+def test_download_returns_502_when_download_url_raises(app, client, world):
+    """download_url can raise StorageError too (e.g. the storage circuit breaker open) even
+    for a clean, existing attachment; the route must turn that into a 502 like open()'s
+    StorageError already is, not let it become an unhandled 500."""
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+    with app.app_context():
+        db.session.get(Attachment, attachment_id).scan_status = "clean"
+        db.session.commit()
+
+    with patch("src.api.v1.attachments.get_storage_backend") as mock_get_backend:
+        mock_get_backend.return_value.download_url.side_effect = StorageError("boom")
+        r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["h"])
+
+    assert r.status_code == 502
+    assert "Could not retrieve" in r.json["error"]
 
 
 def test_download_is_denied_for_a_user_outside_the_task_team(app, client, world):

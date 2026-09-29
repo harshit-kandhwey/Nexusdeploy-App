@@ -19,6 +19,7 @@ import urllib.request
 from flask import current_app
 
 from ..extensions import celery
+from ..services import circuit_breaker
 
 TIMEOUT_SECONDS = 5
 
@@ -55,18 +56,25 @@ def deliver_webhook(event_type, payload):
         headers["X-Webhook-Signature"] = "sha256=" + _sign(secret, body)
 
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            status = response.status
-    except urllib.error.HTTPError as exc:
-        status = exc.code
-    except (urllib.error.URLError, TimeoutError) as exc:
-        # Connection refused, DNS failure, TLS error, connect/read timeout: worth retrying.
-        raise ConnectionError(str(exc)) from exc
+    threshold = current_app.config["CIRCUIT_BREAKER_FAILURE_THRESHOLD"]
+    open_seconds = current_app.config["CIRCUIT_BREAKER_OPEN_SECONDS"]
+    # Only ConnectionError (a dead endpoint) trips the breaker; WebhookRejected (a 4xx) means
+    # the endpoint responded, so it passes through guard() untouched.
+    with circuit_breaker.guard("webhook", ConnectionError, threshold, open_seconds):
+        try:
+            # WEBHOOK_URL is admin-configured (src/config/__init__.py), never taken from a
+            # request, so this isn't the SSRF/file:// vector bandit's B310 checks for.
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        except (urllib.error.URLError, TimeoutError) as exc:
+            # Connection refused, DNS failure, TLS error, connect/read timeout: worth retrying.
+            raise ConnectionError(str(exc)) from exc
 
-    if status >= 500:
-        raise ConnectionError(f"webhook endpoint returned {status}")
-    if status >= 400:
-        raise WebhookRejected(f"webhook endpoint rejected the payload: {status}")
+        if status >= 500:
+            raise ConnectionError(f"webhook endpoint returned {status}")
+        if status >= 400:
+            raise WebhookRejected(f"webhook endpoint rejected the payload: {status}")
 
     return f"delivered {event_type} ({status})"

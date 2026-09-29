@@ -120,6 +120,8 @@ The app refuses to start and logs every missing variable at once.
 | `ATTACHMENT_SCAN_TIMEOUT_MINUTES` | No | `60` | worker/beat only: how long an attachment may sit `scan_status="pending"` before `cleanup-stale-attachment-scans` (F3) re-queues its scan. |
 | `WEBHOOK_URL` | No | _(unset)_ | worker only: where `tasks.deliver_webhook` (G2) POSTs. Unset, the task is a no-op — the feature is off by default. |
 | `WEBHOOK_SECRET` | No, Secret | _(unset)_ | worker only: HMAC-SHA256 key for the `X-Webhook-Signature` header. Unset, the webhook is sent unsigned (legitimate for a receiver on a private network). |
+| `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | No | `5` | Consecutive failures (of the `smtp` email backend, the `s3` storage backend, or the webhook) before that call's breaker opens. |
+| `CIRCUIT_BREAKER_OPEN_SECONDS` | No | `60` | Seconds an open breaker stays open, failing fast without attempting the call, before the next call is let through as a trial. |
 
 **Sensitive:** **Secret** = a credential or signing key. **May embed credentials** = a URL that can carry a password in its userinfo (the app redacts these when it logs them). **No** = plain configuration. Treat the first two kinds as secrets.
 

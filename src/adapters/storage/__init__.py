@@ -29,5 +29,7 @@ def _build(app):
             bucket=app.config["STORAGE_S3_BUCKET"],
             region=app.config["STORAGE_S3_REGION"],
             endpoint_url=app.config.get("S3_ENDPOINT_URL"),
+            circuit_breaker_threshold=app.config["CIRCUIT_BREAKER_FAILURE_THRESHOLD"],
+            circuit_breaker_open_seconds=app.config["CIRCUIT_BREAKER_OPEN_SECONDS"],
         )
     raise ValueError(f"Unknown STORAGE_BACKEND: {backend!r}")
