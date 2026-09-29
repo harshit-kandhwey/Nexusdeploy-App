@@ -266,4 +266,5 @@ Deliberately deferred, pending a precondition each:
 - OIDC/SSO login — no identity provider chosen yet.
 - Azure Blob Storage / GCS storage adapters — no real cloud credentials available to verify either one against a real backend (unit tests against mocks alone were judged insufficient for this repo).
 - Real-time updates (e.g. server-sent events), GitHub/Slack integrations, Postgres row-level security — not yet scoped.
-- **Multi-tenancy** ([ADR 0001](docs/decisions/0001-multi-tenancy-deferred.md)) was deferred pending "Stage 8" landing; Stage 8 (labels, watchers, subtasks, analytics, API keys, error envelope, cursor pagination) is now done and multi-tenancy was not part of it — the decision needs revisiting, not assumed still-deferred by default.
+
+**Multi-tenancy is closed, out of scope by design** ([ADR 0001](docs/decisions/0001-multi-tenancy-deferred.md)): the app stays single-tenant, with isolation between organisations achieved at the deployment level (one instance per org), not inside one shared deployment.
