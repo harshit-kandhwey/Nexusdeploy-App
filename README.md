@@ -2,7 +2,7 @@
 
 A project-management REST API (teams, projects, tasks, comments, role-based access, audit log) with asynchronous background workers. Built to be a **realistic, production-style workload** that is portable across clouds, on-prem and local machines, and shipped as container images that any platform can run. Deployment infrastructure lives in other repos; see [Repository boundaries](#repository-boundaries).
 
-> **Status:** the API, workers, migrations, container images and the portability adapters (storage, email, malware scan) are working today, along with attachments, notifications, scheduled jobs, password reset and email verification. Search, webhooks and analytics are planned. This README marks what is **current** versus **planned**.
+> **Status:** the API, workers, migrations, container images and the portability adapters (storage, email, malware scan) are working today, along with attachments, notifications, scheduled jobs, password reset and email verification, search, webhooks and analytics. This README marks what is **current** versus **planned**.
 
 ## Contents
 
@@ -94,12 +94,12 @@ src/
   runtime/          /live and /ready checks, X-Request-ID, logging, tracing
   config/           environment-driven configuration, including file-mounted secrets
   extensions.py     Flask/Celery/Redis extension objects
-  api/v1/           auth, users, teams, projects, tasks, comments, attachments, notifications
+  api/v1/           auth, users, teams, projects, tasks, comments, attachments, notifications, search, task_export, task_watchers, time_entries, activity, analytics, api_keys
   schemas/          request-body schemas
   models/           SQLAlchemy models
   adapters/         storage (local, S3), email (console, SMTP) and malware-scan (none, ClamAV) backends
-  services/         sessions, login lockout, account tokens, notifications, cache
-  tasks/            Celery tasks: email, attachment scan, scheduled jobs
+  services/         sessions, login lockout, account tokens, notifications, cache, search, idempotency, api keys, mentions, analytics, circuit breaker
+  tasks/            Celery tasks: email, webhook delivery, attachment scan, scheduled jobs
   utils/            validation, pagination, decorators
   cli/              one-shot tasks: init_db (DB role + migrations + seed), smoke_test, queue_depth_check, seed_demo (dev/test-only demo data)
   init_db.py, smoke_test.py, queue_depth_check.py   shims, so `-m src.<name>` keeps working
@@ -188,6 +188,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Auth | `POST /auth/register` · `login` · `refresh` · `logout` · `GET /auth/me` · `POST /auth/password-reset/request` · `confirm` · `POST /auth/verify-email/request` · `confirm` |
 | Search | `GET /search?q=` (tasks and projects, scoped to your team) |
 | Export/Import | `GET /tasks/export` (CSV/JSON) · `POST /tasks/import` (CSV, row-level errors) |
+| Analytics | `GET /analytics/workload` · `cycle-time` · `burndown` (`?team_id=`, staff only, cached) |
 | Activity | `GET /projects/{id}/activity` (audit log, project + its tasks) |
 | API keys | `POST/GET /api-keys` · `DELETE /api-keys/{id}` (create, list your own, revoke) |
 | Users | `GET /users` · `GET/PUT/DELETE /users/{id}` · `GET /users/{id}/export` · `POST /users/{id}/erase` |
@@ -257,4 +258,12 @@ Deploying them is the job of the infrastructure repos listed under [Repository b
 
 ## Roadmap
 
-Phase 0 makes the app portable and easy for any orchestrator to run (proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files). Phase 1 is attachments, notifications, scheduled jobs (all done) plus password reset and email verification (done). Later phases add search, webhooks, real-time updates, multi-tenancy and analytics.
+Phase 0 (portability: proxy awareness, liveness/readiness split, graceful shutdown, JSON logs, secret files) and Phase 1 (attachments, notifications, scheduled jobs, password reset, email verification) are done. Search, webhooks, analytics, task depth (labels/subtasks/watchers/time tracking/@mentions), a uniform error envelope, cursor pagination, JWT signing-key rotation, GDPR export/erasure and circuit breakers on external calls have all since landed too.
+
+Deliberately deferred, pending a precondition each:
+
+- Multi-arch images, SBOM and image signing — blocked until a consumer repo (Ephemeral-Deploy or Kubeforge) actually deploys the image.
+- OIDC/SSO login — no identity provider chosen yet.
+- Azure Blob Storage / GCS storage adapters — no real cloud credentials available to verify either one against a real backend (unit tests against mocks alone were judged insufficient for this repo).
+- Real-time updates (e.g. server-sent events), GitHub/Slack integrations, Postgres row-level security — not yet scoped.
+- **Multi-tenancy** ([ADR 0001](docs/decisions/0001-multi-tenancy-deferred.md)) was deferred pending "Stage 8" landing; Stage 8 (labels, watchers, subtasks, analytics, API keys, error envelope, cursor pagination) is now done and multi-tenancy was not part of it — the decision needs revisiting, not assumed still-deferred by default.
