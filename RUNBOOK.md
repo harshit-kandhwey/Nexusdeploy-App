@@ -17,18 +17,20 @@ pg_dump -h <host> -U <app_or_admin_role> -d <database> -F c -f backup.dump
 ### Restore
 
 ```bash
+# Postgres 15 refuses DROP DATABASE while any client is connected, so disconnect them first.
+psql -h <host> -U <admin_role> -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '<database>' AND pid <> pg_backend_pid();"
 psql -h <host> -U <admin_role> -d postgres -c "DROP DATABASE <database>;"
 psql -h <host> -U <admin_role> -d postgres -c "CREATE DATABASE <database>;"
 pg_restore -h <host> -U <admin_role> -d <database> backup.dump
 ```
 
-Needs an admin-level role (not the app's own least-privilege one) to drop/create the database. After restoring, confirm the app can actually read it — a restore that completes without error but leaves data the app's own models reject is not a successful restore:
+Needs an admin-level role (not the app's own least-privilege one) to drop/create the database. After restoring, confirm the app can actually read it — a restore that completes without error but leaves data the app's own models reject is not a successful restore. Use the `development` config with `DATABASE_URL` pointed at the restored database: `create_app('testing')` refuses any database whose name lacks a `test` token, so it cannot check a real production-named restore.
 
 ```bash
-TEST_DATABASE_URL=postgresql://... ENV=testing python -c "
+DATABASE_URL=postgresql://... ENV=development python -c "
 from src.app import create_app
 from src.models.user import User
-app = create_app('testing')
+app = create_app('development')
 with app.app_context():
     print(User.query.count())
 "
@@ -42,7 +44,7 @@ A restored database is missing whatever changed between the backup and the incid
 | --- | --- | --- |
 | 2026-09-28 | Full drill in a throwaway `postgres:15-alpine` container: seeded a team and a user, `pg_dump -F c`, inserted a second team (to prove the restore reverts to the backup point, not current state), dropped and recreated the database, `pg_restore`, then confirmed via `psql` that only the pre-backup team existed and via the app's own `User` model that the restored user's password hash still verified correctly. | Passed. Restore reverted exactly to the backup point; the app read the restored data with no schema or integrity issues. |
 
-Re-run this drill whenever the schema changes meaningfully (a new required column, a new table with a foreign key that must round-trip) or at least once before the first real production restore is ever needed for real.
+The 2026-09-28 entry verified the restore against a `test`-named database, so it did not exercise the production-named path above; re-run the drill with a production-style database name before relying on it. Re-run this drill whenever the schema changes meaningfully (a new required column, a new table with a foreign key that must round-trip) or at least once before the first real production restore is ever needed for real.
 
 ## Common incidents
 

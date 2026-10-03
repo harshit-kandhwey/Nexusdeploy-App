@@ -35,7 +35,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
-- A wide set of defects found during the initial full-repo review — see `docs/RESTRUCTURE-PLAN.md` (local, not committed) and the `D`-numbered items in `docs/TODO.md` (also local) for the complete list: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
+- A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
 
 ## [0.1.0] - 2026-09-20
 
