@@ -10,9 +10,9 @@ def _entity(entity_id=1, updated="2026-01-01T00:00:00+00:00"):
     return SimpleNamespace(id=entity_id, updated_at=SimpleNamespace(isoformat=lambda: updated))
 
 
-def test_etag_is_a_weak_quoted_tag():
+def test_etag_is_a_strong_quoted_tag():
     tag = compute_etag(_entity())
-    assert tag.startswith('W/"') and tag.endswith('"')
+    assert not tag.startswith("W/") and tag.startswith('"') and tag.endswith('"')
 
 
 def test_etag_changes_when_updated_at_changes():
@@ -46,5 +46,31 @@ def test_matching_if_match_is_not_a_mismatch():
 def test_stale_if_match_is_a_mismatch():
     entity = _entity()
     request = MagicMock()
-    request.headers.get.return_value = 'W/"stale-value-not-the-real-etag"'
+    request.headers.get.return_value = '"stale-value-not-the-real-etag"'
+    assert if_match_mismatch(request, entity) is True
+
+
+def test_wildcard_if_match_is_not_a_mismatch():
+    request = MagicMock()
+    request.headers.get.return_value = "*"
+    assert if_match_mismatch(request, _entity()) is False
+
+
+def test_list_containing_the_current_tag_is_not_a_mismatch():
+    entity = _entity()
+    request = MagicMock()
+    request.headers.get.return_value = f'"stale", {compute_etag(entity)}'
+    assert if_match_mismatch(request, entity) is False
+
+
+def test_list_without_the_current_tag_is_a_mismatch():
+    request = MagicMock()
+    request.headers.get.return_value = '"a", "b"'
+    assert if_match_mismatch(request, _entity()) is True
+
+
+def test_weak_tag_never_matches_a_strong_current_tag():
+    entity = _entity()
+    request = MagicMock()
+    request.headers.get.return_value = "W/" + compute_etag(entity)
     assert if_match_mismatch(request, entity) is True

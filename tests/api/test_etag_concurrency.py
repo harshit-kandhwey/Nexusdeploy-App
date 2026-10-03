@@ -28,7 +28,7 @@ def task_id(client, auth_headers, project_id):
 
 def test_get_task_returns_an_etag(client, auth_headers, task_id):
     r = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers)
-    assert r.status_code == 200 and r.headers.get("ETag", "").startswith('W/"')
+    assert r.status_code == 200 and r.headers.get("ETag", "").startswith('"')
 
 
 def test_put_with_no_if_match_always_succeeds(client, auth_headers, task_id):
@@ -38,9 +38,7 @@ def test_put_with_no_if_match_always_succeeds(client, auth_headers, task_id):
 
 def test_put_with_the_current_etag_succeeds(client, auth_headers, task_id):
     etag = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers).headers["ETag"]
-    r = client.put(
-        f"/api/v1/tasks/{task_id}", json={"title": "Renamed"}, headers={**auth_headers, "If-Match": etag}
-    )
+    r = client.put(f"/api/v1/tasks/{task_id}", json={"title": "Renamed"}, headers={**auth_headers, "If-Match": etag})
     assert r.status_code == 200
 
 

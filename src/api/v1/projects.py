@@ -239,7 +239,9 @@ def update_project(project_id):
     if error_response:
         return error_response
 
-    project = db.get_or_404(Project, project_id)
+    # Row lock taken before the If-Match check, so a concurrent PUT cannot pass the same check
+    # and then overwrite this one's write (lost update). Released at commit.
+    project = db.first_or_404(db.select(Project).where(Project.id == project_id).with_for_update())
 
     # Admins can update any project; managers only their team's projects
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):

@@ -1,7 +1,8 @@
 """
-G6: ETag / If-Match for optimistic concurrency on PUT. A weak ETag derived from the row's id and
+G6: ETag / If-Match for optimistic concurrency on PUT. A strong ETag derived from the row's id and
 updated_at (both already exist on every model this applies to) — no new column, so it costs
-nothing to add and nothing to migrate.
+nothing to add and nothing to migrate. Strong, not weak: RFC 9110 says If-Match must use strong
+comparison, and a weak tag can never match one.
 """
 
 import hashlib
@@ -10,7 +11,7 @@ import hashlib
 def compute_etag(entity):
     """A weak ETag that changes whenever entity's row does (id + updated_at)."""
     raw = f"{entity.id}:{entity.updated_at.isoformat()}"
-    return 'W/"' + hashlib.sha256(raw.encode()).hexdigest()[:16] + '"'
+    return '"' + hashlib.sha256(raw.encode()).hexdigest()[:16] + '"'
 
 
 def if_match_mismatch(request, entity):
@@ -22,4 +23,9 @@ def if_match_mismatch(request, entity):
     if_match = request.headers.get("If-Match")
     if not if_match:
         return False
-    return if_match != compute_etag(entity)
+    # "*" matches any current representation; otherwise the header is a comma-separated list
+    # of entity-tags, and the precondition holds if any one of them is the current tag.
+    if if_match.strip() == "*":
+        return False
+    current = compute_etag(entity)
+    return not any(tag.strip() == current for tag in if_match.split(","))
