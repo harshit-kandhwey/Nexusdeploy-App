@@ -50,8 +50,11 @@ def register_failure(username, threshold, base_seconds, max_seconds, log):
     try:
         r = _redis()
         fail_key = f"login_fail:{username}"
-        failures = r.incr(fail_key)
-        r.expire(fail_key, max_seconds)
+        # One transaction: a counter without its TTL would never expire and could lock the name for good.
+        pipe = r.pipeline(transaction=True)
+        pipe.incr(fail_key)
+        pipe.expire(fail_key, max_seconds)
+        failures = pipe.execute()[0]
         if failures < threshold:
             return 0
         duration = min(base_seconds * 2 ** (failures - threshold), max_seconds)
