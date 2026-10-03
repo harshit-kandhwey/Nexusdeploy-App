@@ -10,7 +10,7 @@ app's least-privilege runtime role does not have and `init_db` does not
 request — a real limitation, recorded rather than worked around.
 """
 
-from sqlalchemy import func, or_
+from sqlalchemy import false, func, or_
 
 from ..extensions import db
 from ..models.project import Project
@@ -45,10 +45,13 @@ def _project_matches(term, dialect_name=None):
 
 def _scope_to_team(query, id_column, user):
     """Restrict query to rows whose id_column value is one of the caller's team's
-    project ids. An admin is not restricted."""
+    project ids. An admin is not restricted. The project ids are a subquery, so the
+    database does the filtering rather than the team's projects being loaded first."""
     if user.role == "admin":
         return query
-    team_project_ids = [p.id for p in user.team.projects] if user.team else []
+    if user.team_id is None:
+        return query.filter(false())  # no team means no rows, not an error
+    team_project_ids = db.select(Project.id).where(Project.team_id == user.team_id)
     return query.filter(id_column.in_(team_project_ids))
 
 

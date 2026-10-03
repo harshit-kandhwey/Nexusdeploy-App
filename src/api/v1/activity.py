@@ -2,8 +2,11 @@ from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
+from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
+from ...models.comment import Comment
 from ...models.project import Project
+from ...models.task import Task
 from ...utils.decorators import get_current_user_or_401
 from ...utils.pagination import parse_pagination
 from . import api_v1
@@ -48,9 +51,13 @@ def project_activity(project_id):
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
 
-    task_ids = [task.id for task in project.tasks]
-    comment_ids = [comment.id for task in project.tasks for comment in task.comments]
-    attachment_ids = [attachment.id for task in project.tasks for attachment in task.attachments]
+    # Ids are selected as subqueries, so the database filters the audit log in one statement
+    # instead of loading every task, comment and attachment of the project into Python first.
+    task_ids = db.select(Task.id).where(Task.project_id == project.id)
+    comment_ids = db.select(Comment.id).join(Task, Comment.task_id == Task.id).where(Task.project_id == project.id)
+    attachment_ids = (
+        db.select(Attachment.id).join(Task, Attachment.task_id == Task.id).where(Task.project_id == project.id)
+    )
     query = AuditLog.query.filter(
         db.or_(
             db.and_(AuditLog.entity_type == "project", AuditLog.entity_id == project.id),

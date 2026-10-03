@@ -11,6 +11,8 @@ import statistics
 from collections import defaultdict
 from datetime import timedelta
 
+from sqlalchemy import func
+
 from ..extensions import db
 from ..models.project import Project
 from ..models.task import Task
@@ -30,17 +32,26 @@ BURNDOWN_MAX_DAYS = 90
 
 
 def _compute_workload(team_id):
-    tasks = Task.query.join(Project, Task.project_id == Project.id).filter(Project.team_id == team_id).all()
+    # One grouped count in the database: a row per (assignee, status), not one row per task.
+    rows = (
+        db.session.query(Task.assignee_id, Task.status, func.count(Task.id))
+        .join(Project, Task.project_id == Project.id)
+        .filter(Project.team_id == team_id)
+        .group_by(Task.assignee_id, Task.status)
+        .all()
+    )
 
     by_status = defaultdict(int)
     by_assignee = defaultdict(lambda: defaultdict(int))
-    for task in tasks:
-        by_status[task.status] += 1
-        by_assignee[str(task.assignee_id)][task.status] += 1
+    total = 0
+    for assignee_id, status, count in rows:
+        by_status[status] += count
+        by_assignee[str(assignee_id)][status] += count
+        total += count
 
     return {
         "team_id": team_id,
-        "total_tasks": len(tasks),
+        "total_tasks": total,
         "by_status": dict(by_status),
         "by_assignee": {assignee_id: dict(counts) for assignee_id, counts in by_assignee.items()},
     }
@@ -58,12 +69,14 @@ def _compute_cycle_time(team_id):
     """Hours from creation to completion, for the team's done tasks that have a completed_at.
     A task marked done without a stamped completed_at (a direct database write, not through the
     API) is excluded rather than guessed at."""
-    tasks = (
-        Task.query.join(Project, Task.project_id == Project.id)
+    # Only the two timestamps are selected, not whole Task objects.
+    rows = (
+        db.session.query(Task.created_at, Task.completed_at)
+        .join(Project, Task.project_id == Project.id)
         .filter(Project.team_id == team_id, Task.status == "done", Task.completed_at.isnot(None))
         .all()
     )
-    durations_hours = [(task.completed_at - task.created_at).total_seconds() / 3600 for task in tasks]
+    durations_hours = [(completed - created).total_seconds() / 3600 for created, completed in rows]
 
     if not durations_hours:
         return {"team_id": team_id, "completed_tasks": 0, "average_hours": None, "median_hours": None}
@@ -95,7 +108,13 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
     day nobody queried at the time, at the cost of one query and an in-Python pass per request
     (fine at this app's scale; a snapshot table is the fix if that ever changes).
     """
-    tasks = Task.query.join(Project, Task.project_id == Project.id).filter(Project.team_id == team_id).all()
+    # Only the two timestamps are selected, not whole Task objects.
+    tasks = (
+        db.session.query(Task.created_at, Task.completed_at)
+        .join(Project, Task.project_id == Project.id)
+        .filter(Project.team_id == team_id)
+        .all()
+    )
 
     today = utcnow().date()
     start = today - timedelta(days=days - 1)
@@ -107,8 +126,8 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
         cutoff = utcnow().replace(
             year=day.year, month=day.month, day=day.day, hour=23, minute=59, second=59, microsecond=999999
         )
-        created_count = sum(1 for t in tasks if t.created_at <= cutoff)
-        completed_count = sum(1 for t in tasks if t.completed_at and t.completed_at <= cutoff)
+        created_count = sum(1 for created, _ in tasks if created <= cutoff)
+        completed_count = sum(1 for _, completed in tasks if completed and completed <= cutoff)
         series.append(
             {
                 "date": day.isoformat(),
