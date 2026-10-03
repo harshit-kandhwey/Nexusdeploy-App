@@ -389,7 +389,7 @@ Every token this app issues carries a `kid` header naming the key that signed it
 
 ## 8. Security expectations of the platform
 
-- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `SECRET_KEY` invalidates all sessions; rotating `JWT_SECRET_KEY` does not have to — see "JWT signing-key rotation" below.
+- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `SECRET_KEY` invalidates all sessions; rotating `JWT_SECRET_KEY` does not have to — see "JWT signing-key rotation" above (§7).
 - Give the app the **least-privilege** DB role (`DB_APP_USER`); keep master credentials out of long-running pods.
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
 - **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.

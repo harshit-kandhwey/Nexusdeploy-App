@@ -34,5 +34,5 @@ flake8 . --max-line-length=120 --exclude=migrations/ && black --check . && isort
 ## Dependencies
 
 - `requirements.txt` is what the images install; `requirements-dev.txt` adds the test tools on top of it (`-r requirements.txt`), so `pytest` never ships in an image. Add a runtime library to the first and a test-only tool to the second.
-- Every version is pinned exactly. To update one, change its pin, run the suite, and build both images. Keep `boto3` and `botocore` on the same version. CI's `pip-audit` reports known vulnerabilities in `requirements.txt` without failing the build.
+- Every version is pinned exactly. To update one, change its pin, run the suite, and build both images. Keep `boto3` and `botocore` on the same version. CI's `pip-audit` fails the build on a known vulnerability in `requirements.txt`; an accepted finding needs `--ignore-vuln ID` with the reason in a comment.
 - Hash pinning (`--require-hashes`) is not used.

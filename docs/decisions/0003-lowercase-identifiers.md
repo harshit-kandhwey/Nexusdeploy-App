@@ -11,5 +11,5 @@ Lowercase on write, plus a unique index, delivered as an expand-then-contract mi
 ## Consequences
 
 - New rows always store lowercase `email`/`username`; existing rows were backfilled by the migration.
-- Lookups (login, registration uniqueness) compare against the stored value directly, with no `LOWER()` wrapping needed at query time.
+- Lookups (login, registration uniqueness) compare `db.func.lower(column)` against the lowercased input, so they do not depend on the backfill having run. The functional index on `lower(...)` is what keeps them fast.
 - An optional follow-up — a database `CHECK (username = lower(username))` constraint — was identified but not added; nothing currently enforces the invariant below the application layer.

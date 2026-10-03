@@ -6,7 +6,7 @@ Prometheus multiprocess mode makes `/metrics` correct under gunicorn (S10), but 
 
 ## Decision
 
-`/metrics` is exposed only on an internal port (`METRICS_PORT`, opt-in) or behind a network policy in the consuming orchestrator, never on the public listener.
+`/metrics` is served on an internal port when `METRICS_PORT` is set. Until a deployment sets it, the existing `/metrics` path on the public listener still exists, so the consuming orchestrator must keep that listener off the public network.
 
 ## Consequences
 
