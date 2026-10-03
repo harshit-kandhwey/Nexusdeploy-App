@@ -443,3 +443,16 @@ def test_deleting_a_parent_task_detaches_its_subtasks(client, auth_headers, admi
     get = client.get(f"/api/v1/tasks/{sub_id}", headers=auth_headers)
     assert get.status_code == 200
     assert get.json["parent_task_id"] is None
+
+
+def test_a_non_member_learns_nothing_about_a_missing_parent_before_the_403(client, project_id, task_id):
+    # Regression: parent_task_id was resolved before the team check, so a 404 or 400 for a
+    # parent leaked whether it exists. An outsider must get the same 403 for any parent.
+    outsider = _manager_in_other_team(client)
+
+    response = client.post(
+        "/api/v1/tasks",
+        headers=outsider,
+        json={"title": "Sub", "project_id": project_id, "parent_task_id": 999999},
+    )
+    assert response.status_code == 403

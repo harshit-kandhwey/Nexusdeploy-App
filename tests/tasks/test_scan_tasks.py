@@ -122,3 +122,18 @@ def test_a_storage_open_failure_is_treated_the_same_as_a_scan_failure(app, attac
         scan_attachment.apply(args=[attachment], throw=False)
 
         assert db.session.get(Attachment, attachment).scan_status == "error"
+
+
+def test_a_redelivered_scan_keeps_an_infected_verdict(app, attachment):
+    # Regression: a redelivery on an already-infected attachment re-opened the deleted object,
+    # failed, and overwrote "infected" with "error". A decided attachment must not be rescanned.
+    with app.app_context():
+        db.session.get(Attachment, attachment).scan_status = "infected"
+        db.session.commit()
+
+    with app.app_context(), patch("src.tasks.scan_tasks.get_scan_backend") as mock_get_scan:
+        mock_get_scan.return_value.scan.side_effect = ScanError("backend down")
+        scan_attachment(attachment)
+
+        assert mock_get_scan.return_value.scan.call_count == 0
+        assert db.session.get(Attachment, attachment).scan_status == "infected"

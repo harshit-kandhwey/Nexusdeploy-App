@@ -285,3 +285,22 @@ def test_delete_is_denied_for_a_manager_outside_the_task_team(app, client, world
     r = client.delete(f"/api/v1/attachments/{attachment_id}", headers=mgr_headers)
 
     assert r.status_code == 403
+
+
+def test_a_failed_row_delete_leaves_the_stored_object_alone(app, client, world):
+    # Regression: the storage delete used to run before the DB commit, so a failed commit left a
+    # row pointing at a removed object. The object must not be touched unless the row is gone.
+    from sqlalchemy.exc import OperationalError
+
+    with patch(DELAY):
+        r = _upload(client, world)
+    attachment_id = r.json["id"]
+
+    with (
+        patch("src.api.v1.attachments.get_storage_backend") as get_storage,
+        patch.object(db.session, "commit", side_effect=OperationalError("commit", {}, Exception("db down"))),
+    ):
+        with pytest.raises(OperationalError):
+            client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
+
+    get_storage.return_value.delete.assert_not_called()

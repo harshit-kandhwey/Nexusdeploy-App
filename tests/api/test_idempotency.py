@@ -98,9 +98,7 @@ def test_a_different_user_with_the_same_key_is_not_replayed(
     mgr_body = {"title": "Manager task", "project_id": project_id}
 
     dev_resp = client.post("/api/v1/tasks", json=dev_body, headers={**auth_headers, "Idempotency-Key": "shared-key"})
-    mgr_resp = client.post(
-        "/api/v1/tasks", json=mgr_body, headers={**manager_headers, "Idempotency-Key": "shared-key"}
-    )
+    mgr_resp = client.post("/api/v1/tasks", json=mgr_body, headers={**manager_headers, "Idempotency-Key": "shared-key"})
 
     assert dev_resp.status_code == 201 and mgr_resp.status_code == 201
     assert dev_resp.json["id"] != mgr_resp.json["id"]
