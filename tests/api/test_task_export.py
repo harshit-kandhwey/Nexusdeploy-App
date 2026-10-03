@@ -162,3 +162,20 @@ def test_too_many_rows_is_400(client, world):
     )
 
     assert r.status_code == 400
+
+
+def test_csv_export_neutralises_formula_cells(app, client, world):
+    # Regression: a title starting with = was written as-is, so a spreadsheet would evaluate it.
+    with app.app_context():
+        admin_id = User.query.filter_by(username="admin").one().id
+        db.session.add(
+            Task(title='=HYPERLINK("http://evil")', project_id=world["ids"]["project_a"], creator_id=admin_id)
+        )
+        db.session.commit()
+
+    r = client.get("/api/v1/tasks/export", headers=world["dev"])
+
+    rows = list(csv.DictReader(io.StringIO(r.get_data(as_text=True))))
+    titles = [row["title"] for row in rows]
+    assert '\'=HYPERLINK("http://evil")' in titles
+    assert all(not t.startswith(("=", "+", "-", "@")) for t in titles)

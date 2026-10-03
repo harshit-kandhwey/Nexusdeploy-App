@@ -203,13 +203,9 @@ def delete_attachment(attachment_id):
     if denied:
         return denied
 
-    storage = get_storage_backend()
-    try:
-        storage.delete(attachment.storage_key)
-    except StorageError as e:
-        current_app.logger.error("attachment delete from storage failed: %s", e)
-        return jsonify({"error": "Could not remove the file from storage"}), 502
-
+    # Commit the row delete first: if the commit fails the object is still referenced, so nothing
+    # is orphaned. The reverse order left a row pointing at a deleted object when the commit failed.
+    storage_key = attachment.storage_key
     audit = AuditLog(
         user_id=user_id,
         action="deleted",
@@ -221,5 +217,14 @@ def delete_attachment(attachment_id):
     db.session.add(audit)
     db.session.delete(attachment)
     db.session.commit()
+
+    # The row is gone, so the delete is final for the client. A storage failure now leaves only an
+    # unreferenced object, which is logged for cleanup rather than reported as a failed delete.
+    try:
+        get_storage_backend().delete(storage_key)
+    except StorageError as e:
+        current_app.logger.error(
+            "attachment %s row deleted but its object %r was not removed: %s", attachment_id, storage_key, e
+        )
 
     return "", 204

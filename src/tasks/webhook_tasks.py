@@ -25,7 +25,18 @@ TIMEOUT_SECONDS = 5
 
 
 class WebhookRejected(Exception):
-    """The endpoint returned 4xx: the payload or its signature is wrong, so retrying will not help."""
+    """The endpoint returned 3xx or 4xx: the payload, signature or URL is wrong, so retrying will not help."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # Following a redirect would resend the signed body (and its X-Webhook-Signature header) to
+    # wherever the endpoint points, and report "delivered" for a host that never got the event.
+    # Returning None makes urllib raise HTTPError for the 3xx instead, which is recorded as a failure.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _sign(secret, body):
@@ -64,7 +75,7 @@ def deliver_webhook(event_type, payload):
         try:
             # WEBHOOK_URL is admin-configured (src/config/__init__.py), never taken from a
             # request, so this isn't the SSRF/file:// vector bandit's B310 checks for.
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
+            with _opener.open(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
                 status = response.status
         except urllib.error.HTTPError as exc:
             status = exc.code
@@ -74,7 +85,7 @@ def deliver_webhook(event_type, payload):
 
         if status >= 500:
             raise ConnectionError(f"webhook endpoint returned {status}")
-        if status >= 400:
-            raise WebhookRejected(f"webhook endpoint rejected the payload: {status}")
+        if status >= 300:
+            raise WebhookRejected(f"webhook endpoint rejected the payload or redirected it: {status}")
 
     return f"delivered {event_type} ({status})"

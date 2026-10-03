@@ -16,7 +16,7 @@ import pytest
 from src.services import circuit_breaker
 from src.tasks.webhook_tasks import WebhookRejected, deliver_webhook
 
-URLOPEN = "src.tasks.webhook_tasks.urllib.request.urlopen"
+URLOPEN = "src.tasks.webhook_tasks._opener.open"
 
 
 def _response(status):

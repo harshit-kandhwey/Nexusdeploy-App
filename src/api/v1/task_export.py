@@ -25,7 +25,17 @@ from ...schemas.tasks import TaskCreate
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
 from . import api_v1
 
-EXPORT_FIELDS = ["id", "title", "description", "status", "priority", "project_id", "assignee_id", "due_date", "created_at"]
+EXPORT_FIELDS = [
+    "id",
+    "title",
+    "description",
+    "status",
+    "priority",
+    "project_id",
+    "assignee_id",
+    "due_date",
+    "created_at",
+]
 MAX_EXPORT_ROWS = 5000
 MAX_IMPORT_ROWS = 1000
 
@@ -36,6 +46,17 @@ def _visible_tasks(user):
         team_project_ids = [p.id for p in user.team.projects] if user.team else []
         query = query.filter(Task.project_id.in_(team_project_ids))
     return query.order_by(Task.created_at.desc(), Task.id.desc()).limit(MAX_EXPORT_ROWS).all()
+
+
+# Spreadsheet apps evaluate a cell starting with one of these as a formula (CWE-1236), so a task
+# title such as =HYPERLINK(...) would run on the reader's machine. Prefixing a quote neutralises it.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", chr(9), chr(13))
+
+
+def _csv_safe(value):
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
 
 
 def _row(task):
@@ -97,7 +118,7 @@ def export_tasks():
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=EXPORT_FIELDS)
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows([{key: _csv_safe(value) for key, value in row.items()} for row in rows])
     return Response(
         buffer.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=tasks.csv"}
     )
