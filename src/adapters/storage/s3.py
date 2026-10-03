@@ -1,5 +1,5 @@
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from ...services import circuit_breaker
 from .base import StorageBackend, StorageError
@@ -30,23 +30,24 @@ class S3StorageBackend(StorageBackend):
         with self._guard():
             try:
                 self._client.upload_fileobj(fileobj, self._bucket, key, ExtraArgs=extra_args)
-            except ClientError as e:
+            except (ClientError, BotoCoreError) as e:
                 raise StorageError(str(e)) from e
 
     def download_url(self, key, expires_in=3600):
-        with self._guard():
-            try:
-                return self._client.generate_presigned_url(
-                    "get_object", Params={"Bucket": self._bucket, "Key": key}, ExpiresIn=expires_in
-                )
-            except ClientError as e:
-                raise StorageError(str(e)) from e
+        # Presigning is local signing only: no network call, so it stays outside the breaker.
+        # A success here must not clear the failure count of real S3 calls.
+        try:
+            return self._client.generate_presigned_url(
+                "get_object", Params={"Bucket": self._bucket, "Key": key}, ExpiresIn=expires_in
+            )
+        except (ClientError, BotoCoreError) as e:
+            raise StorageError(str(e)) from e
 
     def open(self, key):
         with self._guard():
             try:
                 response = self._client.get_object(Bucket=self._bucket, Key=key)
-            except ClientError as e:
+            except (ClientError, BotoCoreError) as e:
                 raise StorageError(str(e)) from e
             return response["Body"]
 
@@ -54,7 +55,7 @@ class S3StorageBackend(StorageBackend):
         with self._guard():
             try:
                 self._client.delete_object(Bucket=self._bucket, Key=key)
-            except ClientError as e:
+            except (ClientError, BotoCoreError) as e:
                 raise StorageError(str(e)) from e
 
     def exists(self, key):
@@ -65,4 +66,6 @@ class S3StorageBackend(StorageBackend):
             except ClientError as e:
                 if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey"):
                     return False
+                raise StorageError(str(e)) from e
+            except BotoCoreError as e:
                 raise StorageError(str(e)) from e

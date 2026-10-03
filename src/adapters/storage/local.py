@@ -40,7 +40,10 @@ class LocalStorageBackend(StorageBackend):
             raise StorageError(str(e)) from e
 
     def delete(self, key):
-        self._path(key).unlink(missing_ok=True)
+        try:
+            self._path(key).unlink(missing_ok=True)
+        except OSError as e:
+            raise StorageError(str(e)) from e
 
     def exists(self, key):
         return self._path(key).is_file()
