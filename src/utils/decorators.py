@@ -19,6 +19,11 @@ def get_current_user_or_401(allow_api_key_scope=None):
     request instead of a JWT. The route's decorator must be @jwt_required(optional=True) in
     that case (see jwt_or_api_key_required below), not the plain @jwt_required(), so a request
     with neither a JWT nor a key is not rejected before this function gets to look at the key.
+
+    Precedence: when a request carries both a valid JWT and an X-Api-Key header on a route that
+    accepts keys, the key decides the caller and the JWT does not identify anyone. (The
+    optional JWT check that runs before this function can still reject a malformed token.)
+    Clients that send both should expect the key's owner and scope to apply.
     """
     if allow_api_key_scope is not None:
         api_key_header = request.headers.get("X-Api-Key")
