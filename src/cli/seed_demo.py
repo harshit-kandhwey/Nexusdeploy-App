@@ -65,7 +65,6 @@ def seed(options):
     from ..models.team import Team
     from ..models.user import User
 
-    rng = random.Random(options.random_seed)
     now = utcnow()
     added = {"teams": 0, "users": 0, "projects": 0, "tasks": 0, "comments": 0}
 
@@ -77,6 +76,9 @@ def seed(options):
         team_name = f"{PREFIX}-team-{team_number:03d}"
         if db.session.execute(db.select(Team.id).filter_by(name=team_name)).first():
             continue
+        # One generator per team, seeded from the team's number: a team skipped because it already
+        # exists must not shift the random draws for the teams after it.
+        rng = random.Random(f"{options.random_seed}:{team_number}")
         team = Team(name=team_name, description="Seeded by src.cli.seed_demo")
         db.session.add(team)
         db.session.flush()

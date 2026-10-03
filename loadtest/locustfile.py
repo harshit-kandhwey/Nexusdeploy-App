@@ -66,6 +66,16 @@ class TeamMember(HttpUser):
                     return
                 self.client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
                 return
+        # Every attempt was limited: report it as a failed login, so the run cannot look healthy
+        # while no authenticated workload ran.
+        self.environment.events.request.fire(
+            request_type="POST",
+            name="/auth/login",
+            response_time=0,
+            response_length=0,
+            exception=RuntimeError("login rate-limited on every attempt"),
+            context={},
+        )
         self.environment.runner.quit()
 
     def _ids(self, path, key):
