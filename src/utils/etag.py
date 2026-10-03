@@ -21,7 +21,9 @@ def if_match_mismatch(request, entity):
     If-Match header means no precondition was asked for, so it is never a mismatch.
     """
     if_match = request.headers.get("If-Match")
-    if not if_match:
+    # None means no precondition. An empty value is a precondition that no tag can satisfy, so it
+    # is a mismatch rather than a silent unconditional write.
+    if if_match is None:
         return False
     # "*" matches any current representation; otherwise the header is a comma-separated list
     # of entity-tags, and the precondition holds if any one of them is the current tag.

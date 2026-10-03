@@ -482,6 +482,10 @@ def update_task(task_id):
 
     if data.get("parent_task_id") is not None:
         parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        # Lock the parent and re-read it, so its parent_task_id is the committed value. Two requests
+        # that make each other the parent then serialise (one waits, or the database aborts one), and
+        # the single-level subtask rule holds rather than being checked against stale rows.
+        db.session.refresh(parent, with_for_update=True)
         _check_parent_task(parent, task, task.project)
         data["parent_task_id"] = parent.id
 

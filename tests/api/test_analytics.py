@@ -157,3 +157,10 @@ def test_burndown_days_over_the_max_is_400(client, world):
 def test_burndown_non_integer_days_is_400(client, world):
     r = client.get("/api/v1/analytics/burndown?days=abc", headers=world["manager"])
     assert r.status_code == 400
+
+
+def test_admin_asking_for_a_missing_team_is_404_not_an_empty_snapshot(client, world):
+    # Regression: an unknown team_id returned 200 with a zeroed snapshot, which was then cached.
+    response = client.get("/api/v1/analytics/workload?team_id=987654", headers=world["admin"])
+
+    assert response.status_code == 404

@@ -1,6 +1,8 @@
 from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
+from ...extensions import db
+from ...models.team import Team
 from ...services.analytics import (
     BURNDOWN_DEFAULT_DAYS,
     BURNDOWN_MAX_DAYS,
@@ -39,6 +41,9 @@ def _team_for_caller(user):
             if user.team_id is None:
                 return None, (jsonify({"error": "team_id is required"}), 400)
             team_id = user.team_id
+        # A team that does not exist is a 404, not an empty snapshot that gets cached under its id.
+        if db.session.get(Team, team_id) is None:
+            return None, (jsonify({"error": "Team not found"}), 404)
     else:
         if user.team_id is None:
             return None, (jsonify({"error": "you have no team"}), 400)

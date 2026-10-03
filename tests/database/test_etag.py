@@ -74,3 +74,10 @@ def test_weak_tag_never_matches_a_strong_current_tag():
     request = MagicMock()
     request.headers.get.return_value = "W/" + compute_etag(entity)
     assert if_match_mismatch(request, entity) is True
+
+
+def test_empty_if_match_is_a_mismatch_not_an_absent_precondition():
+    # Regression: an empty If-Match header was treated as absent, so the write went through unchecked.
+    request = MagicMock()
+    request.headers.get.return_value = ""
+    assert if_match_mismatch(request, _entity()) is True
