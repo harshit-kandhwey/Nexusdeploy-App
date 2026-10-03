@@ -13,8 +13,14 @@ from ..services.account_tokens import (
 from ..services.notifications import notify
 
 
-@celery.task(name="tasks.send_task_assignment_email")
-def send_task_assignment_email(task_id, user_id):
+def _dedup_key(task):
+    # The request id is the same on a redelivery of the same message, and differs per enqueue.
+    # None when called directly (no broker request), which skips dedup.
+    return getattr(task.request, "id", None)
+
+
+@celery.task(name="tasks.send_task_assignment_email", bind=True)
+def send_task_assignment_email(self, task_id, user_id):
     """Notify (in-app + email, per preference) when a task is assigned"""
     task = db.session.get(Task, task_id)
     user = db.session.get(User, user_id)
@@ -36,13 +42,14 @@ def send_task_assignment_email(task_id, user_id):
         body=f"You have been assigned to the task '{task.title}'.",
         entity_type="task",
         entity_id=task.id,
+        dedup_key=_dedup_key(self),
     )
     # Log user_id instead of email — PII compliance (GDPR/CCPA)
     return f"Notified user_id={user.id} of assignment to task {task_id}"
 
 
-@celery.task(name="tasks.send_comment_notification")
-def send_comment_notification(comment_id, user_id):
+@celery.task(name="tasks.send_comment_notification", bind=True)
+def send_comment_notification(self, comment_id, user_id):
     """Notify (in-app + email, per preference) when someone comments on your task"""
     comment = db.session.get(Comment, comment_id)
     user = db.session.get(User, user_id)
@@ -58,13 +65,14 @@ def send_comment_notification(comment_id, user_id):
         body=comment.content,
         entity_type="task",
         entity_id=comment.task_id,
+        dedup_key=_dedup_key(self),
     )
     # Log user_id instead of email — PII compliance (GDPR/CCPA)
     return f"Notified user_id={user.id} of a comment on task {comment.task_id}"
 
 
-@celery.task(name="tasks.send_mention_notification")
-def send_mention_notification(comment_id, user_id):
+@celery.task(name="tasks.send_mention_notification", bind=True)
+def send_mention_notification(self, comment_id, user_id):
     """Notify (in-app + email, per preference) when someone @mentions you in a comment"""
     comment = db.session.get(Comment, comment_id)
     user = db.session.get(User, user_id)
@@ -80,6 +88,7 @@ def send_mention_notification(comment_id, user_id):
         body=comment.content,
         entity_type="task",
         entity_id=comment.task_id,
+        dedup_key=_dedup_key(self),
     )
     # Log user_id instead of email — PII compliance (GDPR/CCPA)
     return f"Notified user_id={user.id} of a mention on task {comment.task_id}"

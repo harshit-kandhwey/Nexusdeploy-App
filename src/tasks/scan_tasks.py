@@ -25,6 +25,14 @@ def scan_attachment(self, attachment_id):
         current_app.logger.warning("scan_attachment: attachment %s not found", attachment_id)
         return
 
+    # A redelivery after a verdict was recorded must not re-scan: the infected object is already
+    # deleted, so the re-scan would fail and overwrite "infected" with "error", losing the finding.
+    if attachment.scan_status in ("clean", "infected"):
+        current_app.logger.info(
+            "scan_attachment: attachment %s already decided (%s)", attachment_id, attachment.scan_status
+        )
+        return
+
     storage = get_storage_backend()
     scanner = get_scan_backend()
 
