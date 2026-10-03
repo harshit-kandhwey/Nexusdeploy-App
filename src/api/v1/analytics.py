@@ -165,7 +165,7 @@ def burndown_analytics():
         return error_response
 
     days = BURNDOWN_DEFAULT_DAYS
-    if request.args.get("days"):
+    if "days" in request.args:
         days = request.args.get("days", type=int)
         if days is None:
             return jsonify({"error": "days must be an integer"}), 400

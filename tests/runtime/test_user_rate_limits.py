@@ -129,19 +129,29 @@ def test_operational_endpoints_stay_exempt(limited):
     assert all(s != 429 for s in _statuses(client, 30, token=tokens["alice"], path="/live"))
 
 
-def test_routes_with_their_own_limit_keep_it(limited):
-    app, tokens, _ = limited
+def test_routes_with_their_own_limit_keep_it(monkeypatch):
+    # Own app with a generous default: the fixture's 3/hour default would otherwise trip first and
+    # make a 429 look like the register route's own limit when it is not.
+    monkeypatch.setattr(TestingConfig, "RATELIMIT_ENABLED", True)
+    monkeypatch.setattr(TestingConfig, "RATELIMIT_STORAGE_URI", "memory://")
+    monkeypatch.setenv("RATELIMIT_DEFAULT", "1000 per hour")
+    app = create_app("testing")
+    limiter.reset()
+    with app.app_context():
+        db.create_all()
     client = app.test_client()
-    body = {"email": "n@x.com", "username": "newbie", "password": "password123"}
 
     codes = [
         client.post(
-            "/api/v1/auth/register", json={**body, "username": f"newbie{i}", "email": f"n{i}@x.com"}
+            "/api/v1/auth/register",
+            json={"email": f"n{i}@x.com", "username": f"newbie{i}", "password": "password123"},
         ).status_code
-        for i in range(7)
+        for i in range(6)
     ]
 
-    assert 429 in codes  # register: 5 per hour per IP, whatever the defaults are
+    # register is 5 per hour per IP: the first five pass, the sixth is the route's own 429.
+    assert 429 not in codes[:5]
+    assert codes[5] == 429
 
 
 def test_the_defaults_when_nothing_is_configured():

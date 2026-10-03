@@ -30,5 +30,5 @@ def resolve_mentioned_users(content, team_id, exclude_user_id=None):
     usernames = extract_mentioned_usernames(content)
     if not usernames:
         return []
-    users = User.query.filter(User.username.in_(usernames), User.team_id == team_id).all()
+    users = User.query.filter(User.username.in_(usernames), User.team_id == team_id, User.is_active.is_(True)).all()
     return [u for u in users if u.id != exclude_user_id]

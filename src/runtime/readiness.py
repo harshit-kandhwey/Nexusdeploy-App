@@ -37,6 +37,9 @@ def migration_state():
         try:
             _script_directory().get_revision(current)
         except CommandError:
+            # Indistinguishable from a corrupt revision row without more state; logged so an
+            # operator can tell a rollback from a bad row. Still reported as ready.
+            current_app.logger.warning("database is at revision %r, which this build does not ship", current)
             return "ahead"
         return "behind"
     except Exception:

@@ -30,7 +30,7 @@ def setup_tracing():
 
     service_name = os.environ.get("OTEL_SERVICE_NAME", "nexusdeploy")
     provider = TracerProvider(resource=Resource(attributes={"service.name": service_name}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces")))
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
     trace.set_tracer_provider(provider)
     _enabled = True
     logger.info("OTel tracing enabled: service=%s endpoint=%s", service_name, endpoint)

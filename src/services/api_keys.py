@@ -11,6 +11,9 @@ hash. A leaked database backup does not leak usable keys.
 import hashlib
 import secrets
 
+from flask import current_app
+from sqlalchemy.exc import SQLAlchemyError
+
 from ..extensions import db
 from ..models.api_key import ApiKey
 from ..models.types import utcnow
@@ -38,5 +41,10 @@ def resolve_api_key(plaintext):
     key = ApiKey.query.filter_by(key_hash=hash_key(plaintext), revoked_at=None).first()
     if key is not None:
         key.last_used_at = utcnow()
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            # The stamp is bookkeeping: a failed write must not turn a valid request into a 500.
+            db.session.rollback()
+            current_app.logger.exception("api key last_used_at stamp failed; request continues")
     return key
