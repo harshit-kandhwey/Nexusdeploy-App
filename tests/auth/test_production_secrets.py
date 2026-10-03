@@ -156,10 +156,22 @@ def test_a_token_signed_with_a_retired_key_still_verifies(prod):
     with app.test_client() as client:
         response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
 
-    # Rejected for a reason unrelated to the key (no matching user in this app's empty test db,
-    # or a missing claim) rather than an invalid-signature 422/401 with "Signature verification
-    # failed" — proves the retired key was accepted for decoding.
-    assert response.status_code != 422
+    # The retired key must decode the token, so the response is not a signature failure. (It is
+    # rejected later, for a reason unrelated to the key: this empty test db has no such user.)
+    assert "signature" not in response.get_data(as_text=True).lower()
+
+
+def test_a_forged_token_with_the_old_public_fallback_key_is_rejected(client, auth_headers):
+    # Regression: an unknown kid used to fall back to the source-readable literal
+    # "no-such-signing-key", so anyone could mint a token for any real user.
+    valid = auth_headers["Authorization"].split()[1]
+    assert client.get("/api/v1/auth/me", headers=auth_headers).status_code == 200
+
+    claims = pyjwt.decode(valid, options={"verify_signature": False})
+    forged = pyjwt.encode(claims, "no-such-signing-key", algorithm="HS256", headers={"kid": "never-configured"})
+    response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
+
+    assert response.status_code in (401, 422)
 
 
 def test_an_unrecognized_kid_is_rejected(app, client):

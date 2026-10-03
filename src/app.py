@@ -1,4 +1,5 @@
 import os
+import secrets
 import time
 from datetime import timedelta
 
@@ -246,18 +247,20 @@ def create_app(config_name="default"):
         # Always the current key: only decode_key_loader below ever considers a retired one.
         return app.config["JWT_SECRET_KEY"]
 
+    # Random per process and never logged, so a forged token signed with a guessed or
+    # source-readable value can never verify. It must not be empty: PyJWT treats an empty
+    # HMAC key as a caller error (InvalidKeyError, an unhandled 500) rather than a signature
+    # mismatch (InvalidSignatureError, which flask-jwt-extended turns into the normal 401/422).
+    unknown_kid_key = secrets.token_hex(64)
+
     @jwt.decode_key_loader
     def decode_key(jwt_header, jwt_payload):
         # The header is unverified at this point (that is the whole reason a key must be
         # chosen before verification can happen) — an unrecognised or missing kid falls back to
-        # a value that will not match any real signature, so verification fails exactly as it
-        # would for a token signed with a wrong key. It must not be empty: PyJWT treats an
-        # empty HMAC key as a caller error (InvalidKeyError, an unhandled 500) rather than a
-        # signature mismatch (InvalidSignatureError, which flask-jwt-extended already turns
-        # into the normal 401/422 invalid-token response) — found by testing this path, not
-        # assumed.
+        # a random per-process value that matches no real signature, so verification fails
+        # exactly as it would for a token signed with a wrong key.
         kid = jwt_header.get("kid", app.config["JWT_SECRET_KEY_ID"])
-        return app.config["JWT_SIGNING_KEYS"].get(kid) or "no-such-signing-key"
+        return app.config["JWT_SIGNING_KEYS"].get(kid) or unknown_kid_key
 
     @jwt.token_in_blocklist_loader
     def check_if_token_revoked(jwt_header, jwt_payload):
