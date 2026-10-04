@@ -16,6 +16,7 @@ use only), and its hash is computed once, so seeding thousands of users does not
 """
 
 import argparse
+import os
 import random
 import sys
 from datetime import timedelta
@@ -39,7 +40,11 @@ def build_parser():
     parser.add_argument("--projects-per-team", type=int, default=3)
     parser.add_argument("--tasks-per-project", type=int, default=50)
     parser.add_argument("--comments-per-task", type=int, default=2)
-    parser.add_argument("--password", default=DEFAULT_PASSWORD, help="shared by every seeded user (local use only)")
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="shared by every seeded user; prefer SEED_DEMO_PASSWORD (a flag can show up in shell history)",
+    )
     parser.add_argument("--random-seed", type=int, default=1, help="same value, same data")
     return parser
 
@@ -69,7 +74,7 @@ def seed(options):
     added = {"teams": 0, "users": 0, "projects": 0, "tasks": 0, "comments": 0}
 
     hasher = User(email="hash@example.com", username="hash")
-    hasher.set_password(options.password)
+    hasher.set_password(resolve_password(options))
     password_hash = hasher.password_hash
 
     for team_number in range(1, options.teams + 1):
@@ -137,6 +142,11 @@ def seed(options):
     return added
 
 
+def resolve_password(options):
+    """The shared password: --password, then SEED_DEMO_PASSWORD, then the public built-in default."""
+    return options.password or os.environ.get("SEED_DEMO_PASSWORD") or DEFAULT_PASSWORD
+
+
 def main(argv=None):
     options = build_parser().parse_args(argv)
     for name in ("teams", "users_per_team", "projects_per_team", "tasks_per_project", "comments_per_task"):
@@ -154,12 +164,24 @@ def main(argv=None):
         return 2
 
     from .. import create_app
+    from .init_db import _is_local_database
 
     app = create_app(environment)
+    # The built-in password is public: it seeds only a local database, or on an explicit opt-in.
+    is_local = _is_local_database(app.config["SQLALCHEMY_DATABASE_URI"])
+    if resolve_password(options) == DEFAULT_PASSWORD and not is_local:
+        if os.environ.get("ALLOW_DEFAULT_SEED", "").strip().lower() != "true":
+            print(
+                "Refusing to seed with the default demo password into a non-local database. "
+                "Set SEED_DEMO_PASSWORD, or ALLOW_DEFAULT_SEED=true for a throwaway environment.",
+                file=sys.stderr,
+            )
+            return 2
+
     with app.app_context():
         added = seed(options)
     print(", ".join(f"{count} {kind}" for kind, count in added.items()) + " added")
-    print(f"Log in as {usernames_for(1, 1)[0]} (manager) or any {PREFIX}-tNNN-uNNN, password: {options.password}")
+    print(f"Log in as {usernames_for(1, 1)[0]} (manager) or any {PREFIX}-tNNN-uNNN, with the seed password (not shown)")
     return 0
 
 
