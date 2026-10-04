@@ -1,5 +1,5 @@
 from flask import jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
@@ -16,10 +16,34 @@ from . import api_v1
 ERASED_EMAIL_DOMAIN = "erased.invalid"
 
 
+def _detach_from_tasks(user):
+    """
+    Remove the user's watches and unassign their tasks, auditing each unassignment.
+
+    Called when a user leaves a team or is deactivated: a watch or an assignment would
+    otherwise keep delivering the old team's task titles and comment text to them.
+    """
+    actor_id = int(get_jwt_identity())
+    for task in list(user.assigned_tasks):
+        task.assignee_id = None
+        db.session.add(
+            AuditLog(
+                user_id=actor_id,
+                action="unassigned",
+                entity_type="task",
+                entity_id=task.id,
+                changes={"assignee_id": [user.id, None]},
+                ip_address=request.remote_addr,
+            )
+        )
+    user.watched_tasks = []
+
+
 def _set_active(user, active):
-    """Change is_active; deactivating also revokes every outstanding token."""
+    """Change is_active; deactivating also revokes every outstanding token and detaches the user from tasks."""
     if user.is_active and not active:
         user.token_version += 1
+        _detach_from_tasks(user)
     user.is_active = active
 
 
@@ -207,6 +231,8 @@ def update_user(user_id):
                         jsonify({"error": f"Team with id {team_id} does not exist"}),
                         400,
                     )
+            if team_id != user.team_id:
+                _detach_from_tasks(user)
             user.team_id = team_id
 
     db.session.commit()
