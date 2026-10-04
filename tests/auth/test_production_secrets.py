@@ -29,6 +29,10 @@ def prod(monkeypatch):
         monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", jwt_secret)
         monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", db_uri)
         monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY_ID", jwt_key_id)
+        monkeypatch.setattr(ProductionConfig, "EMAIL_BACKEND", "smtp")
+        monkeypatch.setattr(ProductionConfig, "SMTP_USE_TLS", True)
+        monkeypatch.setattr(ProductionConfig, "SCAN_BACKEND", "clamav")
+        monkeypatch.setenv("METRICS_PORT", "9100")
         if retired_signing_keys is None:
             monkeypatch.delenv("JWT_RETIRED_SIGNING_KEYS", raising=False)
         else:

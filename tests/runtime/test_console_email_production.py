@@ -15,6 +15,7 @@ def prod(monkeypatch):
     monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", GOOD_JWT)
     monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
     monkeypatch.setattr(ProductionConfig, "SCAN_BACKEND", "clamav")
+    monkeypatch.setenv("METRICS_PORT", "9100")
     return monkeypatch
 
 

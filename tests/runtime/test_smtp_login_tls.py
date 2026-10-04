@@ -18,6 +18,8 @@ def prod(monkeypatch):
     monkeypatch.setattr(ProductionConfig, "EMAIL_BACKEND", "smtp")
     monkeypatch.setattr(ProductionConfig, "SMTP_USER", "mailer")
     monkeypatch.setattr(ProductionConfig, "SMTP_PASSWORD", "mail-secret")
+    monkeypatch.setattr(ProductionConfig, "SCAN_BACKEND", "clamav")
+    monkeypatch.setenv("METRICS_PORT", "9100")
     return monkeypatch
 
 

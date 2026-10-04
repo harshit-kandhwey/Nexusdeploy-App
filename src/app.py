@@ -168,6 +168,12 @@ def create_app(config_name="default"):
             adapter_errors.append("EMAIL_BACKEND=console is not allowed in production: it logs email content; use smtp")
         if app.config["CONSOLE_EMAIL_SHOW_BODY"]:
             adapter_errors.append("CONSOLE_EMAIL_SHOW_BODY is not allowed in production")
+        # Without a scanner every upload is marked clean and served to the team.
+        if app.config["SCAN_BACKEND"] != "clamav":
+            adapter_errors.append("SCAN_BACKEND=none is not allowed in production: uploads would be served unscanned")
+        # /metrics on the public port exposes queue names and endpoint counts to anyone who can reach it.
+        if not app.config["METRICS_PORT"]:
+            adapter_errors.append("METRICS_PORT is required in production: /metrics must not be on the public port")
     # The SMTP login would send the password in clear without TLS.
     if config_name == "production" and app.config["EMAIL_BACKEND"] == "smtp":
         if app.config["SMTP_USER"] and not app.config["SMTP_USE_TLS"]:
