@@ -46,6 +46,41 @@ LABELS_MAX_COUNT = 20
 ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
 # A conservative allow-list: common office documents and images. Executables,
 # scripts and archives are deliberately excluded even before the scan runs.
+# Leading bytes that every file of a binary type starts with. Text types have no signature: they must be
+# valid UTF-8 without NUL bytes, which rejects a binary or HTML-as-script upload declared as plain text.
+_ATTACHMENT_SIGNATURES = {
+    "application/pdf": (b"%PDF-",),
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+    "image/webp": (b"RIFF",),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (b"PK\x03\x04",),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (b"PK\x03\x04",),
+    "application/msword": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    "application/vnd.ms-excel": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+}
+_ATTACHMENT_TEXT_TYPES = ("text/plain", "text/csv")
+
+
+def content_matches_type(declared_type, head):
+    """True when the first bytes of an upload fit its declared type. ``head`` is the start of the file."""
+    if not head:
+        return False
+    if declared_type in _ATTACHMENT_TEXT_TYPES:
+        if b"\x00" in head:
+            return False
+        try:
+            head.decode("utf-8")
+        except UnicodeDecodeError as e:
+            # A sample cut in the middle of a character is still text: only an error before the cut is not.
+            return e.start >= len(head) - 3
+        return True
+    signatures = _ATTACHMENT_SIGNATURES.get(declared_type)
+    if signatures is None:
+        return False
+    return any(head.startswith(sig) for sig in signatures)
+
+
 ATTACHMENT_ALLOWED_MIME_TYPES = (
     "application/pdf",
     "text/plain",

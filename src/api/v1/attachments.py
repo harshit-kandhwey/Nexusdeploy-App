@@ -9,7 +9,12 @@ from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
 from ...models.task import Task
 from ...utils.decorators import get_current_user_or_401, role_required
-from ...utils.validation import ATTACHMENT_ALLOWED_MIME_TYPES, ATTACHMENT_MAX_BYTES, ValidationError
+from ...utils.validation import (
+    ATTACHMENT_ALLOWED_MIME_TYPES,
+    ATTACHMENT_MAX_BYTES,
+    ValidationError,
+    content_matches_type,
+)
 from . import api_v1
 
 
@@ -104,6 +109,11 @@ def create_attachment(task_id):
         raise ValidationError(f"file exceeds the {ATTACHMENT_MAX_BYTES}-byte limit")
     if size == 0:
         raise ValidationError("file must not be empty")
+    # The declared type must match the bytes: a file declared as a PDF is served back as a PDF.
+    head = file.stream.read(8192)
+    file.stream.seek(0)
+    if not content_matches_type(content_type, head):
+        raise ValidationError(f"file content does not match its declared type {content_type!r}")
 
     storage_key = f"attachments/{task_id}/{uuid.uuid4()}-{file.filename}"
     storage = get_storage_backend()
