@@ -36,7 +36,7 @@ REQUEST_LATENCY = Histogram("app_request_latency_seconds", "HTTP request latency
 MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "migrations")
 
 
-def create_app(config_name="default"):
+def create_app(config_name):
     """Application factory"""
     if config_name not in config:
         raise RuntimeError(f"Unknown ENV {config_name!r}: expected one of {', '.join(sorted(config))}")
