@@ -142,10 +142,10 @@ Then:
 curl -s localhost:5000/health
 curl -s -X POST localhost:5000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"ChangeMe-Admin-2024!"}'
+  -d '{"username":"admin","password":"<SEED_ADMIN_PASSWORD>"}'
 ```
 
-Seeded demo users (development only): `admin`, `manager`, `developer1`, `developer2`. The demo passwords are defaults for local use and **must not** be used elsewhere. In any non-development environment, seeding refuses to run without `SEED_*_PASSWORD` set.
+Seeded demo users (development only): `admin`, `manager`, `developer1`, `developer2`. Set `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD` and `SEED_DEV_PASSWORD` before `init_db` and use those to log in. Without them, a development seed falls back to built-in defaults (see `init_db.py`), and only on a local database or with `ALLOW_DEFAULT_SEED=true`; those defaults are public and **must not** be used elsewhere. In any non-development environment, seeding refuses to run without `SEED_*_PASSWORD` set.
 
 Swagger UI is at `/apidocs` when `ENABLE_SWAGGER=true` (default in development, off in production).
 
