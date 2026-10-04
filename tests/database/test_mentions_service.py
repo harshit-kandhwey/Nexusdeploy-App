@@ -88,3 +88,12 @@ def test_resolve_mentioned_users_excludes_the_given_user(app, team_members):
 def test_resolve_mentioned_users_with_no_mentions_is_empty(app, team_members):
     with app.app_context():
         assert resolve_mentioned_users("no mentions here", team_members["team_id"]) == []
+
+
+def test_an_email_address_is_not_a_mention():
+    # "support@example.com" contains an @ after a word character: that is an address, not a mention.
+    assert extract_mentioned_usernames("write to support@example.com today") == []
+
+
+def test_a_mention_after_punctuation_still_counts():
+    assert extract_mentioned_usernames("thanks (@alice) and @bob!") == ["alice", "bob"]

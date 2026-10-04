@@ -8,7 +8,8 @@ from ..models.user import User
 # username character, "@bob." at the end of a sentence captures the trailing period rather
 # than guessing it is punctuation -- resolve_mentioned_users then simply finds no such user,
 # costing a missed mention on a sloppy sentence ending rather than a wrong one elsewhere.
-_MENTION = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._-]*)")
+# No mention character directly before the @: in an email address (support@example.com) the @ is not a mention.
+_MENTION = re.compile(r"(?<![A-Za-z0-9._%+-])@([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 def extract_mentioned_usernames(content):

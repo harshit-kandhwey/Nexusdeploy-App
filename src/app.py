@@ -483,6 +483,11 @@ def create_app(config_name="default"):
     def not_found(error):
         return jsonify({"error": "Not found"}), 404
 
+    @app.errorhandler(405)
+    def method_not_allowed(error):
+        # Routing answers 405 before any view runs; without this the body is Flask's HTML page.
+        return jsonify({"error": "Method not allowed"}), 405
+
     @app.errorhandler(500)
     def internal_error(error):
         app.logger.error(f"Internal error: {error}")

@@ -145,7 +145,8 @@ def burndown_for_team(team_id, days=BURNDOWN_DEFAULT_DAYS):
     for any other window or on a cache miss."""
     if days == BURNDOWN_DEFAULT_DAYS:
         cached = CacheService.get(f"{BURNDOWN_CACHE_KEY_PREFIX}{team_id}")
-        if cached is not None:
+        # A snapshot cached before UTC midnight still ends yesterday; only one ending today is current.
+        if cached is not None and cached["series"][-1]["date"] == utcnow().date().isoformat():
             return cached
     return _compute_burndown(team_id, days)
 

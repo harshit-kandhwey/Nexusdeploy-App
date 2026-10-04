@@ -97,3 +97,14 @@ def test_a_comments_own_author_is_never_notified_even_if_watching(client, world)
 
     assert r.status_code == 201
     mock_delay.assert_not_called()
+
+
+def test_a_concurrent_duplicate_watch_is_success_not_an_error(client, world):
+    # A second request from the same user inserted the watch first: the commit loses the race.
+    # The watch exists afterwards, so the answer is still success, and the session is usable.
+    from sqlalchemy.exc import IntegrityError
+
+    with patch.object(db.session, "commit", side_effect=IntegrityError("INSERT", {}, Exception("unique"))):
+        r = client.post(f"/api/v1/tasks/{world['ids']['task_id']}/watch", headers=world["dev"])
+
+    assert r.status_code == 200 and r.json["watching"] is True

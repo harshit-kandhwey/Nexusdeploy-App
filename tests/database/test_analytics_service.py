@@ -13,6 +13,7 @@ from src.models.team import Team
 from src.models.types import utcnow
 from src.models.user import User
 from src.services import analytics
+from src.services.cache_service import CacheService
 
 
 def _wipe_cache(*team_ids):
@@ -315,3 +316,17 @@ def test_refresh_all_teams_also_caches_burndown(app, team_with_a_burndown_histor
 
     assert cached["series"][-1]["created_count"] == 3  # the stale cached snapshot
     assert live["series"][-1]["created_count"] == 4  # what a live computation now sees
+
+
+def test_a_cached_burndown_that_ends_yesterday_is_not_served(app, team_with_a_burndown_history):
+    team_id = team_with_a_burndown_history["team_id"]
+    with app.app_context():
+        analytics.refresh_all_teams()
+        cached = CacheService.get(f"{analytics.BURNDOWN_CACHE_KEY_PREFIX}{team_id}")
+        # Simulate a snapshot written before UTC midnight: its last entry is yesterday.
+        cached["series"][-1]["date"] = (utcnow().date() - timedelta(days=1)).isoformat()
+        CacheService.set(f"{analytics.BURNDOWN_CACHE_KEY_PREFIX}{team_id}", cached, 600)
+
+        served = analytics.burndown_for_team(team_id)
+
+    assert served["series"][-1]["date"] == utcnow().date().isoformat()

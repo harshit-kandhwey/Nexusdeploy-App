@@ -1,5 +1,6 @@
 from flask import jsonify
 from flask_jwt_extended import jwt_required
+from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
 from ...models.task import Task
@@ -84,7 +85,11 @@ def watch_task(task_id):
 
     if user not in task.watchers:
         task.watchers.append(user)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # A concurrent request from this user inserted the same watch first: the watch exists, so this is success.
+            db.session.rollback()
 
     return jsonify({"watching": True, "watcher_count": len(task.watchers)}), 200
 
