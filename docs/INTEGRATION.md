@@ -101,7 +101,7 @@ The app refuses to start and logs every missing variable at once.
 | `VERSION` | No | the image's build stamp, else `unknown` | Reported by `/`, `/health`. Both Dockerfiles take `--build-arg VERSION=<tag or git describe>`, bake it in as the default and as the `org.opencontainers.image.version` label; an image built without the argument reports `unknown`. Setting `VERSION` at runtime overrides the stamp. Images built by this repo's CI are stamped with `git describe --tags --always`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | _(unset)_ | Enables tracing when set |
 | `OTEL_SERVICE_NAME` | No | `nexusdeploy` | Service name reported in traces. Read only when tracing is enabled. |
-| `FLASK_DEBUG`, `SQLALCHEMY_ECHO` | No | on | Read only when `ENV=development`; both default to **on**. `SQLALCHEMY_ECHO` logs every SQL statement with its bind parameters, which include password hashes and emails. |
+| `FLASK_DEBUG`, `SQLALCHEMY_ECHO` | No | off | Read only when `ENV=development`; both default to **off** and are opt-in (`FLASK_DEBUG=true` enables the interactive debugger). `SQLALCHEMY_ECHO=true` logs every SQL statement with its bind parameters, which include password hashes and emails. |
 | `STORAGE_BACKEND` | No | `local` | Selects the storage adapter (`src/adapters/storage/`): `local` (filesystem, zero extra infrastructure) or `s3` (AWS S3 or any S3-compatible service). Validated at startup; an unknown value fails fast. Used by attachment upload/download/delete (F1). |
 | `STORAGE_LOCAL_ROOT` | No | `./var/storage` | `local` backend only: the directory objects are written under. |
 | `S3_ENDPOINT_URL` | No | _(unset, real AWS)_ | `s3` backend only: point at an S3-compatible service (MinIO, R2, ...) instead of AWS. |

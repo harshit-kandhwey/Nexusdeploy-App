@@ -180,16 +180,14 @@ class DevelopmentConfig(Config):
     Safe fallback values so the app starts without any environment setup.
     These values are intentionally obvious — they must never reach production.
 
-    DEBUG and SQLALCHEMY_ECHO default on for local work but are env-gated,
-    because a *deployed* dev environment also loads this config (an
-    orchestrator can set ENV=development there). SQLALCHEMY_ECHO logs every
-    statement with its bind parameters — bcrypt hashes and emails — and a
-    deployed environment's log aggregator retains whatever it prints, so a
-    deployed dev environment's own configuration turns both off.
+    DEBUG and SQLALCHEMY_ECHO are off unless FLASK_DEBUG or SQLALCHEMY_ECHO is set: a
+    *deployed* dev environment also loads this config (an orchestrator can set
+    ENV=development there). SQLALCHEMY_ECHO logs every statement with its bind
+    parameters — bcrypt hashes and emails — and the log aggregator retains it.
     """
 
-    DEBUG = _env_flag("FLASK_DEBUG", default=True)
-    SQLALCHEMY_ECHO = _env_flag("SQLALCHEMY_ECHO", default=True)
+    DEBUG = _env_flag("FLASK_DEBUG", default=False)
+    SQLALCHEMY_ECHO = _env_flag("SQLALCHEMY_ECHO", default=False)
     SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-secret-key-DO-NOT-USE-IN-PROD-32b"
     JWT_SECRET_KEY = (
         os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY") or "dev-secret-key-DO-NOT-USE-IN-PROD-32b"
