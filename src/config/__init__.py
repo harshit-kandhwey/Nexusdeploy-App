@@ -104,6 +104,7 @@ class Config:
     # (the default) logs instead of sending, so dev and tests need no SMTP server.
     EMAIL_BACKEND = (os.environ.get("EMAIL_BACKEND") or "console").strip().lower()
     EMAIL_FROM_ADDR = os.environ.get("EMAIL_FROM_ADDR") or "no-reply@nexusdeploy.local"
+    CONSOLE_EMAIL_SHOW_BODY = _env_flag("CONSOLE_EMAIL_SHOW_BODY", default=False)
     SMTP_HOST = os.environ.get("SMTP_HOST") or "localhost"
     SMTP_PORT = int(os.environ.get("SMTP_PORT") or 25)
     SMTP_USER = os.environ.get("SMTP_USER") or None

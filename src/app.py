@@ -162,6 +162,12 @@ def create_app(config_name="default"):
         adapter_errors.append(f"EMAIL_BACKEND must be 'console' or 'smtp', got {app.config['EMAIL_BACKEND']!r}")
     if app.config["SCAN_BACKEND"] not in ("none", "clamav"):
         adapter_errors.append(f"SCAN_BACKEND must be 'none' or 'clamav', got {app.config['SCAN_BACKEND']!r}")
+    # The console backend logs email content, and production must not log tokens.
+    if config_name == "production":
+        if app.config["EMAIL_BACKEND"] == "console":
+            adapter_errors.append("EMAIL_BACKEND=console is not allowed in production: it logs email content; use smtp")
+        if app.config["CONSOLE_EMAIL_SHOW_BODY"]:
+            adapter_errors.append("CONSOLE_EMAIL_SHOW_BODY is not allowed in production")
     # The SMTP login would send the password in clear without TLS.
     if config_name == "production" and app.config["EMAIL_BACKEND"] == "smtp":
         if app.config["SMTP_USER"] and not app.config["SMTP_USE_TLS"]:

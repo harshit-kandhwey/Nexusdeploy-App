@@ -21,7 +21,7 @@ def _build(app):
     if backend == "console":
         from .console import ConsoleEmailBackend
 
-        return ConsoleEmailBackend()
+        return ConsoleEmailBackend(show_body=app.config.get("CONSOLE_EMAIL_SHOW_BODY", False))
     if backend == "smtp":
         from .smtp import SMTPEmailBackend
 
