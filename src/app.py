@@ -162,6 +162,10 @@ def create_app(config_name="default"):
         adapter_errors.append(f"EMAIL_BACKEND must be 'console' or 'smtp', got {app.config['EMAIL_BACKEND']!r}")
     if app.config["SCAN_BACKEND"] not in ("none", "clamav"):
         adapter_errors.append(f"SCAN_BACKEND must be 'none' or 'clamav', got {app.config['SCAN_BACKEND']!r}")
+    # The SMTP login would send the password in clear without TLS.
+    if config_name == "production" and app.config["EMAIL_BACKEND"] == "smtp":
+        if app.config["SMTP_USER"] and not app.config["SMTP_USE_TLS"]:
+            adapter_errors.append("SMTP_USER is set but SMTP_USE_TLS is off: the password would be sent in clear")
     if adapter_errors:
         for error in adapter_errors:
             app.logger.critical("STARTUP FAILED: %s", error)
