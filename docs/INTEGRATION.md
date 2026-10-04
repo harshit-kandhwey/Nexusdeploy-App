@@ -116,7 +116,7 @@ The app refuses to start and logs every missing variable at once.
 | `DUE_SOON_WINDOW_HOURS` | No | `24` | worker/beat only: how far ahead `send-due-soon-digest` (F3) looks. |
 | `NOTIFICATION_RETENTION_DAYS` | No | `90` | worker/beat only: how old a `Notification` row (read or not) must be before `purge-old-notifications` (F3) deletes it. |
 | `PASSWORD_RESET_TTL_SECONDS`, `EMAIL_VERIFICATION_TTL_SECONDS` | No | `3600`, `172800` | How long a password-reset or email-verification token is valid. |
-| `PASSWORD_RESET_URL`, `EMAIL_VERIFICATION_URL` | No | unset | Front-end page templates containing `{token}`, used as the link in those emails. Unset, the email carries the bare token. |
+| `PASSWORD_RESET_URL`, `EMAIL_VERIFICATION_URL` | No | unset | Front-end page templates containing `{token}`, used as the link in those emails. In production the token must follow `#` (for example `https://app.example.com/reset#token={token}`), so it stays out of query strings and logs. Unset, the email carries the bare token. |
 | `ATTACHMENT_SCAN_TIMEOUT_MINUTES` | No | `60` | worker/beat only: how long an attachment may sit `scan_status="pending"` before `cleanup-stale-attachment-scans` (F3) re-queues its scan. |
 | `WEBHOOK_URL` | No | _(unset)_ | worker only: where `tasks.deliver_webhook` (G2) POSTs. Unset, the task is a no-op — the feature is off by default. |
 | `WEBHOOK_SECRET` | No, Secret | _(unset)_ | worker only: HMAC-SHA256 key for the `X-Webhook-Signature` header. Unset, the webhook is sent unsigned (legitimate for a receiver on a private network). |

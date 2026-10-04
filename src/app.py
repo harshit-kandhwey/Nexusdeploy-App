@@ -171,6 +171,13 @@ def create_app(config_name="default"):
         # Without a scanner every upload is marked clean and served to the team.
         if app.config["SCAN_BACKEND"] != "clamav":
             adapter_errors.append("SCAN_BACKEND=none is not allowed in production: uploads would be served unscanned")
+        # A token in a query string is kept in browser history and proxy logs; a fragment is not sent to servers.
+        for setting in ("PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"):
+            template = app.config.get(setting) or ""
+            if "{token}" in template and "#" not in template:
+                adapter_errors.append(
+                    f"{setting} must put {{token}} in the URL fragment (after #), not the query string"
+                )
         # /metrics on the public port exposes queue names and endpoint counts to anyone who can reach it.
         if not app.config["METRICS_PORT"]:
             adapter_errors.append("METRICS_PORT is required in production: /metrics must not be on the public port")
