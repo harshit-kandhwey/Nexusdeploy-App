@@ -219,6 +219,14 @@ def create_schema(app):
         print("✓ Database schema upgraded to latest revision (flask db upgrade)")
 
 
+def _is_local_database(uri):
+    """True for a database on this machine (or a file-based SQLite database)."""
+    from sqlalchemy.engine import make_url
+
+    host = make_url(uri).host
+    return host in (None, "localhost", "127.0.0.1", "::1")
+
+
 def seed_sample_data(app):
     """
     Seed under the same advisory lock as the schema upgrade. Without it two
@@ -281,6 +289,16 @@ def _seed_sample_data(app):
                     f"Missing injected seed passwords: {', '.join(missing)}. "
                     "Inject them from your secret store into the environment of this "
                     "task — check that wiring before retrying."
+                )
+
+        # The default passwords are public. In development they seed only a local database, or on an explicit opt-in.
+        if env == "development" and not all(os.environ.get(k) for k in seed_env_keys):
+            if not _is_local_database(app.config["SQLALCHEMY_DATABASE_URI"]) and (
+                os.environ.get("ALLOW_DEFAULT_SEED", "").strip().lower() != "true"
+            ):
+                raise RuntimeError(
+                    "Refusing to seed default seed passwords into a non-local database. Set the SEED_*_PASSWORD "
+                    "variables, or ALLOW_DEFAULT_SEED=true if this is a throwaway environment."
                 )
 
         admin_password = os.environ.get("SEED_ADMIN_PASSWORD", "ChangeMe-Admin-2024!")
