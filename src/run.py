@@ -1,17 +1,27 @@
 """
 Run the application locally for development
-Usage: python -m app.src.run (from project root)
+Usage: ENV=development python -m src.run (from project root). Listens on http://127.0.0.1:5000 only.
 """
 
+import sys
+
 from . import create_app
+from .config import environment_name
+
+# Loopback only: the Werkzeug debugger (when DEBUG is on) is a code console for anyone who can reach the port.
+HOST = "127.0.0.1"
+PORT = 5000
+
+
+def main():
+    if environment_name() != "development":
+        print("src.run is for local development only: set ENV=development.", file=sys.stderr)
+        return 2
+    app = create_app("development")
+    # debug follows the app config (FLASK_DEBUG, off unless set), not a hard-coded True.
+    app.run(host=HOST, port=PORT, debug=app.config["DEBUG"])
+    return 0
+
 
 if __name__ == "__main__":
-    app = create_app("development")
-    # debug follows the app config (FLASK_DEBUG env var, default on for local
-    # dev) rather than a hard-coded True. Hard-coding it enables the Werkzeug
-    # debugger — an RCE console — anywhere this module happens to run, which is
-    # what CodeQL's py/flask-debug flags.
-    # Binding all interfaces is intentional: this local dev runner must be
-    # reachable from the host / other docker-compose services, and it is never
-    # the production entrypoint (gunicorn is; see Dockerfile).
-    app.run(host="0.0.0.0", port=5000, debug=app.config["DEBUG"])  # nosec B104
+    sys.exit(main())

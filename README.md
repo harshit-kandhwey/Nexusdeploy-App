@@ -133,7 +133,7 @@ pip install -r requirements.txt
 # Redis on localhost:6379 is required (rate limiting, JWT revocation, cache, Celery).
 export ENV=development
 python -m src.init_db          # creates the schema and seeds demo users (development only)
-python -m src.run              # dev server on http://localhost:5000
+ENV=development python -m src.run   # dev server on http://127.0.0.1:5000 (loopback only)
 ```
 
 Then:
