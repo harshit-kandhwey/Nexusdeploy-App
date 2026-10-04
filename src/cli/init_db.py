@@ -397,6 +397,30 @@ def _seed_sample_data(app):
         print("=" * 60 + "\n")
 
 
+def ensure_probe_account(app):
+    """The smoke test's login account: a developer named by SMOKE_USER, with SMOKE_PASSWORD. Idempotent."""
+    username = (os.environ.get("SMOKE_USER") or "").strip()
+    password = os.environ.get("SMOKE_PASSWORD") or ""
+    if not username:
+        return
+    if not password:
+        raise RuntimeError("SMOKE_USER is set but SMOKE_PASSWORD is not: the probe account needs both")
+
+    from ..extensions import db
+    from ..models.user import User
+
+    with app.app_context():
+        probe = User.query.filter_by(username=username).first()
+        if probe is None:
+            probe = User(
+                email=f"{username}@probe.invalid", username=username, full_name="Smoke probe", role="developer"
+            )
+            db.session.add(probe)
+        probe.is_active = True
+        probe.set_password(password)
+        db.session.commit()
+
+
 def init_database():
     """Main entry point — runs all init steps in order."""
     from .. import create_app
@@ -415,6 +439,7 @@ def init_database():
 
     print("\n── Step 3/3: Sample data ─────────────────────────────")
     seed_sample_data(app)
+    ensure_probe_account(app)
 
     print("\n✅ DB init complete\n")
 

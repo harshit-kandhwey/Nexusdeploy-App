@@ -302,7 +302,7 @@ Run to completion, then exit. Override the container command:
 
 **`-m src.smoke_test`**
 
-- Inputs: `SMOKE_TEST_TARGET_URL` (base URL of the API to check) and `SEED_ADMIN_PASSWORD` (password of the seeded `admin` user, which must exist).
+- Inputs: `SMOKE_TEST_TARGET_URL` (base URL of the API to check; `https` unless the host is loopback or private), and `SMOKE_USER` and `SMOKE_PASSWORD` for a dedicated probe account. The seed admin is never used. Redirects are not followed, so the password is never re-sent to another host. `init_db` creates or updates the probe account (a developer) from the same two variables, so set them on the `init_db` task too.
 - Checks, in order, with a 5 s timeout per request: `GET /health` must return 200; `POST /api/v1/auth/login` as `admin` must return 200 with an `access_token`.
 - Exit `0` if both pass. Exit `1` if either input is unset, `/health` is not 200, the login fails, or the request errors or times out.
 - Side effect: each successful login writes one `login` row to `audit_logs`, even though the module's own docstring calls the login read-only.

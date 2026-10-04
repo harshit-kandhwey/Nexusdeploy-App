@@ -11,7 +11,9 @@ record of why this check exists there).
 Goes beyond `/health` (DB/Redis connectivity only): exercises the real
 login route end-to-end — password verification, JWT signing, blueprint and
 rate-limiter wiring. Login is read-only (no side effect), so this is safe
-to run on every promoted deploy, using the seeded admin account.
+to run on every promoted deploy. It uses a dedicated probe account
+(SMOKE_USER and SMOKE_PASSWORD, a developer), never the seed admin: the
+probe credential is the only one this task holds.
 
 Deliberately not run via an interactive exec-into-container command: the
 API/worker images are distroless (no shell — see
@@ -21,19 +23,43 @@ verified. A one-shot command override (the same mechanism already proven
 for `init_db`) avoids that uncertainty entirely.
 """
 
+import ipaddress
 import json
 import os
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 TIMEOUT_SECONDS = 5
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would re-send the probe password to whatever host the response names: refuse them."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _plain_http_allowed(target):
+    """Plain http only to loopback, a private address, or localhost. A public host gets https."""
+    host = urlsplit(target).hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
 
 
 def _get(target, path):
     # target is an operator-supplied env var (the workflow resolves it from
     # the orchestrator's own task-discovery API), never end-user input.
-    with urllib.request.urlopen(f"{target}{path}", timeout=TIMEOUT_SECONDS) as resp:  # nosec B310
+    with _OPENER.open(f"{target}{path}", timeout=TIMEOUT_SECONDS) as resp:  # nosec B310
         return resp.status, resp.read()
 
 
@@ -45,19 +71,23 @@ def _post_json(target, path, payload):
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:  # nosec B310
+    with _OPENER.open(req, timeout=TIMEOUT_SECONDS) as resp:  # nosec B310
         return resp.status, json.loads(resp.read())
 
 
 def main():
     target = os.environ.get("SMOKE_TEST_TARGET_URL")
-    admin_password = os.environ.get("SEED_ADMIN_PASSWORD")
+    probe_user = os.environ.get("SMOKE_USER") or "smoke-probe"
+    probe_password = os.environ.get("SMOKE_PASSWORD")
 
     if not target:
         print("SMOKE_TEST_TARGET_URL not set — nothing to check")
         return 1
-    if not admin_password:
-        print("SEED_ADMIN_PASSWORD not set — cannot exercise the login route")
+    if not probe_password:
+        print("SMOKE_PASSWORD not set — the probe account is required; the seed admin is never used here")
+        return 1
+    if urlsplit(target).scheme == "http" and not _plain_http_allowed(target):
+        print("SMOKE_TEST_TARGET_URL must use https for a public host")
         return 1
 
     try:
@@ -66,12 +96,12 @@ def main():
             print(f"/health returned {status}")
             return 1
 
-        status, body = _post_json(target, "/api/v1/auth/login", {"username": "admin", "password": admin_password})
+        status, body = _post_json(target, "/api/v1/auth/login", {"username": probe_user, "password": probe_password})
         if status != 200 or "access_token" not in body:
             print(f"/api/v1/auth/login returned {status}: {body}")
             return 1
 
-        print("Smoke test passed: /health OK, admin login returned a valid access token")
+        print("Smoke test passed: /health OK, probe login returned a valid access token")
         return 0
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as e:
         print(f"Smoke test failed: {e}")
