@@ -33,6 +33,11 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - Moved to Python 3.13 (distroless has no 3.12).
 - Case-insensitive, lowercase-on-write identifiers (usernames, emails).
 
+- **Production startup is stricter (consumers must set these):** it now refuses `EMAIL_BACKEND=console`, `SCAN_BACKEND=none`, an unset `METRICS_PORT`, `SMTP_USER` without `SMTP_USE_TLS`, and reset or verification link templates with the token in the query string. See `docs/INTEGRATION.md` §3.
+- The post-promotion smoke test logs in as a dedicated probe account (`SMOKE_USER`, `SMOKE_PASSWORD`, created by `init_db`), not the seed admin; set both on the `init_db` and smoke-test tasks.
+- The console email backend logs the body length, not the body. `FLASK_DEBUG` and `SQLALCHEMY_ECHO` default to off. `create_app` has no default config name. `src.run` listens on 127.0.0.1 and needs `ENV=development`.
+- Default seed passwords apply only to a local database or with `ALLOW_DEFAULT_SEED=true`; `seed_demo` no longer prints its password. Uploads must match their declared type's leading bytes.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

@@ -59,6 +59,14 @@ The app refuses to start and logs every missing variable at once.
 | `JWT_SECRET_KEY_ID` | No (default `primary`) | The `kid` embedded in every token this instance signs. Part of key rotation — see below. |
 | `JWT_RETIRED_SIGNING_KEYS` | Secret, optional | `kid=secret,kid=secret` pairs still accepted to verify an already-issued token, never used to sign a new one. Part of key rotation — see below. |
 
+Startup also refuses these production settings, all reported together with the missing variables:
+
+- `EMAIL_BACKEND=console` and `CONSOLE_EMAIL_SHOW_BODY=true` (the console backend logs email content, which carries reset and verification tokens; outside production it logs only the body length unless `CONSOLE_EMAIL_SHOW_BODY=true`).
+- `SCAN_BACKEND=none` (every upload would be served unscanned).
+- An unset `METRICS_PORT`.
+- `SMTP_USER` set while `SMTP_USE_TLS` is off (the password would be sent in clear).
+- A `PASSWORD_RESET_URL` or `EMAIL_VERIFICATION_URL` template that puts `{token}` before the `#` (the token must be in the URL fragment).
+
 ### Common
 
 | Variable | Sensitive | Default | Meaning |
@@ -93,7 +101,7 @@ The app refuses to start and logs every missing variable at once.
 | `GUNICORN_THREADS` | No | `2` | api only: threads per worker. Requests served at once = workers x threads. |
 | `GUNICORN_TIMEOUT` | No | `120` | api only: seconds a worker may spend on one request before it is killed. |
 | `GUNICORN_GRACEFUL_TIMEOUT` | No | `30` | api only: seconds workers get to finish in-flight requests after `SIGTERM`. Keep the orchestrator's termination grace period longer. |
-| `METRICS_PORT` | No | _(unset)_ | api only: serve `/metrics` on this internal port (1024 to 65535, not 5000) from the gunicorn master, and return `404` for `/metrics` on port 5000. |
+| `METRICS_PORT` | No | _(unset)_ | api only: serve `/metrics` on this internal port (1024 to 65535, not 5000) from the gunicorn master, and return `404` for `/metrics` on port 5000. Required in production: startup fails without it, so `/metrics` is never on the public port. |
 | `PROMETHEUS_MULTIPROC_DIR` | No | `<tmp>/nexusdeploy-prometheus` | api only: where gunicorn workers keep their metric files. Must be writable; wiped at gunicorn start. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. An invalid value stops startup. |
@@ -106,12 +114,12 @@ The app refuses to start and logs every missing variable at once.
 | `STORAGE_LOCAL_ROOT` | No | `./var/storage` | `local` backend only: the directory objects are written under. |
 | `S3_ENDPOINT_URL` | No | _(unset, real AWS)_ | `s3` backend only: point at an S3-compatible service (MinIO, R2, ...) instead of AWS. |
 | `STORAGE_S3_REGION`, `STORAGE_S3_BUCKET` | No | `us-east-1`, `nexusdeploy-attachments` | `s3` backend only. **Deprecated aliases** `AWS_REGION`, `S3_BUCKET` are read as a fallback when the `STORAGE_S3_*` name is unset, kept for one release; the `STORAGE_S3_*` name wins when both are set. |
-| `EMAIL_BACKEND` | No | `console` | Selects the email adapter (`src/adapters/email/`): `console` (logs instead of sending) or `smtp`. Validated at startup; an unknown value fails fast. Used by the notification service (F2) for task-assignment and comment emails. |
+| `EMAIL_BACKEND` | No | `console` | Selects the email adapter (`src/adapters/email/`): `console` (logs instead of sending) or `smtp`. Validated at startup; an unknown value fails fast. Used by the notification service (F2) for task-assignment and comment emails. In production `console` is refused at startup (it logs email content). |
 | `EMAIL_FROM_ADDR` | No | `no-reply@nexusdeploy.local` | `smtp` backend only: the `From` address. |
 | `SMTP_HOST`, `SMTP_PORT` | No | `localhost`, `25` | `smtp` backend only. |
 | `SMTP_USER`, `SMTP_PASSWORD` | No, Secret | _(unset)_ | `smtp` backend only; omit for an unauthenticated relay or a local dev catcher (MailHog, Mailpit). |
 | `SMTP_USE_TLS` | No | `false` | `smtp` backend only: `STARTTLS` before authenticating. |
-| `SCAN_BACKEND` | No | `none` | Selects the malware-scan adapter (`src/adapters/scan/`): `none` (reports every upload clean without scanning — fine for local dev, not for a real deployment) or `clamav` (speaks clamd's INSTREAM protocol directly, no client library). Validated at startup; an unknown value fails fast. Used by the attachment scan task (F1): an upload is quarantined (`scan_status="pending"`, not downloadable) until the scan sets it `clean` or `infected`. |
+| `SCAN_BACKEND` | No | `none` | Selects the malware-scan adapter (`src/adapters/scan/`): `none` (reports every upload clean without scanning — fine for local dev, not for a real deployment) or `clamav` (speaks clamd's INSTREAM protocol directly, no client library). Validated at startup; an unknown value fails fast. Used by the attachment scan task (F1): an upload is quarantined (`scan_status="pending"`, not downloadable) until the scan sets it `clean` or `infected`. In production `none` is refused at startup; use `clamav`. |
 | `CLAMAV_HOST`, `CLAMAV_PORT` | No | `localhost`, `3310` | `clamav` backend only. |
 | `DUE_SOON_WINDOW_HOURS` | No | `24` | worker/beat only: how far ahead `send-due-soon-digest` (F3) looks. |
 | `NOTIFICATION_RETENTION_DAYS` | No | `90` | worker/beat only: how old a `Notification` row (read or not) must be before `purge-old-notifications` (F3) deletes it. |
@@ -135,8 +143,11 @@ The storage, email and scan adapters (X2, F1, F2) are startup-validated and cove
 | `DB_APP_USER`, `DB_APP_PASSWORD` | No, Secret | Least-privilege role the app runs as. If unset, role creation is skipped. |
 | `DB_SSLMODE` | No | TLS mode for the privileged connection `init_db` opens to create the app role: `disable`, `allow`, `prefer`, `require` (default), `verify-ca` or `verify-full` (for the last two set libpq's `PGSSLROOTCERT`). Unset, the `sslmode` parameter of `DATABASE_URL` is used if it has one, then `require`. An invalid value stops `init_db`. |
 | `SEED_DB` | No | `true` to seed sample data in production (default off). |
-| `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD` | Secret | **Required** to seed any non-`development` environment. Seeding fails closed without them. |
+| `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD` | Secret | **Required** to seed any non-`development` environment. Seeding fails closed without them. Without them, `ENV=development` uses public defaults only on a local database (localhost, 127.0.0.1, ::1, SQLite) or when `ALLOW_DEFAULT_SEED=true`. |
 | `SKIP_INIT_DB` | No | `true` makes the worker entrypoint skip initialisation. |
+| `ALLOW_DEFAULT_SEED` | No | `true` allows the public default seed passwords on a non-local database in `ENV=development` (throwaway environments only). |
+| `SMOKE_USER`, `SMOKE_PASSWORD` | No, Secret | The smoke-test probe account. `init_db` creates or updates it as a developer when set; both are needed together. |
+| `SEED_DEMO_PASSWORD` | Secret | Shared password for `seed_demo` (`--password` also works, but a flag can land in shell history). |
 
 The privileged connection defaults to `sslmode=require`, as it always did. A database without TLS (typical local or on-prem) needs `DB_SSLMODE=disable`: without it `init_db` stops with `server does not support SSL, but SSL was required`. This setting only affects that connection; the app's own connection uses whatever `DATABASE_URL` says.
 
