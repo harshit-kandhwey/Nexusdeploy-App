@@ -1,8 +1,13 @@
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 from ...services import circuit_breaker
 from .base import EmailBackend, EmailError
+
+
+class MessageRejected(Exception):
+    """The server refused this one message. It answered, so this is not an outage and must not trip the breaker."""
 
 
 class SMTPEmailBackend(EmailBackend):
@@ -35,13 +40,19 @@ class SMTPEmailBackend(EmailBackend):
         message["To"] = to
         message["Subject"] = subject
         message.set_content(body)
-        with circuit_breaker.guard("email", EmailError, self._cb_threshold, self._cb_open_seconds):
-            try:
-                with smtplib.SMTP(self._host, self._port, timeout=10) as client:
-                    if self._use_tls:
-                        client.starttls()
-                    if self._username:
-                        client.login(self._username, self._password)
-                    client.send_message(message)
-            except (smtplib.SMTPException, OSError) as e:
-                raise EmailError(str(e)) from e
+        try:
+            with circuit_breaker.guard("email", EmailError, self._cb_threshold, self._cb_open_seconds):
+                try:
+                    with smtplib.SMTP(self._host, self._port, timeout=10) as client:
+                        if self._use_tls:
+                            # Verified context: the default starttls() context skips the cert and hostname checks.
+                            client.starttls(context=ssl.create_default_context())
+                        if self._username:
+                            client.login(self._username, self._password)
+                        client.send_message(message)
+                except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError) as e:
+                    raise MessageRejected(str(e)) from e
+                except (smtplib.SMTPException, OSError) as e:
+                    raise EmailError(str(e)) from e
+        except MessageRejected as e:
+            raise EmailError(str(e)) from e
