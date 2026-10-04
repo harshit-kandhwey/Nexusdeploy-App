@@ -57,6 +57,10 @@ def notify(user, event_type, title, body, entity_type=None, entity_id=None, dedu
     the failure mode is a duplicate, never a lost notification. A key that is already recorded
     makes the call a no-op.
     """
+    if not user.is_active:
+        current_app.logger.info("notify: skipped, user_id=%s is not active", user.id)
+        return
+
     if _already_delivered(dedup_key):
         current_app.logger.info("notify: duplicate delivery skipped (dedup_key=%s)", dedup_key)
         return

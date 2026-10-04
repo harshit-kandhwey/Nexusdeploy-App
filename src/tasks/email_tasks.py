@@ -19,6 +19,14 @@ def _dedup_key(task):
     return getattr(task.request, "id", None)
 
 
+def _may_be_told_about(user, task):
+    """An active user who is an admin or on the task's team. A watcher or assignee who has since left the
+    team (or was deactivated) must not receive the task's title or a comment's text."""
+    if not user.is_active:
+        return False
+    return user.role == "admin" or user.team_id == task.project.team_id
+
+
 @celery.task(name="tasks.send_task_assignment_email", bind=True)
 def send_task_assignment_email(self, task_id, user_id):
     """Notify (in-app + email, per preference) when a task is assigned"""
@@ -33,6 +41,10 @@ def send_task_assignment_email(self, task_id, user_id):
     # reassignment: notify only the person who is the assignee now.
     if task.assignee_id != user.id:
         current_app.logger.info(f"send_task_assignment_email: task {task_id} is no longer assigned to user {user_id}")
+        return
+
+    if not _may_be_told_about(user, task):
+        current_app.logger.info(f"send_task_assignment_email: user {user_id} may not see task {task_id}")
         return
 
     notify(
@@ -58,6 +70,10 @@ def send_comment_notification(self, comment_id, user_id):
         current_app.logger.warning(f"send_comment_notification: comment {comment_id} or user {user_id} not found")
         return
 
+    if not _may_be_told_about(user, comment.task):
+        current_app.logger.info(f"send_comment_notification: user {user_id} may not see task {comment.task_id}")
+        return
+
     notify(
         user,
         "comment_added",
@@ -79,6 +95,10 @@ def send_mention_notification(self, comment_id, user_id):
 
     if not comment or not user:
         current_app.logger.warning(f"send_mention_notification: comment {comment_id} or user {user_id} not found")
+        return
+
+    if not _may_be_told_about(user, comment.task):
+        current_app.logger.info(f"send_mention_notification: user {user_id} may not see task {comment.task_id}")
         return
 
     notify(
