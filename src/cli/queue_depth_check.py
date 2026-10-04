@@ -87,7 +87,8 @@ def main():
     try:
         depth = _queue_depth(redis_url, queue_name)
     except Exception as e:
-        print(f"Could not check queue depth: {e}")
+        # Not the error text: a client error can contain the broker URL with its password.
+        print(f"Could not check queue depth: {type(e).__name__}")
         return 1
 
     if depth != 0:
@@ -97,7 +98,7 @@ def main():
     try:
         in_flight = _in_flight_count(redis_url, queue_name)
     except Exception as e:
-        print(f"Could not check in-flight tasks: {e}")
+        print(f"Could not check in-flight tasks: {type(e).__name__}")
         return 1
 
     if in_flight is None:
