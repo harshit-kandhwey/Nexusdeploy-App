@@ -13,7 +13,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - Task export (CSV/JSON) and CSV import with row-level error reporting.
 - Task depth: labels, single-level subtasks, a status workflow (enforced transitions, not an arbitrary jump), time tracking, team archive, an activity feed from the audit log (including comments and attachments), watchers, and `@mention` notifications in comments.
 - Analytics per team: workload, cycle time, and a burndown series — all cached and refreshed on a schedule, with a live fallback on a cache miss.
-- Idempotency keys on `POST /tasks` and `POST /projects`; weak `ETag`/`If-Match` on task and project reads/updates; scoped, revocable API keys (`X-Api-Key`, read-only) on two routes.
+- Idempotency keys on `POST /tasks` and `POST /projects`; strong `ETag`/`If-Match` on task and project reads/updates; scoped, revocable API keys (`X-Api-Key`, read-only) on two routes.
 - A uniform `error` field on every error response, including flask-jwt-extended's own JWT-failure responses (which keep their original `msg` field too, for compatibility).
 - Opt-in cursor pagination (`?cursor=`) on every list endpoint, alongside the existing `page`/`per_page`.
 - A `schemathesis` CI job that fuzzes the app against its own OpenAPI spec (report-only for now — see `docs/TODO.md`'s G7 entry for the two systemic spec-accuracy gaps it found).

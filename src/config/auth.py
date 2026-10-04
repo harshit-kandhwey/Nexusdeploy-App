@@ -83,16 +83,16 @@ def parse_jwt_signing_keys(environ, current_kid, current_secret, production=Fals
     raw = environ.get("JWT_RETIRED_SIGNING_KEYS", "")
     errors = []
     retired = {}
-    for pair in (p.strip() for p in raw.split(",")):
+    for position, pair in enumerate((p.strip() for p in raw.split(",")), 1):
         if not pair:
             continue
         if "=" not in pair:
-            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry {pair!r} must be kid=secret")
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry #{position} must be kid=secret")
             continue
         kid, secret = pair.split("=", 1)
         kid, secret = kid.strip(), secret.strip()
         if not kid or not secret:
-            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry {pair!r} must be kid=secret, both non-empty")
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry #{position} must be kid=secret, both non-empty")
             continue
         if kid == current_kid:
             errors.append(f"JWT_RETIRED_SIGNING_KEYS has kid {kid!r}, the same as the current JWT_SECRET_KEY_ID")

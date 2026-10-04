@@ -202,7 +202,8 @@ jobs:
           st run http://localhost:8000/apispec_1.json \
             --header "Authorization: Bearer $token" \
             --url http://localhost:8000 \
-            --max-examples 20
+            --max-examples 20 \
+            --continue-on-failure
 
   docker-build:
     name: Build ${{ matrix.image }} image

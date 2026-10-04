@@ -17,6 +17,7 @@ pg_dump -h <host> -U <app_or_admin_role> -d <database> -F c -f backup.dump
 ### Restore
 
 ```bash
+# Stop the API, workers and beat first: they would reconnect as soon as the sessions below are terminated.
 # Postgres 15 refuses DROP DATABASE while any client is connected, so disconnect them first.
 psql -h <host> -U <admin_role> -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '<database>' AND pid <> pg_backend_pid();"
 psql -h <host> -U <admin_role> -d postgres -c "DROP DATABASE <database>;"
