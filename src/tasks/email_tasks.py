@@ -130,7 +130,9 @@ def _send_account_email(user, subject, intro, link_setting, token, ttl_setting):
 
 @celery.task(name="tasks.send_password_reset_email")
 def send_password_reset_email(user_id):
-    """Email a password-reset token to an active user"""
+    """Email a password-reset token to an active user. User id 0 is the "no account" placeholder: nothing is sent."""
+    if user_id == 0:
+        return
     user = db.session.get(User, user_id)
     if not user or not user.is_active:
         current_app.logger.warning(f"send_password_reset_email: user {user_id} not found or inactive")

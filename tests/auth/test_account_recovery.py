@@ -60,12 +60,14 @@ def test_the_email_is_matched_case_insensitively(client, me, account_email_queue
     account_email_queue["reset"].assert_called_once_with(me["id"])
 
 
-def test_an_unknown_address_gets_the_same_answer_and_queues_nothing(client, me, account_email_queue):
+def test_an_unknown_address_gets_the_same_answer_and_the_same_work(client, me, account_email_queue):
     known = client.post(RESET_REQUEST, json={"email": "test@test.com"})
     unknown = client.post(RESET_REQUEST, json={"email": "nobody@test.com"})
 
     assert (unknown.status_code, unknown.json) == (known.status_code, known.json)
-    assert account_email_queue["reset"].call_count == 1
+    # One task per request, so the work (and its time) does not tell a registered address from another.
+    # The placeholder id 0 is never a real user: the task does nothing for it.
+    assert [c.args for c in account_email_queue["reset"].call_args_list] == [(me["id"],), (0,)]
 
 
 def test_a_disabled_account_gets_the_same_answer_and_no_email(client, me, account_email_queue):
@@ -76,7 +78,8 @@ def test_a_disabled_account_gets_the_same_answer_and_no_email(client, me, accoun
     r = client.post(RESET_REQUEST, json={"email": "test@test.com"})
 
     assert r.status_code == 202
-    account_email_queue["reset"].assert_not_called()
+    # The same placeholder as an unknown address: no task carries the disabled account's id.
+    account_email_queue["reset"].assert_called_once_with(0)
 
 
 def test_a_broker_failure_still_answers_202(client, me, account_email_queue, caplog):
@@ -356,3 +359,13 @@ def test_each_purpose_signs_with_its_own_salt(client, me):
 
     assert account_tokens._load(account_tokens._VERIFY_SALT, reset, 3600) is None
     assert account_tokens._load(account_tokens._RESET_SALT, verify, 3600) is None
+
+
+def test_the_placeholder_user_id_sends_nothing_and_does_not_fail(app, account_email_queue):
+    from unittest.mock import patch
+
+    from src.tasks.email_tasks import send_password_reset_email
+
+    with app.app_context(), patch("src.tasks.email_tasks.get_email_backend") as backend:
+        assert send_password_reset_email(0) is None
+    backend.return_value.send.assert_not_called()

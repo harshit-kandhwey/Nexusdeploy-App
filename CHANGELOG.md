@@ -42,6 +42,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - Registration answers one `409 {"error": "Email or username is not available"}` whichever field is taken, instead of naming the email or the username. A client that showed the specific message should show this one.
 
+- A password-reset request queues one `tasks.send_password_reset_email` for every address, with user id `0` when there is no active account (the task does nothing for `0`), so response time does not tell a registered address from another. A worker must accept id `0`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

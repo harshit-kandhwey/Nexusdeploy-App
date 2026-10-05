@@ -24,6 +24,8 @@ from ...utils.decorators import get_current_user_or_401
 from . import api_v1
 
 REGISTER_UNAVAILABLE = "Email or username is not available"
+# The user id queued for a reset request that matches no active account.
+NO_ACCOUNT_ID = 0
 
 
 def _revoke_token(payload):
@@ -433,8 +435,9 @@ def request_password_reset():
     """
     data = load_body(EmailOnly)
     user = User.query.filter(db.func.lower(User.email) == data["email"]).first()
-    if user and user.is_active:
-        _queue_account_email("send_password_reset_email", user.id)
+    # One task per request whatever the address, so the work does not differ between a registered
+    # address and any other. Id 0 is never a real user and the task does nothing for it.
+    _queue_account_email("send_password_reset_email", user.id if user and user.is_active else NO_ACCOUNT_ID)
     return jsonify({"message": "If that address has an account, a reset email is on its way"}), 202
 
 
