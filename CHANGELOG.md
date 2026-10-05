@@ -44,6 +44,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - A password-reset request queues one `tasks.send_password_reset_email` for every address, with user id `0` when there is no active account (the task does nothing for `0`), so response time does not tell a registered address from another. A worker must accept id `0`.
 
+- **`PUT /users/{id}` with `password` now needs `current_password` when you change your own** (`400` if missing or wrong). An admin setting another admin's password gets `403` and must use the reset email; an admin setting a non-admin's password is audited as `password_set`. Clients that change a password must send `current_password`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

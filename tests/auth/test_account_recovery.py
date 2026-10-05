@@ -172,7 +172,11 @@ def test_a_reset_token_works_once(client, me):
 
 def test_a_reset_token_stops_working_when_the_password_changes_another_way(client, me, auth_headers):
     token = _reset_token(me["id"])
-    client.put(f"/api/v1/users/{me['id']}", headers=auth_headers, json={"password": "changed-elsewhere-1"})
+    client.put(
+        f"/api/v1/users/{me['id']}",
+        headers=auth_headers,
+        json={"current_password": "password123", "password": "changed-elsewhere-1"},
+    )
 
     r = client.post(RESET_CONFIRM, json={"token": token, "password": NEW_PASSWORD})
 

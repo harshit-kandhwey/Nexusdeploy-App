@@ -87,7 +87,11 @@ def test_update_own_full_name(client, auth_headers, dev_user_id):
 
 
 def test_update_own_password(client, auth_headers, dev_user_id):
-    r = client.put(f"/api/v1/users/{dev_user_id}", headers=auth_headers, json={"password": "NewPassword123!"})
+    r = client.put(
+        f"/api/v1/users/{dev_user_id}",
+        headers=auth_headers,
+        json={"current_password": "password123", "password": "NewPassword123!"},
+    )
     assert r.status_code == 200
 
 

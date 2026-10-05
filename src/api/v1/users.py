@@ -200,6 +200,26 @@ def update_user(user_id):
         user.notify_email_on_mention = data["notify_email_on_mention"]
 
     if "password" in data:
+        if current_user.id == user.id:
+            # A stolen access token alone must not be enough to take over the account.
+            if not user.check_password(data.get("current_password") or ""):
+                db.session.rollback()
+                return jsonify({"error": "current_password is required and must be correct"}), 400
+        else:
+            # Only an admin reaches this branch. Another admin's password changes through the reset email.
+            if user.role == "admin":
+                db.session.rollback()
+                return jsonify({"error": "An admin's password is changed through the password-reset email"}), 403
+            db.session.add(
+                AuditLog(
+                    user_id=current_user.id,
+                    action="password_set",
+                    entity_type="user",
+                    entity_id=user.id,
+                    changes={},
+                    ip_address=request.remote_addr,
+                )
+            )
         user.set_password(data["password"])
         # A new password ends every session opened with the old one, including the
         # caller's own when they change theirs: whoever held the old password (or a

@@ -67,7 +67,7 @@ def test_update_trims_the_name_and_accepts_null(client, me):
 
 
 def test_update_password_takes_effect(client, me):
-    assert _put(client, me, password="a-new-password").status_code == 200
+    assert _put(client, me, current_password="password123", password="a-new-password").status_code == 200
 
     assert (
         client.post("/api/v1/auth/login", json={"username": "testuser", "password": "a-new-password"}).status_code

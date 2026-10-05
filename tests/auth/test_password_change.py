@@ -23,7 +23,11 @@ def test_changing_your_own_password_revokes_your_existing_tokens(client, me_id):
     access, refresh = _tokens(client)
     other_access, other_refresh = _tokens(client)  # a second session
 
-    r = client.put(f"/api/v1/users/{me_id}", headers=access, json={"password": "a-brand-new-pass-1"})
+    r = client.put(
+        f"/api/v1/users/{me_id}",
+        headers=access,
+        json={"current_password": "password123", "password": "a-brand-new-pass-1"},
+    )
 
     assert r.status_code == 200
     for headers in (access, other_access):
@@ -34,7 +38,11 @@ def test_changing_your_own_password_revokes_your_existing_tokens(client, me_id):
 
 def test_the_new_password_works_and_the_old_one_does_not(client, me_id):
     access, _ = _tokens(client)
-    client.put(f"/api/v1/users/{me_id}", headers=access, json={"password": "a-brand-new-pass-1"})
+    client.put(
+        f"/api/v1/users/{me_id}",
+        headers=access,
+        json={"current_password": "password123", "password": "a-brand-new-pass-1"},
+    )
 
     old = client.post("/api/v1/auth/login", json={"username": "testuser", "password": "password123"})
     new_access, _ = _tokens(client, password="a-brand-new-pass-1")
@@ -67,7 +75,9 @@ def test_an_update_without_a_password_keeps_sessions(client, me_id):
 def test_a_rejected_password_keeps_sessions(client, me_id):
     access, _ = _tokens(client)
 
-    r = client.put(f"/api/v1/users/{me_id}", headers=access, json={"password": "short"})
+    r = client.put(
+        f"/api/v1/users/{me_id}", headers=access, json={"current_password": "password123", "password": "short"}
+    )
 
     assert r.status_code == 400
     assert client.get("/api/v1/auth/me", headers=access).status_code == 200
