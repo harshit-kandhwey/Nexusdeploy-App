@@ -69,11 +69,11 @@ def test_an_admin_can_revoke_anyone_elses_key(client, auth_headers, admin_header
     assert r.status_code == 200
 
 
-def test_revoking_someone_elses_key_as_a_non_admin_is_403(client, auth_headers, manager_headers):
+def test_revoking_someone_elses_key_as_a_non_admin_is_404(client, auth_headers, manager_headers):
     created = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "dev's key"}).json
 
     r = client.delete(f"/api/v1/api-keys/{created['id']}", headers=manager_headers)
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_a_revoked_key_is_never_returned_by_resolve(app, client, auth_headers):

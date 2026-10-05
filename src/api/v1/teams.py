@@ -6,7 +6,7 @@ from ...extensions import db
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
-from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
@@ -82,7 +82,7 @@ def get_team(team_id):
 
     team = db.get_or_404(Team, team_id)
     if user.role != "admin" and team.id != user.team_id:
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
     return jsonify(team.to_dict()), 200
 
 

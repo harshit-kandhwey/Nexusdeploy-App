@@ -8,7 +8,7 @@ from ...models.task import Task
 from ...schemas import load_body
 from ...schemas.comments import CommentCreate
 from ...services.mentions import resolve_mentioned_users
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, not_found
 from . import api_v1
 
 
@@ -23,7 +23,7 @@ def get_comments(task_id):
     task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     return (
         jsonify(
@@ -73,7 +73,7 @@ def create_comment(task_id):
     task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     data = load_body(CommentCreate)
 

@@ -4,7 +4,7 @@ from flask_jwt_extended import jwt_required
 from ...extensions import db
 from ...models.notification import Notification
 from ...models.types import utcnow
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, not_found
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
@@ -83,7 +83,7 @@ def mark_notification_read(notification_id):
 
     notification = db.get_or_404(Notification, notification_id)
     if notification.user_id != user.id:
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     if notification.read_at is None:
         notification.read_at = utcnow()

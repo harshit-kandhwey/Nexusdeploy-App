@@ -210,7 +210,7 @@ def test_update_authorization_comes_before_validation(client, world):
     """A caller with no access learns nothing about the body, not even that it is invalid."""
     r = _update(client, world, headers=world["outsider"], status="later")
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 @pytest.mark.parametrize("body", [[], "text", 5])
@@ -257,5 +257,5 @@ def test_a_comment_is_stored_exactly_as_sent(client, world):
     assert r.status_code == 201 and r.json["content"] == "  line one\n  line two  "
 
 
-def test_a_comment_on_a_task_the_caller_cannot_see_is_403_before_validation(client, world):
-    assert _comment(client, world, headers=world["outsider"], content=5).status_code == 403
+def test_a_comment_on_a_task_the_caller_cannot_see_is_404_before_validation(client, world):
+    assert _comment(client, world, headers=world["outsider"], content=5).status_code == 404

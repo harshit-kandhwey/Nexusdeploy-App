@@ -7,7 +7,7 @@ from ...models.types import utcnow
 from ...schemas import load_body
 from ...schemas.api_keys import ApiKeyCreate
 from ...services.api_keys import generate_key, hash_key
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, not_found
 from . import api_v1
 
 
@@ -98,10 +98,8 @@ def revoke_api_key(api_key_id):
     responses:
       200:
         description: Revoked (or already was)
-      403:
-        description: Not your key
       404:
-        description: No such key
+        description: No such key, or not yours
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -109,7 +107,7 @@ def revoke_api_key(api_key_id):
 
     key = db.get_or_404(ApiKey, api_key_id)
     if key.user_id != user.id and user.role != "admin":
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     if key.revoked_at is None:
         key.revoked_at = utcnow()

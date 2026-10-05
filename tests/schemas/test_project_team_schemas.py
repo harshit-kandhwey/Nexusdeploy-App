@@ -159,7 +159,7 @@ def test_project_update_sets_status_and_clears_the_description(app, client, worl
 
 
 def test_project_update_authorization_comes_before_validation(client, world):
-    assert _update_project(client, world, headers=world["outsider"], status="paused").status_code == 403
+    assert _update_project(client, world, headers=world["outsider"], status="paused").status_code == 404
 
 
 @pytest.mark.parametrize("body", NOT_OBJECT)

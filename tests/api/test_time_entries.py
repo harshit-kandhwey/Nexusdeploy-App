@@ -112,10 +112,10 @@ def test_another_teams_developer_is_refused(client, world):
     r = client.post(
         f"/api/v1/tasks/{world['ids']['task_id']}/time-entries", headers=world["other"], json={"minutes": 30}
     )
-    assert r.status_code == 403
+    assert r.status_code == 404
 
     listed = client.get(f"/api/v1/tasks/{world['ids']['task_id']}/time-entries", headers=world["other"])
-    assert listed.status_code == 403
+    assert listed.status_code == 404
 
 
 def test_unknown_task_is_404(client, world):

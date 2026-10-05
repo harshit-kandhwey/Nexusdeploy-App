@@ -9,7 +9,7 @@ from ...models.time_entry import TimeEntry
 from ...models.user import User
 from ...schemas import load_body
 from ...schemas.users import AdminUserUpdate, UserUpdate
-from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
@@ -157,7 +157,7 @@ def get_user(user_id):
     # Admins read anyone; everyone else reads themselves and the members of their own team.
     own_team = current_user.team_id is not None and user.team_id == current_user.team_id
     if current_user.role != "admin" and current_user_id != user_id and not own_team:
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
     # Only include email for admins/managers or the user themselves
     include_email = current_user.role in ("admin", "manager") or current_user_id == user_id
     return jsonify(user.to_dict(include_email=include_email)), 200
@@ -283,7 +283,7 @@ def export_user_data(user_id):
     user = db.get_or_404(User, user_id)
 
     if current_user.id != user_id and current_user.role != "admin":
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     notifications = Notification.query.filter_by(user_id=user.id).all()
     time_entries = TimeEntry.query.filter_by(user_id=user.id).all()
@@ -339,7 +339,7 @@ def erase_user(user_id):
     user = db.get_or_404(User, user_id)
 
     if current_user.id != user_id and current_user.role != "admin":
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     placeholder_email = f"erased-user-{user.id}@{ERASED_EMAIL_DOMAIN}"
     if user.email == placeholder_email:

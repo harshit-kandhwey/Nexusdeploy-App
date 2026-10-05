@@ -13,7 +13,7 @@ from ...models.user import User
 from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
-from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import decode_cursor, encode_cursor, parse_pagination
 from ...utils.validation import ValidationError, resolve_entity, validate_status_transition
@@ -236,7 +236,7 @@ def get_task(task_id):
     task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     response = jsonify(task.to_dict(include_comments=True))
     response.headers["ETag"] = compute_etag(task)
@@ -271,7 +271,7 @@ def get_subtasks(task_id):
     task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     return (
         jsonify(
@@ -469,7 +469,7 @@ def update_task(task_id):
     task = db.first_or_404(db.select(Task).where(Task.id == task_id).with_for_update())
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     if if_match_mismatch(request, task):
         return jsonify({"error": "If-Match did not match the current version of this task"}), 412
@@ -588,7 +588,7 @@ def delete_task(task_id):
     # within their own team — otherwise a manager of one team can delete another
     # team's tasks. Mirror the scoping used by get_task/update_task.
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     # Audit log before deletion
     audit = AuditLog(

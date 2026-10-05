@@ -8,7 +8,7 @@ from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.projects import ProjectCreate, ProjectUpdate
 from ...services import idempotency
-from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import resolve_entity
@@ -101,7 +101,7 @@ def get_project(project_id):
 
     # Enforce team-based access — admins see all, others only their team's projects
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     response = jsonify(project.to_dict())
     response.headers["ETag"] = compute_etag(project)
@@ -245,7 +245,7 @@ def update_project(project_id):
 
     # Admins can update any project; managers only their team's projects
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     if if_match_mismatch(request, project):
         return jsonify({"error": "If-Match did not match the current version of this project"}), 412

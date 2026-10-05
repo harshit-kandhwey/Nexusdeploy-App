@@ -91,7 +91,7 @@ def test_feed_excludes_another_projects_task_comment(client, world):
 
 def test_another_teams_developer_is_refused(client, world):
     r = client.get(f"/api/v1/projects/{world['ids']['project_id']}/activity", headers=world["dev_b"])
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_unknown_project_is_404(client, world):

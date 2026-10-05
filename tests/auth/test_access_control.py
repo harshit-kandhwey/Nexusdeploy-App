@@ -305,7 +305,7 @@ def test_another_teams_or_no_team_is_refused_the_entity(client, world, method, r
     if who == "developer_b" and ROUTES[(method, rule)] == STAFF or who == "loner" and ROUTES[(method, rule)] == STAFF:
         assert r.status_code == 403  # the role gate
     else:
-        assert r.status_code == 403 and r.json["error"] == "Access denied"
+        assert r.status_code == 404 and r.json == {"error": "Not found"}
 
 
 @pytest.mark.parametrize("method, rule", [s for s in SCOPED if s[0] != "DELETE"])
@@ -321,7 +321,7 @@ def test_the_teams_own_members_and_admins_are_let_in(client, world, method, rule
 
 def test_a_manager_of_another_team_cannot_delete_the_task_but_the_teams_manager_can(client, world):
     ids = world["ids"]
-    assert client.delete(f"/api/v1/tasks/{ids['task_id']}", headers=world["auth"]["manager_b"]).status_code == 403
+    assert client.delete(f"/api/v1/tasks/{ids['task_id']}", headers=world["auth"]["manager_b"]).status_code == 404
     assert client.delete(f"/api/v1/tasks/{ids['task_id']}", headers=world["auth"]["manager"]).status_code == 200
 
 
@@ -436,7 +436,7 @@ def test_teams_are_listed_and_read_only_for_your_own(client, world):
     assert read("developer", ids["team_id"]).status_code == 200
     for who in ("developer_b", "manager_b", "loner"):
         r = read(who, ids["team_id"])
-        assert r.status_code == 403 and r.json == {"error": "Access denied"}
+        assert r.status_code == 404 and r.json == {"error": "Not found"}
     assert read("admin", ids["team_b"]).status_code == 200
 
 
@@ -454,7 +454,7 @@ def test_profiles_are_readable_for_yourself_and_your_own_team_only(client, world
         ("loner", "developer"),
     ):
         r = read(who, target)
-        assert r.status_code == 403 and r.json == {"error": "Access denied"}, (who, target)
+        assert r.status_code == 404 and r.json == {"error": "Not found"}, (who, target)
     assert read("admin", "developer_b").status_code == 200
 
 
@@ -466,7 +466,7 @@ def test_a_user_with_no_team_cannot_read_other_users_with_no_team(app, client, w
         db.session.commit()
         other_id = other.id
 
-    assert client.get(f"/api/v1/users/{other_id}", headers=world["auth"]["loner"]).status_code == 403
+    assert client.get(f"/api/v1/users/{other_id}", headers=world["auth"]["loner"]).status_code == 404
 
 
 # ── assignment stays inside the project's team ───────────────────────────────

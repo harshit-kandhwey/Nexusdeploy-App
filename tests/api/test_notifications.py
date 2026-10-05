@@ -153,7 +153,7 @@ def test_mark_read_is_denied_for_someone_elses_notification(app, client, me, adm
 
     r = client.put(f"/api/v1/notifications/{n_id}/read", headers=me["h"])
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 # ── cursor pagination (G7) ────────────────────────────────────────────────────

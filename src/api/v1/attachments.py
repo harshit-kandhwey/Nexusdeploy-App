@@ -8,7 +8,7 @@ from ...extensions import db
 from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
 from ...models.task import Task
-from ...utils.decorators import get_current_user_or_401, role_required
+from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.validation import (
     ATTACHMENT_ALLOWED_MIME_TYPES,
     ATTACHMENT_MAX_BYTES,
@@ -20,7 +20,7 @@ from . import api_v1
 
 def _check_task_access(user, task):
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
     return None
 
 

@@ -277,7 +277,7 @@ def test_export_own_data(client, auth_headers, dev_user_id, dev_user_content):
 
 def test_export_someone_elses_data_as_developer_is_forbidden(client, auth_headers, admin_user_id):
     r = client.get(f"/api/v1/users/{admin_user_id}/export", headers=auth_headers)
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_export_someone_elses_data_as_admin(client, admin_headers, dev_user_id, dev_user_content):
@@ -306,7 +306,7 @@ def test_erasing_revokes_existing_tokens(client, auth_headers, dev_user_id):
 
 def test_erase_someone_elses_account_as_developer_is_forbidden(client, auth_headers, admin_user_id):
     r = client.post(f"/api/v1/users/{admin_user_id}/erase", headers=auth_headers)
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_erase_someone_elses_account_as_admin(client, admin_headers, dev_user_id):

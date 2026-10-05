@@ -7,7 +7,7 @@ from ...models.audit_log import AuditLog
 from ...models.comment import Comment
 from ...models.project import Project
 from ...models.task import Task
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, not_found
 from ...utils.pagination import parse_pagination
 from . import api_v1
 
@@ -49,7 +49,7 @@ def project_activity(project_id):
 
     project = db.get_or_404(Project, project_id)
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
+        return not_found()
 
     # Ids are selected as subqueries, so the database filters the audit log in one statement
     # instead of loading every task, comment and attachment of the project into Python first.

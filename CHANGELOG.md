@@ -38,6 +38,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - The console email backend logs the body length, not the body. `FLASK_DEBUG` and `SQLALCHEMY_ECHO` default to off. `create_app` has no default config name. `src.run` listens on 127.0.0.1 and needs `ENV=development`.
 - Default seed passwords apply only to a local database or with `ALLOW_DEFAULT_SEED=true`; `seed_demo` no longer prints its password. Uploads must match their declared type's leading bytes.
 
+- **A record on another team now answers `404 Not found`, not `403 Access denied`**, the same response as for an id that does not exist, on every route that takes a project, task, comment, attachment, time-entry, watcher, notification, API-key, team or user id. Role checks (a developer on a manager route) stay `403`. Clients that distinguished the two must treat both as not found. Creating in another team's project or team is unchanged for now.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

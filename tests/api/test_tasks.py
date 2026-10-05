@@ -302,7 +302,7 @@ def test_delete_task_cross_team_manager_forbidden(client, auth_headers, task_id)
     # even though the manager role passes the role gate.
     other_headers = _manager_in_other_team(client)
     response = client.delete(f"/api/v1/tasks/{task_id}", headers=other_headers)
-    assert response.status_code == 403
+    assert response.status_code == 404
 
     # The task still exists for its own team.
     get = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers)

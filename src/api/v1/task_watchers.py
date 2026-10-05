@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
 from ...models.task import Task
-from ...utils.decorators import get_current_user_or_401
+from ...utils.decorators import get_current_user_or_401, not_found
 from . import api_v1
 
 
@@ -13,7 +13,7 @@ def _task_or_denied(task_id, user):
     the same visibility rule every other task sub-resource route uses."""
     task = db.get_or_404(Task, task_id)
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
-        return None, (jsonify({"error": "Access denied"}), 403)
+        return None, not_found()
     return task, None
 
 

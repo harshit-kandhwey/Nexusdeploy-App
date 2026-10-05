@@ -114,7 +114,7 @@ def test_upload_requires_a_file(client, world):
 def test_upload_is_denied_for_a_user_outside_the_task_team(client, world):
     r = _upload(client, world, headers=world["outsider_h"])
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_a_rejected_upload_saves_nothing(app, client, world):
@@ -149,7 +149,7 @@ def test_get_attachments_lists_uploaded_files(client, world):
 def test_get_attachments_is_denied_for_a_user_outside_the_task_team(client, world):
     r = client.get(f"/api/v1/tasks/{world['task_id']}/attachments", headers=world["outsider_h"])
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 # ── download ─────────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ def test_download_is_denied_for_a_user_outside_the_task_team(app, client, world)
 
     r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["outsider_h"])
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 # ── delete ───────────────────────────────────────────────────────────────────
@@ -284,7 +284,7 @@ def test_delete_is_denied_for_a_manager_outside_the_task_team(app, client, world
 
     r = client.delete(f"/api/v1/attachments/{attachment_id}", headers=mgr_headers)
 
-    assert r.status_code == 403
+    assert r.status_code == 404
 
 
 def test_a_failed_row_delete_leaves_the_stored_object_alone(app, client, world):

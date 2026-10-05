@@ -7,6 +7,12 @@ from ..extensions import db
 from ..models.user import User
 
 
+def not_found():
+    """The 404 for a record the caller may not see. It is byte-for-byte the response for a record that does
+    not exist, so an id cannot be probed to learn what exists on another team."""
+    return jsonify({"error": "Not found"}), 404
+
+
 def get_current_user_or_401(allow_api_key_scope=None):
     """
     Fetch current user from JWT identity or return a 401 error response.
