@@ -306,7 +306,8 @@ def create_app(config_name):
             # as version 0, so they survive a rolling deploy. The same
             # identity-map lookup is reused by get_current_user_or_401.
             user = db.session.get(User, int(jwt_payload["sub"]))
-            return user is not None and jwt_payload.get("tv", 0) != user.token_version
+            # A user that no longer exists has no valid token: revoked, not "nothing to compare".
+            return user is None or jwt_payload.get("tv", 0) != user.token_version
         except Exception:
             app.logger.exception("Failed to check JWT blocklist")
             return True
