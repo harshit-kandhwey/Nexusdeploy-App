@@ -199,6 +199,9 @@ def import_tasks():
             if assignee is None or assignee.team_id != project.team_id:
                 errors.append({"row": line_number, "error": "assignee_id must belong to the project's team"})
                 continue
+            if not assignee.is_active:
+                errors.append({"row": line_number, "error": "assignee_id must be an active user"})
+                continue
             assignee_id = assignee.id
 
         task = Task(

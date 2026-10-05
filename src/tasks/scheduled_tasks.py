@@ -19,6 +19,11 @@ def _group_by_assignee(tasks):
     return by_user
 
 
+def _on_users_team(user, task):
+    """An assignment can outlive a team move; a digest must not list a task the user can no longer see."""
+    return user.role == "admin" or user.team_id == task.project.team_id
+
+
 def _due_soon(now, window_end):
     return (
         db.session.execute(
@@ -68,6 +73,9 @@ def send_due_soon_digest():
         user = db.session.get(User, user_id)
         if not user or not user.is_active:
             continue
+        tasks = [t for t in tasks if _on_users_team(user, t)]
+        if not tasks:
+            continue
         titles = "; ".join(t.title for t in tasks)
         notify(
             user,
@@ -89,6 +97,9 @@ def flag_overdue_tasks():
     for user_id, tasks in by_user.items():
         user = db.session.get(User, user_id)
         if not user or not user.is_active:
+            continue
+        tasks = [t for t in tasks if _on_users_team(user, t)]
+        if not tasks:
             continue
         titles = "; ".join(t.title for t in tasks)
         notify(

@@ -24,6 +24,8 @@ def _check_assignee_team(assignee, project):
     """A task can only be assigned to a member of its project's team: anyone else could not see it."""
     if assignee.team_id is None or assignee.team_id != project.team_id:
         raise ValidationError("assignee_id must belong to the project's team")
+    if not assignee.is_active:
+        raise ValidationError("assignee_id must be an active user")
 
 
 def _check_parent_task(parent, task, project):
