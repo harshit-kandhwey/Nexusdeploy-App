@@ -40,6 +40,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **A record on another team now answers `404 Not found`, not `403 Access denied`**, the same response as for an id that does not exist, on every route that takes a project, task, comment, attachment, time-entry, watcher, notification, API-key, team or user id. Role checks (a developer on a manager route) stay `403`. Clients that distinguished the two must treat both as not found. Creating in another team's project or team is unchanged for now.
 
+- Registration answers one `409 {"error": "Email or username is not available"}` whichever field is taken, instead of naming the email or the username. A client that showed the specific message should show this one.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

@@ -119,7 +119,7 @@ def test_a_differently_cased_duplicate_username_is_a_409(client):
 
     r = _register(client, email="other@example.com", username="ALICE")
 
-    assert r.status_code == 409 and "Username" in r.json["error"]
+    assert r.status_code == 409 and r.json["error"] == "Email or username is not available"
 
 
 def test_a_differently_cased_duplicate_email_is_a_409(client):
@@ -127,7 +127,7 @@ def test_a_differently_cased_duplicate_email_is_a_409(client):
 
     r = _register(client, email="ALICE@EXAMPLE.COM", username="alice2")
 
-    assert r.status_code == 409 and "Email" in r.json["error"]
+    assert r.status_code == 409 and r.json["error"] == "Email or username is not available"
 
 
 @pytest.mark.parametrize(
@@ -171,12 +171,12 @@ def test_registering_against_a_legacy_mixed_case_row_is_a_409(app, client):
         db.session.add(user)
         db.session.commit()
 
-    # The exact messages, so the application check is what answers, not the database index behind it.
+    # Both answer with the one generic message; the status is the 409 of the application check.
     by_email = _register(client, email="legacy@x.com", username="other")
     by_username = _register(client, email="new@x.com", username="legacyuser")
 
-    assert (by_email.status_code, by_email.json["error"]) == (409, "Email already registered")
-    assert (by_username.status_code, by_username.json["error"]) == (409, "Username already taken")
+    assert (by_email.status_code, by_email.json["error"]) == (409, "Email or username is not available")
+    assert (by_username.status_code, by_username.json["error"]) == (409, "Email or username is not available")
 
 
 # ── the database enforces it too ─────────────────────────────────────────────

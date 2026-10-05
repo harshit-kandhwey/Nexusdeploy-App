@@ -26,7 +26,7 @@ def test_register_duplicate_email(client, auth_headers):
         },
     )
     assert response.status_code == 409
-    assert "Email already registered" in response.json["error"]
+    assert response.json == {"error": "Email or username is not available"}
 
 
 def test_register_duplicate_username(client, auth_headers):
@@ -39,7 +39,7 @@ def test_register_duplicate_username(client, auth_headers):
         },
     )
     assert response.status_code == 409
-    assert "Username already taken" in response.json["error"]
+    assert response.json == {"error": "Email or username is not available"}
 
 
 def test_register_missing_fields(client):
@@ -177,3 +177,15 @@ def test_logout_rejects_foreign_refresh_token(client, auth_headers):
     # The victim's refresh token still works.
     still = client.post("/api/v1/auth/refresh", headers={"Authorization": f"Bearer {victim_refresh}"})
     assert still.status_code == 200
+
+
+def test_a_taken_email_and_a_taken_username_answer_identically(client, auth_headers):
+    """Which field matched must not be revealed: both answer with the same status and body."""
+    by_email = client.post(
+        "/api/v1/auth/register", json={"email": "test@test.com", "username": "fresh1", "password": "password123"}
+    )
+    by_username = client.post(
+        "/api/v1/auth/register", json={"email": "fresh@test.com", "username": "testuser", "password": "password123"}
+    )
+    assert by_email.status_code == by_username.status_code == 409
+    assert by_email.get_json() == by_username.get_json()

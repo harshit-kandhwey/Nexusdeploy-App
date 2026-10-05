@@ -23,6 +23,8 @@ from ...services import account_tokens, lockout, sessions
 from ...utils.decorators import get_current_user_or_401
 from . import api_v1
 
+REGISTER_UNAVAILABLE = "Email or username is not available"
+
 
 def _revoke_token(payload):
     """Blocklist a decoded JWT until its own expiry.
@@ -82,18 +84,18 @@ def register():
       400:
         description: Validation error
       409:
-        description: Email or username already registered
+        description: Email or username is not available
     """
     data = load_body(Register)
     email, username, full_name = data["email"], data["username"], data["full_name"]
 
     # Compared case-insensitively: rows written before identifiers were lowercased may
     # still be mixed case (the migration lowercases them, the code does not rely on it).
-    if User.query.filter(db.func.lower(User.email) == email).first():
-        return jsonify({"error": "Email already registered"}), 409
-
-    if User.query.filter(db.func.lower(User.username) == username).first():
-        return jsonify({"error": "Username already taken"}), 409
+    # One answer whichever field matched, so a caller cannot ask "is this email registered?" separately
+    # from "is this username taken?".
+    taken = db.or_(db.func.lower(User.email) == email, db.func.lower(User.username) == username)
+    if User.query.filter(taken).first():
+        return jsonify({"error": REGISTER_UNAVAILABLE}), 409
 
     user = User(
         email=email,
@@ -107,7 +109,7 @@ def register():
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({"error": "Email or username already registered"}), 409
+        return jsonify({"error": REGISTER_UNAVAILABLE}), 409
 
     audit = AuditLog(
         user_id=user.id,
