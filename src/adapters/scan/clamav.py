@@ -6,6 +6,9 @@ from .base import ScanBackend, ScanError, ScanResult
 # clamd's INSTREAM chunk size cap is 2 MiB per the protocol; chunking below
 # that keeps this working against clamd's own default StreamMaxLength.
 _CHUNK_SIZE = 1024 * 1024
+# A verdict line is a few dozen bytes. Anything near this size is not clamd (or is clamd misbehaving), and reading
+# to EOF with no limit would let it stream unbounded data into worker memory.
+MAX_REPLY_BYTES = 4096
 
 
 class ClamAVScanBackend(ScanBackend):
@@ -35,11 +38,14 @@ class ClamAVScanBackend(ScanBackend):
         return self._parse(response)
 
     def _read_response(self, sock):
-        chunks = []
+        chunks, received = [], 0
         while True:
             data = sock.recv(4096)
             if not data:
                 break
+            received += len(data)
+            if received > MAX_REPLY_BYTES:
+                raise ScanError(f"clamd reply is longer than {MAX_REPLY_BYTES} bytes; refusing to read more")
             chunks.append(data)
         return b"".join(chunks).rstrip(b"\0").decode("utf-8", errors="replace").strip()
 

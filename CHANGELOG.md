@@ -86,6 +86,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **The outbound webhook signature now covers a timestamp.** Each request carries `X-Webhook-Timestamp` (Unix seconds) and `X-Webhook-Signature` is the HMAC-SHA256 of `<timestamp>.<body>`, not of the body alone, so a receiver must verify the new string (and should reject old timestamps) or every signed delivery fails verification. In production `WEBHOOK_SECRET` is now required when `WEBHOOK_URL` is set, and `WEBHOOK_URL` must be `https` or `http` to a private or loopback host; otherwise startup stops. The worker's HTTP opener handles http and https only, so a `file://` or `ftp://` URL is refused.
 
+- **The ClamAV reply is capped at 4096 bytes.** The worker used to read clamd's answer until the connection closed, so a misbehaving or hostile endpoint could stream unbounded data into memory; a longer reply is now a scan failure (the attachment ends in `error`, as for any scan failure). The docs now say clamd has no authentication or encryption and belongs on a private network.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

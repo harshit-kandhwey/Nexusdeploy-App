@@ -6,10 +6,12 @@ ordinary local run)."""
 import io
 import os
 import socket
+import threading
 
 import pytest
 
 from src.adapters.scan.base import ScanError
+from src.adapters.scan.clamav import ClamAVScanBackend
 from src.adapters.scan.noop import NoOpScanBackend
 
 # The EICAR test string: a harmless byte sequence every antivirus engine is
@@ -66,3 +68,49 @@ def test_clamav_raises_on_an_unreachable_host():
 
     with pytest.raises(ScanError):
         backend.scan(io.BytesIO(b"x"))
+
+
+# ── clamd's reply is capped ──────────────────────────────────────────────────
+
+
+def _fake_clamd(reply):
+    """A one-shot TCP server that reads an INSTREAM request through its terminating zero chunk, then sends `reply`."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+
+    def serve():
+        conn, _ = server.accept()
+        with conn:
+            seen = b""
+            while not seen.endswith(b"\x00\x00\x00\x00"):
+                data = conn.recv(65536)
+                if not data:
+                    break
+                seen += data
+            conn.sendall(reply)
+        server.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def _scan(reply):
+    return ClamAVScanBackend("127.0.0.1", _fake_clamd(reply), timeout=5).scan(io.BytesIO(b"hello"))
+
+
+def test_a_normal_clamd_reply_is_parsed():
+    assert _scan(b"stream: OK\x00").clean is True
+    found = _scan(b"stream: Eicar-Test-Signature FOUND\x00")
+    assert found.clean is False and found.signature == "Eicar-Test-Signature"
+
+
+def test_an_oversize_clamd_reply_is_refused_not_buffered():
+    with pytest.raises(ScanError, match="longer than 4096 bytes"):
+        _scan(b"stream: " + b"A" * 20000 + b" FOUND\x00")
+
+
+def test_a_reply_just_under_the_cap_is_still_read():
+    # Long, but within the cap: it is parsed, then reported as the scan error it says it is.
+    with pytest.raises(ScanError, match="clamd scan failed"):
+        _scan(b"stream: " + b"B" * 3000 + b" ERROR\x00")
