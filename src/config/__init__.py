@@ -149,6 +149,11 @@ class Config:
     # Attachments (api/v1/attachments.py): the most storage one user's uploads may add up to, and how many
     # uploads they may make in an hour. Open registration plus 25 MB a file would otherwise let one
     # account fill the storage.
+    # /health runs a database query and a Redis ping for any caller, so it is limited per client address and
+    # its answer is reused for a few seconds (0 turns the reuse off). Probes poll every few seconds at most.
+    HEALTH_RATE_LIMIT = os.environ.get("HEALTH_RATE_LIMIT") or "60 per minute"
+    HEALTH_CACHE_SECONDS = int(os.environ.get("HEALTH_CACHE_SECONDS") or 5)
+
     ATTACHMENT_QUOTA_BYTES = int(os.environ.get("ATTACHMENT_QUOTA_BYTES") or 1024**3)
     ATTACHMENT_UPLOADS_PER_HOUR = int(os.environ.get("ATTACHMENT_UPLOADS_PER_HOUR") or 60)
 

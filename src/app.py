@@ -3,7 +3,7 @@ import secrets
 import time
 from datetime import timedelta
 
-from flask import Flask, jsonify
+from flask import Flask, current_app, jsonify
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest, multiprocess
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -34,6 +34,68 @@ REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", 
 REQUEST_LATENCY = Histogram("app_request_latency_seconds", "HTTP request latency in seconds", ["endpoint"])
 
 MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "migrations")
+
+
+# Unauthenticated and it queries the database and Redis, so /health is limited per client address and its answer
+# is reused for HEALTH_CACHE_SECONDS: a flood of callers costs one check per window, not one each. The cache is
+# per process (the answer is about this process's connections) and per app. A module-level view, registered with
+# add_url_rule: flask-limiter keeps decorated limits by the view's name for the whole process, so a view defined
+# inside create_app would stack one more copy of the limit for every app built.
+@limiter.limit(lambda: current_app.config["HEALTH_RATE_LIMIT"])
+def health():
+    app = current_app
+    ttl = app.config["HEALTH_CACHE_SECONDS"]
+    cached = app.extensions.get("health_cache")
+    now = time.monotonic()
+    if ttl > 0 and cached and now - cached[0] < ttl:
+        return cached[1], cached[2]
+    body, status = _check_health()
+    # Only the body is kept: a Response object is single-use.
+    app.extensions["health_cache"] = (now, body.get_json(), status)
+    return body, status
+
+
+def _check_health():
+    app = current_app
+    from .extensions import redis_client
+
+    # Database check
+    try:
+        db.session.execute(text("SELECT 1"))
+        db_status = "healthy"
+    except Exception as e:
+        app.logger.error(f"Database health check failed: {e}")
+        return (
+            jsonify(
+                {
+                    "status": "unhealthy",
+                    "database": "unhealthy",
+                    "redis": "unknown",
+                    "version": app.config["VERSION"],
+                    "environment": app.config["ENV"],
+                }
+            ),
+            503,
+        )
+
+    # Redis check
+    try:
+        redis_client.ping()
+        redis_status = "healthy"
+    except Exception as e:
+        app.logger.error(f"Redis health check failed: {e}")
+        redis_status = "unhealthy"
+
+    overall = "healthy" if redis_status == "healthy" else "unhealthy"
+    return jsonify(
+        {
+            "status": overall,
+            "database": db_status,
+            "redis": redis_status,
+            "version": app.config["VERSION"],
+            "environment": app.config["ENV"],
+        }
+    ), (200 if overall == "healthy" else 503)
 
 
 def create_app(config_name):
@@ -390,48 +452,7 @@ def create_app(config_name):
         return response
 
     # See docs/design-decisions.md#health-vs-ready
-    @app.route("/health")
-    @limiter.exempt
-    def health():
-        from .extensions import redis_client
-
-        # Database check
-        try:
-            db.session.execute(text("SELECT 1"))
-            db_status = "healthy"
-        except Exception as e:
-            app.logger.error(f"Database health check failed: {e}")
-            return (
-                jsonify(
-                    {
-                        "status": "unhealthy",
-                        "database": "unhealthy",
-                        "redis": "unknown",
-                        "version": app.config["VERSION"],
-                        "environment": app.config["ENV"],
-                    }
-                ),
-                503,
-            )
-
-        # Redis check
-        try:
-            redis_client.ping()
-            redis_status = "healthy"
-        except Exception as e:
-            app.logger.error(f"Redis health check failed: {e}")
-            redis_status = "unhealthy"
-
-        overall = "healthy" if redis_status == "healthy" else "unhealthy"
-        return jsonify(
-            {
-                "status": overall,
-                "database": db_status,
-                "redis": redis_status,
-                "version": app.config["VERSION"],
-                "environment": app.config["ENV"],
-            }
-        ), (200 if overall == "healthy" else 503)
+    app.add_url_rule("/health", "health", health)
 
     # Process-only liveness: no dependency is touched, so a database or Redis
     # outage never gets a healthy pod restarted.

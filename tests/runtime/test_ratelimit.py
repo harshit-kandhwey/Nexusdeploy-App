@@ -65,7 +65,8 @@ def test_swallow_errors_enabled():
     assert app.config["RATELIMIT_SWALLOW_ERRORS"] is True
 
 
-@pytest.mark.parametrize("endpoint", ["/health", "/live", "/ready", "/metrics"])
+# /health is not here: it queries the database and Redis, so it has its own limit (test_health_limits.py).
+@pytest.mark.parametrize("endpoint", ["/live", "/ready", "/metrics"])
 def test_operational_endpoints_are_exempt(limited_client, endpoint):
     """
     Poll well past the 50/hour default limit. ECS and Prometheus both exceed it

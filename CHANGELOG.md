@@ -78,6 +78,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **The text log format escapes control characters in the message** (a newline becomes the two characters `\n`), so a user-controlled value can no longer end a line and forge another. Tracebacks keep their line breaks, and the JSON format already escaped them. **The due-soon and overdue digests are sent at most once per user per day**: a redelivered beat task no longer sends the same digest twice.
 
+- **`/health` is rate limited per client address and its answer is cached for 5 seconds.** It was exempt from limits although it queries the database and Redis for any caller. The limit is `HEALTH_RATE_LIMIT` (default `60 per minute`; over it is `429`) and the reuse is `HEALTH_CACHE_SECONDS` (default 5, per process, 0 to turn off), so an outage can take up to 5 seconds to show on `/health`. A prober that checks more than once a second from one address, or many probers behind one proxy address, must raise the limit. `/live`, `/ready` and `/metrics` are unchanged.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
