@@ -308,6 +308,25 @@ def test_erasing_revokes_existing_tokens(client, auth_headers, dev_user_id):
     assert r.status_code == 401  # the token itself is revoked, same as delete_user (D1)
 
 
+def test_erasing_makes_the_old_password_unusable(client, auth_headers, dev_user_id):
+    client.post(f"/api/v1/users/{dev_user_id}/erase", headers=auth_headers)
+
+    with client.application.app_context():
+        assert db.session.get(User, dev_user_id).check_password("password123") is False
+
+
+def test_erasing_an_already_deactivated_user_still_ends_their_tokens(client, admin_headers, dev_user_id):
+    """Deactivation bumps token_version only on the active-to-inactive step; erase must not rely on it."""
+    client.put(f"/api/v1/users/{dev_user_id}", headers=admin_headers, json={"is_active": False})
+    with client.application.app_context():
+        before = db.session.get(User, dev_user_id).token_version
+
+    client.post(f"/api/v1/users/{dev_user_id}/erase", headers=admin_headers)
+
+    with client.application.app_context():
+        assert db.session.get(User, dev_user_id).token_version == before + 1
+
+
 def test_erase_someone_elses_account_as_developer_is_forbidden(client, auth_headers, admin_user_id):
     r = client.post(f"/api/v1/users/{admin_user_id}/erase", headers=auth_headers)
     assert r.status_code == 404

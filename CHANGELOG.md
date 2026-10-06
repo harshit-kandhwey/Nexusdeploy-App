@@ -50,6 +50,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **A user may hold at most 10 active API keys** (`API_KEY_MAX_ACTIVE`); the next `POST /api-keys` answers `409` until one is revoked or expires. An integration that minted a key per run must reuse or revoke keys. `last_used_at` is now refreshed at most once every 5 minutes instead of on every request.
 
+- **Erasing a user now also makes their password unusable and ends every token and API key they hold**, including when the account was already deactivated. Content they created is still kept under the erased identity, as before.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

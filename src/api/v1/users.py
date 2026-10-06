@@ -1,3 +1,5 @@
+import secrets
+
 from flask import jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
@@ -329,7 +331,8 @@ def export_user_data(user_id):
 def erase_user(user_id):
     """
     Erase a user's personal data (GDPR right to erasure): replaces email, username and
-    full_name with an anonymised placeholder and deactivates the account. Self or admin only.
+    full_name with an anonymised placeholder, makes the password unusable, ends every token and
+    API key, and deactivates the account. Self or admin only.
     Idempotent. Content the user created (tasks, comments) is not deleted, matching the "no
     hard delete" choice already made for tasks and teams — it stays, attributed to the erased
     placeholder identity instead of cascading a delete through a team's other data.
@@ -373,6 +376,11 @@ def erase_user(user_id):
     user.username = f"erased-user-{user.id}"
     user.full_name = None
     user.email_verified_at = None
+    # An unusable password: a hash of a random secret nobody holds. Bumped explicitly because
+    # _set_active only moves token_version on the active-to-inactive step, and an already
+    # deactivated user may still hold tokens or API keys.
+    user.set_password(secrets.token_urlsafe(32))
+    user.token_version += 1
     _set_active(user, False)
 
     db.session.add(
