@@ -190,3 +190,20 @@ def test_csv_export_neutralises_formula_cells(app, client, world):
     titles = [row["title"] for row in rows]
     assert '\'=HYPERLINK("http://evil")' in titles
     assert all(not t.startswith(("=", "+", "-", "@")) for t in titles)
+
+
+@pytest.mark.parametrize(
+    "dangerous",
+    ["=1+1", "+1", "-1", "@SUM(A1)", " =1+1", "   @x", "\t=1", "\r=1", "\n=1", " \t +cmd", "\x0b=1"],
+)
+def test_a_formula_cell_is_neutralised_whatever_whitespace_comes_first(dangerous):
+    from src.api.v1.task_export import _csv_safe
+
+    assert _csv_safe(dangerous) == "'" + dangerous
+
+
+@pytest.mark.parametrize("harmless", ["hello", "a=b", " plain text", "1+1", "", "  ", "x\t=1", 5, None])
+def test_ordinary_cells_are_left_alone(harmless):
+    from src.api.v1.task_export import _csv_safe
+
+    assert _csv_safe(harmless) == harmless

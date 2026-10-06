@@ -50,11 +50,13 @@ def _visible_tasks(user):
 
 # Spreadsheet apps evaluate a cell starting with one of these as a formula (CWE-1236), so a task
 # title such as =HYPERLINK(...) would run on the reader's machine. Prefixing a quote neutralises it.
-_FORMULA_PREFIXES = ("=", "+", "-", "@", chr(9), chr(13))
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+# Some spreadsheet apps skip leading whitespace before deciding, so " =1+1" is as dangerous as "=1+1".
+_LEADING_WHITESPACE = " " + chr(9) + chr(10) + chr(11) + chr(12) + chr(13)
 
 
 def _csv_safe(value):
-    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+    if isinstance(value, str) and value.lstrip(_LEADING_WHITESPACE).startswith(_FORMULA_PREFIXES):
         return "'" + value
     return value
 
