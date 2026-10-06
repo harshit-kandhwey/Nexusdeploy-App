@@ -304,3 +304,39 @@ def test_a_failed_row_delete_leaves_the_stored_object_alone(app, client, world):
             client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
 
     get_storage.return_value.delete.assert_not_called()
+
+
+# ── the client's filename ─────────────────────────────────────────────────────
+
+
+def test_a_path_in_the_filename_never_reaches_the_storage_key(app, client, world):
+    with patch(DELAY):
+        r = _upload(client, world, filename="../../etc/pass wd.pdf")
+
+    assert r.status_code == 201
+    assert r.json["filename"] == "../../etc/pass wd.pdf"  # shown back as sent
+    with app.app_context():
+        key = Attachment.query.one().storage_key
+    assert key.startswith(f"attachments/{world['task_id']}/") and key.count("/") == 2
+    assert key.endswith("-_.._etc_pass_wd.pdf")
+
+
+def test_a_nul_or_control_character_in_the_filename_is_a_400(app, client, world):
+    for bad in ("a\x00b.pdf", "a\x07b.pdf"):
+        assert _upload(client, world, filename=bad).status_code == 400
+    with app.app_context():
+        assert Attachment.query.count() == 0
+
+
+def test_a_filename_over_255_characters_is_a_400(client, world):
+    assert _upload(client, world, filename="n" * 252 + ".pdf").status_code == 400
+
+
+def test_storage_name_keeps_only_safe_characters():
+    from src.utils.validation import STORAGE_NAME_MAX, storage_name
+
+    assert storage_name("report v2 (final).pdf") == "report_v2__final_.pdf"
+    assert storage_name("../../x") == "_.._x"
+    assert storage_name("...") == "file" and storage_name("") == "file"
+    assert storage_name("\u0434\u043e\u043a.pdf") == "___.pdf"
+    assert len(storage_name("a" * 500 + ".pdf")) == STORAGE_NAME_MAX

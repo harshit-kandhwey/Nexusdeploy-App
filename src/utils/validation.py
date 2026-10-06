@@ -309,6 +309,21 @@ def resolve_entity(session, model, entity_id, field):
     return entity
 
 
+_UNSAFE_KEY_CHARACTERS = re.compile("[^A-Za-z0-9._-]")
+STORAGE_NAME_MAX = 100
+
+
+def storage_name(filename):
+    """
+    A filename safe to put in a storage key: ASCII letters, digits, dot, underscore and hyphen only,
+    no leading dot, at most STORAGE_NAME_MAX characters, never empty. The client's own name stays in
+    the database for display and download; the key never carries a path, a separator or a control
+    character, whatever each storage backend would make of them.
+    """
+    cleaned = _UNSAFE_KEY_CHARACTERS.sub("_", filename).lstrip(".")
+    return cleaned[:STORAGE_NAME_MAX] or "file"
+
+
 def validate_minutes(value, field):
     """A time entry's duration: a positive integer, capped at TIME_ENTRY_MINUTES_MAX."""
     parsed = parse_int(value, field)

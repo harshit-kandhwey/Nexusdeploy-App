@@ -74,7 +74,7 @@ def test_a_task_published_by_a_task_passes_the_id_on(app):
     assert headers["request_id"] == "req-abc"
 
 
-@pytest.mark.parametrize("supplied", [None, "", "line\nbreak", "x" * 65, "has space", 123])
+@pytest.mark.parametrize("supplied", [None, "", "line\nbreak", "abc\n", "x" * 65, "has space", 123])
 def test_an_id_that_could_forge_a_log_field_is_not_adopted(app, supplied):
     task, task_id = _run_task(supplied)
 

@@ -58,6 +58,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Stricter input on list and text fields.** `page` above 10000 is `400` (use `cursor` to go deeper) instead of an overflow on PostgreSQL. Free-text fields (titles, names, descriptions, comments) refuse NUL and other control characters, keeping tab, newline and carriage return, with `400 ... must not contain control characters`. Integer ids and fields refuse non-ASCII digits, underscores and values outside a 64-bit integer with `400`.
 
+- **Attachment storage keys no longer carry the client's filename.** The key uses a sanitised form (letters, digits, `.`, `_`, `-`, at most 100 characters), so a long or odd name no longer fails the upload with a 502. The name is still stored and returned as sent, but a filename with a control character or over 255 characters is now `400`. A request ID ending in a newline is no longer accepted as valid.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

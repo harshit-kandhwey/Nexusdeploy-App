@@ -15,7 +15,10 @@ class LocalStorageBackend(StorageBackend):
 
     def _path(self, key):
         # Resolve and check containment so a key like "../../etc/passwd" cannot escape root.
-        path = (self._root / key).resolve()
+        try:
+            path = (self._root / key).resolve()
+        except ValueError as e:  # an embedded NUL byte
+            raise StorageError(f"invalid key: {key!r}") from e
         root = self._root.resolve()
         if path != root and root not in path.parents:
             raise StorageError(f"key escapes the storage root: {key!r}")

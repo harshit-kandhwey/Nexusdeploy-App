@@ -15,7 +15,8 @@ from .logs import TEXT_FORMAT as LOG_FORMAT  # noqa: F401  (re-exported: the tex
 HEADER = "X-Request-ID"
 # Only characters that are safe in a log line and a header; anything else is replaced,
 # so a client cannot inject newlines or forge log fields through the ID.
-_VALID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Used with fullmatch: "$" would also accept a trailing newline, which could forge a log line.
+_VALID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 # The message header (and the attribute on the running task's request) that carries the ID to a worker.
 TASK_HEADER = "request_id"
@@ -54,7 +55,7 @@ def _install_task_propagation():
     def adopt(task_id=None, task=None, **kwargs):
         supplied = getattr(task.request, TASK_HEADER, None) if task is not None else None
         # The same rule as for a client-supplied header: nothing that could forge a log field.
-        valid = isinstance(supplied, str) and _VALID.match(supplied)
+        valid = isinstance(supplied, str) and _VALID.fullmatch(supplied)
         tokens[task_id] = _task_request_id.set(supplied if valid else None)
 
     def release(task_id=None, **kwargs):
@@ -90,7 +91,7 @@ def init_request_id(app):
     @app.before_request
     def assign_request_id():
         supplied = request.headers.get(HEADER, "")
-        g.request_id = supplied if _VALID.match(supplied) else uuid.uuid4().hex
+        g.request_id = supplied if _VALID.fullmatch(supplied) else uuid.uuid4().hex
 
     @app.after_request
     def echo_request_id(response):

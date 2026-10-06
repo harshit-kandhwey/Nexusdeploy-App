@@ -102,3 +102,16 @@ def test_local_backend_has_no_download_url(tmp_path):
     backend.upload("docs/e.txt", io.BytesIO(b"x"))
 
     assert backend.download_url("docs/e.txt") is None
+
+
+def test_local_backend_refuses_a_key_with_a_nul_byte(tmp_path):
+    backend = _local_backend(tmp_path)
+
+    for call in (
+        lambda: backend.upload("docs/a\x00b.txt", io.BytesIO(b"x")),
+        lambda: backend.open("docs/a\x00b.txt"),
+        lambda: backend.delete("docs/a\x00b.txt"),
+        lambda: backend.exists("docs/a\x00b.txt"),
+    ):
+        with pytest.raises(StorageError):
+            call()

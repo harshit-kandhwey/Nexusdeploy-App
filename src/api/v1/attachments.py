@@ -14,6 +14,8 @@ from ...utils.validation import (
     ATTACHMENT_MAX_BYTES,
     ValidationError,
     content_matches_type,
+    storage_name,
+    validate_text,
 )
 from . import api_v1
 
@@ -94,6 +96,8 @@ def create_attachment(task_id):
     file = request.files.get("file")
     if file is None or not file.filename:
         raise ValidationError("file is required")
+    # The name is stored as sent (String(255)); NUL or a longer name would fail at the database.
+    filename = validate_text(file.filename, "filename", 255, strip=False)
 
     content_type = file.content_type or "application/octet-stream"
     if content_type not in ATTACHMENT_ALLOWED_MIME_TYPES:
@@ -115,7 +119,7 @@ def create_attachment(task_id):
     if not content_matches_type(content_type, head):
         raise ValidationError(f"file content does not match its declared type {content_type!r}")
 
-    storage_key = f"attachments/{task_id}/{uuid.uuid4()}-{file.filename}"
+    storage_key = f"attachments/{task_id}/{uuid.uuid4()}-{storage_name(filename)}"
     storage = get_storage_backend()
     try:
         storage.upload(storage_key, file.stream, content_type=content_type)
@@ -124,7 +128,7 @@ def create_attachment(task_id):
         return jsonify({"error": "Could not store the file"}), 502
 
     attachment = Attachment(
-        filename=file.filename,
+        filename=filename,
         file_size=size,
         mime_type=content_type,
         storage_key=storage_key,
