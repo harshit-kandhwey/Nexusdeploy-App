@@ -2,9 +2,10 @@ import uuid
 
 from flask import current_app, jsonify, redirect, request, send_file
 from flask_jwt_extended import jwt_required
+from sqlalchemy import func
 
 from ...adapters.storage import StorageError, get_storage_backend
-from ...extensions import db
+from ...extensions import db, limiter
 from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
 from ...models.task import Task
@@ -52,6 +53,7 @@ def get_attachments(task_id):
 
 @api_v1.route("/tasks/<int:task_id>/attachments", methods=["POST"])
 @jwt_required()
+@limiter.limit(lambda: f"{current_app.config['ATTACHMENT_UPLOADS_PER_HOUR']} per hour")
 def create_attachment(task_id):
     """
     Upload an attachment to a task
@@ -113,6 +115,11 @@ def create_attachment(task_id):
         raise ValidationError(f"file exceeds the {ATTACHMENT_MAX_BYTES}-byte limit")
     if size == 0:
         raise ValidationError("file must not be empty")
+    # A soft ceiling: uploads in flight at the same moment can each pass it before either is saved.
+    quota = current_app.config["ATTACHMENT_QUOTA_BYTES"]
+    used = db.session.query(func.coalesce(func.sum(Attachment.file_size), 0)).filter_by(uploaded_by=user_id).scalar()
+    if used + size > quota:
+        return jsonify({"error": f"Storage quota of {quota} bytes would be exceeded; delete an attachment first"}), 413
     # The declared type must match the bytes: a file declared as a PDF is served back as a PDF.
     head = file.stream.read(8192)
     file.stream.seek(0)

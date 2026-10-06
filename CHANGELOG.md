@@ -70,6 +70,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Deleting a task now also removes its attachments' stored objects** (after the delete has committed). A storage failure is logged with the object key and does not fail the delete; the unreferenced object has to be removed by hand until a retry mechanism exists. Attachments deleted one at a time already behaved this way.
 
+- **Attachment uploads are limited per user**: their attachments may total at most `ATTACHMENT_QUOTA_BYTES` (default 1 GiB; the next upload answers `413`) and they may upload `ATTACHMENT_UPLOADS_PER_HOUR` files an hour (default 60; `429`). A user who already holds more than the quota keeps what they have and cannot add more.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

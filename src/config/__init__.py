@@ -146,6 +146,12 @@ class Config:
     # Most keys one user may hold at once (not revoked, not expired); the next create is a 409.
     API_KEY_MAX_ACTIVE = int(os.environ.get("API_KEY_MAX_ACTIVE") or 10)
 
+    # Attachments (api/v1/attachments.py): the most storage one user's uploads may add up to, and how many
+    # uploads they may make in an hour. Open registration plus 25 MB a file would otherwise let one
+    # account fill the storage.
+    ATTACHMENT_QUOTA_BYTES = int(os.environ.get("ATTACHMENT_QUOTA_BYTES") or 1024**3)
+    ATTACHMENT_UPLOADS_PER_HOUR = int(os.environ.get("ATTACHMENT_UPLOADS_PER_HOUR") or 60)
+
     # Password reset and email verification (services/account_tokens.py). The URL settings are
     # optional templates with a {token} placeholder pointing at the front end's page; unset, the
     # email carries the bare token.
