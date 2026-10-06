@@ -64,6 +64,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **CSV export neutralises formulas behind leading whitespace too.** A cell is prefixed with `'` when it starts with `=`, `+`, `-` or `@` after any run of spaces, tabs or line breaks, not only when it starts with one directly.
 
+- A task created with `status: done` (by `POST /tasks` or an import row) now gets `completed_at` at creation, so cycle-time analytics count it.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

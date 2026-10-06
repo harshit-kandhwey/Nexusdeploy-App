@@ -207,3 +207,17 @@ def test_ordinary_cells_are_left_alone(harmless):
     from src.api.v1.task_export import _csv_safe
 
     assert _csv_safe(harmless) == harmless
+
+
+def test_an_imported_done_row_has_completed_at(app, client, world):
+    file_field = _csv_file(
+        [{"title": "Done already", "status": "done", "project_id": world["ids"]["project_a"]}],
+        ["title", "status", "project_id"],
+    )
+    r = client.post(
+        "/api/v1/tasks/import", headers=world["dev"], data={"file": file_field}, content_type="multipart/form-data"
+    )
+
+    assert r.status_code == 200 and r.json["created_count"] == 1
+    with app.app_context():
+        assert Task.query.filter_by(title="Done already").one().completed_at is not None

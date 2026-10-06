@@ -20,6 +20,7 @@ from ...extensions import db
 from ...models.audit_log import AuditLog
 from ...models.project import Project
 from ...models.task import Task
+from ...models.types import utcnow
 from ...models.user import User
 from ...schemas.tasks import TaskCreate
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
@@ -216,6 +217,7 @@ def import_tasks():
             creator_id=user.id,
             assignee_id=assignee_id,
             due_date=data.get("due_date"),
+            completed_at=utcnow() if data["status"] == "done" else None,
         )
         db.session.add(task)
         db.session.flush()  # assigns task.id without committing

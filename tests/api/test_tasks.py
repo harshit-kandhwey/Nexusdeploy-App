@@ -456,3 +456,15 @@ def test_a_non_member_learns_nothing_about_a_missing_parent_before_the_403(clien
         json={"title": "Sub", "project_id": project_id, "parent_task_id": 999999},
     )
     assert response.status_code == 403
+
+
+def test_a_task_created_as_done_has_completed_at(client, auth_headers, project_id):
+    body = {"title": "Already finished", "status": "done", "project_id": project_id}
+    response = client.post("/api/v1/tasks", headers=auth_headers, json=body)
+    assert response.status_code == 201
+    assert response.json["status"] == "done" and response.json["completed_at"] is not None
+
+
+def test_a_task_created_open_has_no_completed_at(client, auth_headers, project_id):
+    response = client.post("/api/v1/tasks", headers=auth_headers, json={"title": "Open", "project_id": project_id})
+    assert response.status_code == 201 and response.json["completed_at"] is None

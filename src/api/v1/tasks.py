@@ -385,6 +385,8 @@ def create_task():
         due_date=data.get("due_date"),
         labels=data["labels"],
         parent_task_id=parent_task_id,
+        # A task created already done is complete from the start; cycle-time analytics need the stamp.
+        completed_at=utcnow() if data["status"] == "done" else None,
     )
 
     db.session.add(task)
