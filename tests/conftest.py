@@ -28,6 +28,32 @@ def reset_schema():
 
 
 @pytest.fixture(autouse=True)
+def fresh_digest_dedup():
+    """
+    The due-soon and overdue digests are sent once per user per day, and that record lives in the shared
+    Redis for a week. Every test numbers its users from 1, so without this a digest sent by one test would
+    suppress the next test's.
+    """
+    from datetime import datetime, timezone
+
+    from src import extensions
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    keys = [f"notify_dedup:digest:{kind}:{uid}:{today}" for kind in ("due_soon", "overdue") for uid in range(1, 11)]
+
+    def clear():
+        if extensions.redis_client is not None:
+            try:
+                extensions.redis_client.delete(*keys)
+            except Exception:
+                pass  # no Redis: nothing was recorded either
+
+    clear()
+    yield
+    clear()
+
+
+@pytest.fixture(autouse=True)
 def account_email_queue():
     """
     Registering queues a verification email, which without this would put a real message on the

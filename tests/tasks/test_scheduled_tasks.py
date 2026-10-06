@@ -1,7 +1,8 @@
 """
 F3: the beat-scheduled tasks. Each is idempotent (a fresh query against current state,
-not a delta), so running one twice is safe -- the tests check what each run does, not
-that a second run is a no-op.
+not a delta), so running one twice is safe. The two digests also send at most one
+notification per user per day, so a redelivered run is skipped (conftest clears that record
+between tests).
 """
 
 from datetime import timedelta
@@ -284,3 +285,47 @@ def test_cleanup_leaves_a_clean_attachment_alone(app, world):
             cleanup_stale_attachment_scans()
 
         mock_delay.assert_not_called()
+
+
+# ── a digest is sent once per user per day ──────────────────────────────────────
+
+
+def test_a_redelivered_due_soon_digest_is_not_sent_twice(app, world):
+    with app.app_context():
+        _task(world, title="A", due_date=utcnow() + timedelta(hours=2))
+
+        with patch(GET_EMAIL_BACKEND) as mock_get_backend:
+            send_due_soon_digest()
+            send_due_soon_digest()  # the broker redelivered the beat task
+
+        assert Notification.query.filter_by(event_type="task_due_soon").count() == 1
+        mock_get_backend.return_value.send.assert_called_once()
+
+
+def test_a_redelivered_overdue_digest_is_not_sent_twice(app, world):
+    with app.app_context():
+        _task(world, title="A", due_date=utcnow() - timedelta(hours=2))
+
+        with patch(GET_EMAIL_BACKEND):
+            flag_overdue_tasks()
+            flag_overdue_tasks()
+
+        assert Notification.query.filter_by(event_type="task_overdue").count() == 1
+
+
+def test_the_digest_is_sent_again_the_next_day(app, world):
+    from datetime import datetime, timezone
+
+    with app.app_context():
+        _task(world, title="A", due_date=utcnow() - timedelta(hours=2))
+        tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+
+        with patch(GET_EMAIL_BACKEND):
+            flag_overdue_tasks()
+            with patch("src.tasks.scheduled_tasks.utcnow", return_value=tomorrow):
+                flag_overdue_tasks()  # tomorrow's run: a new key, so it is a new reminder
+
+        assert Notification.query.filter_by(event_type="task_overdue").count() == 2
+        from src import extensions
+
+        extensions.redis_client.delete(f"notify_dedup:digest:overdue:{world['user_id']}:{tomorrow.date().isoformat()}")

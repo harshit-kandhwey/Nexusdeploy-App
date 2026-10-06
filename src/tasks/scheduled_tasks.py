@@ -12,6 +12,11 @@ from ..models.user import User
 from ..services.notifications import notify
 
 
+def _digest_key(kind, user_id, now):
+    """One digest per user per kind per UTC day: a redelivered beat task is skipped, tomorrow's is not."""
+    return f"digest:{kind}:{user_id}:{now.date().isoformat()}"
+
+
 def _group_by_assignee(tasks):
     by_user = defaultdict(list)
     for task in tasks:
@@ -82,6 +87,7 @@ def send_due_soon_digest():
             "task_due_soon",
             title=f"{len(tasks)} task(s) due soon",
             body=f"Due within {current_app.config['DUE_SOON_WINDOW_HOURS']}h: {titles}",
+            dedup_key=_digest_key("due_soon", user.id, now),
         )
         notified += 1
     return f"Notified {notified} users of due-soon tasks"
@@ -107,6 +113,7 @@ def flag_overdue_tasks():
             "task_overdue",
             title=f"{len(tasks)} task(s) overdue",
             body=f"Past due: {titles}",
+            dedup_key=_digest_key("overdue", user.id, now),
         )
         notified += 1
     return f"Notified {notified} users of overdue tasks"

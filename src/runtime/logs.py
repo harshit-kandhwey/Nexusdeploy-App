@@ -9,8 +9,10 @@ This module imports nothing from the app, so gunicorn.conf.py can load it by fil
 the app exists and give gunicorn's own access and error logs the same format.
 """
 
+import copy
 import json
 import logging
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -78,8 +80,34 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str)
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f]")
+_NAMED_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def escape_control_characters(text):
+    """`text` with newlines, tabs and other control characters written out as \\n, \\t and \\xNN."""
+    return _CONTROL.sub(lambda m: _NAMED_ESCAPES.get(m.group(), "\\x%02x" % ord(m.group())), text)
+
+
+class TextFormatter(logging.Formatter):
+    """
+    The text format with the message's control characters escaped: a user-controlled value that reaches
+    a log message must not be able to end the line and start a forged one. A traceback keeps its own
+    line breaks, since those are the interpreter's, not the user's.
+    """
+
+    def __init__(self):
+        super().__init__(TEXT_FORMAT)
+
+    def format(self, record):
+        safe = copy.copy(record)  # other handlers still get the original record
+        safe.msg = escape_control_characters(record.getMessage())
+        safe.args = None
+        return super().format(safe)
+
+
 def make_formatter(fmt):
-    return JsonFormatter() if fmt == "json" else logging.Formatter(TEXT_FORMAT)
+    return JsonFormatter() if fmt == "json" else TextFormatter()
 
 
 def configure_logging(level="INFO", fmt="text"):

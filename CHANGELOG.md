@@ -76,6 +76,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Dead-letter entries no longer carry task payloads.** The JSON in `dead_letter:<queue>` now has `task`, `id`, `args` (integer arguments only), `error` and `failed_at`: the `kwargs` key is gone, text arguments (a webhook task's title) are not stored, and `error` is the exception class plus the first 200 characters of its message on one line. The failure log line uses the same short form. A consumer reading `kwargs` from these entries must stop. The `scan_failed` audit row now records the error class in `reason`, not the backend's message.
 
+- **The text log format escapes control characters in the message** (a newline becomes the two characters `\n`), so a user-controlled value can no longer end a line and forge another. Tracebacks keep their line breaks, and the JSON format already escaped them. **The due-soon and overdue digests are sent at most once per user per day**: a redelivered beat task no longer sends the same digest twice.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
