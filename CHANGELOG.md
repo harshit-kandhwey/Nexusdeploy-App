@@ -60,6 +60,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
 
+- A `User-Agent` longer than 255 characters no longer fails a login or registration with a 500 on PostgreSQL (and loses the audit row of a failed attempt): the audit log keeps the first 255 characters.
+
 ## [0.1.0] - 2026-09-20
 
 Initial tagged baseline: the Flask project-management API extracted from Ephemeral-Deploy's `app/`, with CI (tests on Postgres, image builds) and pre-commit hooks green.

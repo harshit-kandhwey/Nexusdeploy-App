@@ -1,3 +1,5 @@
+from sqlalchemy.orm import validates
+
 from ..extensions import db
 from ..runtime.logs import current_trace_id
 from ..runtime.request_id import current_request_id
@@ -24,6 +26,12 @@ class AuditLog(db.Model):
     created_at = db.Column(UTCDateTime, default=utcnow, index=True)
 
     user = db.relationship("User")
+
+    @validates("user_agent")
+    def _fit_user_agent(self, _key, value):
+        """The client chooses this header, and PostgreSQL refuses a value longer than the column (a 500 at
+        commit that would also lose the audit row of a failed login). Every writer goes through here."""
+        return value[:255] if isinstance(value, str) else value
 
     def to_dict(self):
         return {
