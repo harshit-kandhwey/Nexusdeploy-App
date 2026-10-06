@@ -3,10 +3,14 @@ from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ...services import circuit_breaker
-from .base import StorageBackend, StorageError
+from .base import PRESIGN_SECONDS, StorageBackend, StorageError
 
 # Throttling answers mean the service is overloaded, so they count toward the breaker like a 5xx.
 _THROTTLING_CODES = {"SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded"}
+
+# Server-side encryption modes S3 accepts on upload. Opt-in: S3-compatible services may refuse the header,
+# and AWS encrypts new objects with SSE-S3 by default anyway; set STORAGE_S3_SSE to require a specific mode.
+_SSE_MODES = ("AES256", "aws:kms", "aws:kms:dsse")
 
 
 class _ClientRefusal(Exception):
@@ -37,7 +41,20 @@ class S3StorageBackend(StorageBackend):
     (see adapters/storage/__init__.py's factory), so a deployment that never
     selects it need not have boto3 importable."""
 
-    def __init__(self, bucket, region, endpoint_url=None, circuit_breaker_threshold=5, circuit_breaker_open_seconds=60):
+    def __init__(
+        self,
+        bucket,
+        region,
+        endpoint_url=None,
+        circuit_breaker_threshold=5,
+        circuit_breaker_open_seconds=60,
+        server_side_encryption=None,
+        kms_key_id=None,
+    ):
+        if server_side_encryption is not None and server_side_encryption not in _SSE_MODES:
+            raise ValueError(f"STORAGE_S3_SSE must be one of {', '.join(_SSE_MODES)}, got {server_side_encryption!r}")
+        self._sse = server_side_encryption
+        self._kms_key_id = kms_key_id
         self._bucket = bucket
         self._client = boto3.client("s3", region_name=region, endpoint_url=endpoint_url)
         self._cb_threshold = circuit_breaker_threshold
@@ -61,9 +78,13 @@ class S3StorageBackend(StorageBackend):
 
     def upload(self, key, fileobj, content_type=None):
         extra_args = {"ContentType": content_type} if content_type else {}
+        if self._sse:
+            extra_args["ServerSideEncryption"] = self._sse
+            if self._kms_key_id and self._sse.startswith("aws:kms"):
+                extra_args["SSEKMSKeyId"] = self._kms_key_id
         self._call(lambda: self._client.upload_fileobj(fileobj, self._bucket, key, ExtraArgs=extra_args))
 
-    def download_url(self, key, expires_in=3600):
+    def download_url(self, key, expires_in=PRESIGN_SECONDS):
         # Presigning is local signing only: no network call, so it stays outside the breaker.
         # A success here must not clear the failure count of real S3 calls.
         try:

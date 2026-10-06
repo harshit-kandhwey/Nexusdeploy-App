@@ -29,6 +29,8 @@ def _build(app):
             bucket=app.config["STORAGE_S3_BUCKET"],
             region=app.config["STORAGE_S3_REGION"],
             endpoint_url=app.config.get("S3_ENDPOINT_URL"),
+            server_side_encryption=app.config.get("STORAGE_S3_SSE"),
+            kms_key_id=app.config.get("STORAGE_S3_KMS_KEY_ID"),
             circuit_breaker_threshold=app.config["CIRCUIT_BREAKER_FAILURE_THRESHOLD"],
             circuit_breaker_open_seconds=app.config["CIRCUIT_BREAKER_OPEN_SECONDS"],
         )

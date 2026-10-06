@@ -99,6 +99,9 @@ class Config:
     STORAGE_LOCAL_ROOT = os.environ.get("STORAGE_LOCAL_ROOT") or "./var/storage"
     STORAGE_S3_REGION, STORAGE_S3_BUCKET = resolve_s3_settings(os.environ)
     S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL") or None
+    # Optional: ask S3 to encrypt each upload (AES256, aws:kms or aws:kms:dsse), with an explicit KMS key for aws:kms.
+    STORAGE_S3_SSE = os.environ.get("STORAGE_S3_SSE") or None
+    STORAGE_S3_KMS_KEY_ID = os.environ.get("STORAGE_S3_KMS_KEY_ID") or None
 
     # Email: EMAIL_BACKEND selects the adapter (src/adapters/email/). "console"
     # (the default) logs instead of sending, so dev and tests need no SMTP server.
