@@ -16,6 +16,18 @@ from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
 ERASED_EMAIL_DOMAIN = "erased.invalid"
+# What a profile update records in the audit log: who a user is and what they may do, never the password.
+AUDITED_PROFILE_FIELDS = (
+    "full_name",
+    "role",
+    "is_active",
+    "team_id",
+    "notify_email_on_assignment",
+    "notify_email_on_comment",
+    "notify_email_on_due_soon",
+    "notify_email_on_overdue",
+    "notify_email_on_mention",
+)
 
 
 def _detach_from_tasks(user):
@@ -183,6 +195,8 @@ def update_user(user_id):
     # admin's body is checked for role, is_active and team_id; for anyone else they are ignored.
     data = load_body(AdminUserUpdate if current_user.role == "admin" else UserUpdate, partial=True)
 
+    before = {field: getattr(user, field) for field in AUDITED_PROFILE_FIELDS}
+
     if "full_name" in data:
         user.full_name = data["full_name"]
 
@@ -257,6 +271,18 @@ def update_user(user_id):
                 _detach_from_tasks(user)
             user.team_id = team_id
 
+    changes = {f: {"old": old, "new": getattr(user, f)} for f, old in before.items() if getattr(user, f) != old}
+    if changes:
+        db.session.add(
+            AuditLog(
+                user_id=current_user.id,
+                action="updated",
+                entity_type="user",
+                entity_id=user.id,
+                changes=changes,
+                ip_address=request.remote_addr,
+            )
+        )
     db.session.commit()
     return jsonify(user.to_dict(include_email=True)), 200
 
@@ -270,7 +296,19 @@ def delete_user(user_id):
     conflict = _last_admin_conflict(user, user.role, False)
     if conflict:
         return conflict
+    was_active = user.is_active
     _set_active(user, False)
+    if was_active:
+        db.session.add(
+            AuditLog(
+                user_id=int(get_jwt_identity()),
+                action="deactivated",
+                entity_type="user",
+                entity_id=user.id,
+                changes={},
+                ip_address=request.remote_addr,
+            )
+        )
     db.session.commit()
     return jsonify({"message": "User deactivated"}), 200
 

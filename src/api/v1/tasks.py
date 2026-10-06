@@ -521,7 +521,11 @@ def update_task(task_id):
         task.labels = data["labels"]
 
     if "due_date" in data:
+        old_due = task.due_date.isoformat() if task.due_date else None
         task.due_date = data["due_date"]
+        new_due = task.due_date.isoformat() if task.due_date else None
+        if old_due != new_due:
+            changes["due_date"] = {"old": old_due, "new": new_due}
 
     if "parent_task_id" in data:
         changes["parent_task_id"] = {"old": task.parent_task_id, "new": data["parent_task_id"]}

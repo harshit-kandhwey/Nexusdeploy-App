@@ -52,6 +52,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Erasing a user now also makes their password unusable and ends every token and API key they hold**, including when the account was already deactivated. Content they created is still kept under the erased identity, as before.
 
+- **More mutations now write an audit row**: team create and update (old and new values), time entry create, user profile update (name, role, active, team and the notification preferences, old and new, never the password) and deactivation, and a task's `due_date` change (added to the task's `updated` row). `GET /projects/{id}/activity` and any consumer reading `audit_logs` will see the new `entity_type` values `team` and `time_entry` and the action `deactivated`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

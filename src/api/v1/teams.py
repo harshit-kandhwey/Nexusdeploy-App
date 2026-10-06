@@ -1,14 +1,28 @@
 from flask import jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import get_jwt_identity, jwt_required
 from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
+from ...models.audit_log import AuditLog
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
+
+
+def _audit(team, action, changes):
+    db.session.add(
+        AuditLog(
+            user_id=int(get_jwt_identity()),
+            action=action,
+            entity_type="team",
+            entity_id=team.id,
+            changes=changes,
+            ip_address=request.remote_addr,
+        )
+    )
 
 
 @api_v1.route("/teams", methods=["GET"])
@@ -121,10 +135,12 @@ def create_team():
     team = Team(name=data["name"], description=data["description"])
     db.session.add(team)
     try:
-        db.session.commit()
+        db.session.flush()  # assigns team.id and surfaces a duplicate name before the audit row is added
     except IntegrityError:
         db.session.rollback()
         return jsonify({"error": "Team name already exists"}), 409
+    _audit(team, "created", {"name": team.name})
+    db.session.commit()
     return jsonify(team.to_dict()), 201
 
 
@@ -144,13 +160,14 @@ def update_team(team_id):
             return jsonify({"error": "Team name already exists"}), 409
 
     # Update fields after validation passes
-    if "name" in data:
-        team.name = data["name"]
-    if "description" in data:
-        team.description = data["description"]
-    if "status" in data:
-        team.status = data["status"]
+    changes = {}
+    for field in ("name", "description", "status"):
+        if field in data and data[field] != getattr(team, field):
+            changes[field] = {"old": getattr(team, field), "new": data[field]}
+            setattr(team, field, data[field])
 
+    if changes:
+        _audit(team, "updated", changes)
     try:
         db.session.commit()
     except IntegrityError:

@@ -1,7 +1,8 @@
-from flask import jsonify
+from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
+from ...models.audit_log import AuditLog
 from ...models.task import Task
 from ...models.time_entry import TimeEntry
 from ...schemas import load_body
@@ -113,6 +114,17 @@ def create_time_entry(task_id):
 
     entry = TimeEntry(task_id=task.id, user_id=user.id, minutes=data["minutes"], note=data["note"])
     db.session.add(entry)
+    db.session.flush()  # assigns entry.id for the audit row
+    db.session.add(
+        AuditLog(
+            user_id=user.id,
+            action="created",
+            entity_type="time_entry",
+            entity_id=entry.id,
+            changes={"task_id": task.id, "minutes": entry.minutes},
+            ip_address=request.remote_addr,
+        )
+    )
     db.session.commit()
 
     return jsonify(entry.to_dict()), 201
