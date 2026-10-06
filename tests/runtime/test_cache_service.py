@@ -64,28 +64,6 @@ def test_delete_swallows_exception_and_returns_false(app):
     assert ok is False
 
 
-def test_invalidate_pattern_deletes_all_matching_keys(app):
-    """Guards the *keys unpacking specifically — delete(keys) instead of
-    delete(*keys) would pass a list where redis expects varargs."""
-    with app.app_context(), patch("src.extensions.redis_client") as mock_redis:
-        mock_redis.keys.return_value = [b"a", b"b"]
-        ok = CacheService.invalidate_pattern("prefix:*")
-    mock_redis.delete.assert_called_once_with(b"a", b"b")
-    assert ok is True
-
-
-def test_invalidate_pattern_no_keys_found_does_not_call_delete(app):
-    """Guards the `if keys:` branch itself — a test only checking "no
-    crash" would stay green even if this guard were deleted, since
-    redis.delete() with zero args is itself harmless."""
-    with app.app_context(), patch("src.extensions.redis_client") as mock_redis:
-        mock_redis.keys.return_value = []
-        CacheService.invalidate_pattern("prefix:*")
-    mock_redis.delete.assert_not_called()
-
-
-def test_invalidate_pattern_swallows_exception_and_returns_false(app):
-    with app.app_context(), patch("src.extensions.redis_client") as mock_redis:
-        mock_redis.keys.side_effect = Exception("boom")
-        ok = CacheService.invalidate_pattern("prefix:*")
-    assert ok is False
+def test_the_blocking_keys_scan_is_gone():
+    """invalidate_pattern used KEYS, which blocks Redis while it scans every key; nothing called it."""
+    assert not hasattr(CacheService, "invalidate_pattern")

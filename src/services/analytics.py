@@ -140,13 +140,21 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
     return {"team_id": team_id, "days": days, "series": series}
 
 
+def _is_current_burndown(snapshot):
+    """A cached burndown that ends today. One of another shape (written by an older build) is a miss, not a 500."""
+    try:
+        return snapshot["series"][-1]["date"] == utcnow().date().isoformat()
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
 def burndown_for_team(team_id, days=BURNDOWN_DEFAULT_DAYS):
     """The cached burndown snapshot for team_id at the default window, or a live computation
     for any other window or on a cache miss."""
     if days == BURNDOWN_DEFAULT_DAYS:
         cached = CacheService.get(f"{BURNDOWN_CACHE_KEY_PREFIX}{team_id}")
         # A snapshot cached before UTC midnight still ends yesterday; only one ending today is current.
-        if cached is not None and cached["series"][-1]["date"] == utcnow().date().isoformat():
+        if _is_current_burndown(cached):
             return cached
     return _compute_burndown(team_id, days)
 

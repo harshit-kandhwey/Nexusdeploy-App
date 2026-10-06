@@ -20,8 +20,11 @@ twice — no worse than not having this feature.
 
 import hashlib
 import json
+import logging
 
 from .. import extensions
+
+logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "idempotency"
 DEFAULT_TTL_SECONDS = 24 * 3600
@@ -87,4 +90,6 @@ def finish(user_id, route, idempotency_key, body, status, response_body, ttl_sec
     try:
         client.set(key, json.dumps(record), ex=ttl_seconds)
     except Exception:
-        pass
+        # The reservation stays unfinished, so a retry with this key runs the request again instead of
+        # replaying it. Worth knowing about; the key and body are left out of the log on purpose.
+        logger.exception("could not store the finished response for %s; a retry will run again", route)

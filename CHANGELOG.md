@@ -72,6 +72,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Attachment uploads are limited per user**: their attachments may total at most `ATTACHMENT_QUOTA_BYTES` (default 1 GiB; the next upload answers `413`) and they may upload `ATTACHMENT_UPLOADS_PER_HOUR` files an hour (default 60; `429`). A user who already holds more than the quota keeps what they have and cannot add more.
 
+- Smaller Redis fixes: the circuit breaker's failure counter and its expiry are set in one transaction (a failed expiry could leave a counter that never reset), a failed idempotency write is now logged, a cached burndown snapshot of an unexpected shape is recomputed instead of causing a 500, and the unused `CacheService.invalidate_pattern` (it used the blocking `KEYS` command) is removed.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

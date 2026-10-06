@@ -24,7 +24,7 @@ def test_the_cache_works_with_the_client_the_app_created(app):
         try:
             assert CacheService.set(key, {"a": 1}, expiration=30) is True
             assert CacheService.get(key) == {"a": 1}
-            assert CacheService.invalidate_pattern("test:n3:*") is True
+            assert CacheService.delete(key) is True
             assert CacheService.get(key) is None
         finally:
             extensions.redis_client.delete(key)

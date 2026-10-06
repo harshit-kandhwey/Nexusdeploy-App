@@ -45,8 +45,12 @@ def record_failure(name, threshold, open_seconds):
     try:
         r = _redis()
         fail_key = f"cb_fail:{name}"
-        failures = r.incr(fail_key)
-        r.expire(fail_key, open_seconds)
+        # One transaction: a counter without its TTL would never expire, and failures from weeks apart
+        # would add up to the threshold.
+        pipe = r.pipeline(transaction=True)
+        pipe.incr(fail_key)
+        pipe.expire(fail_key, open_seconds)
+        failures = pipe.execute()[0]
         if failures >= threshold:
             r.set(f"cb_open:{name}", "1", ex=open_seconds)
     except Exception:

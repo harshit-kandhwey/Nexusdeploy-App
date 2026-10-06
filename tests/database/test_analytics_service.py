@@ -330,3 +330,14 @@ def test_a_cached_burndown_that_ends_yesterday_is_not_served(app, team_with_a_bu
         served = analytics.burndown_for_team(team_id)
 
     assert served["series"][-1]["date"] == utcnow().date().isoformat()
+
+
+@pytest.mark.parametrize("bad", [{}, {"series": []}, {"series": "x"}, {"series": [{}]}, [], "text", 5])
+def test_a_cached_burndown_of_another_shape_is_a_miss_not_a_500(app, team_with_a_burndown_history, bad):
+    team_id = team_with_a_burndown_history["team_id"]
+    with app.app_context():
+        CacheService.set(f"{analytics.BURNDOWN_CACHE_KEY_PREFIX}{team_id}", bad, 600)
+
+        served = analytics.burndown_for_team(team_id)
+
+    assert len(served["series"]) == analytics.BURNDOWN_DEFAULT_DAYS  # recomputed live

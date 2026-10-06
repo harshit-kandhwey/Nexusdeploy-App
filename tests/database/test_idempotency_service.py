@@ -79,10 +79,13 @@ def test_finish_stores_status_and_body(app):
     assert kwargs["ex"] > 0
 
 
-def test_finish_swallows_a_redis_exception(app):
+def test_finish_swallows_a_redis_exception_but_logs_it(app, caplog):
     with app.app_context(), patch("src.services.idempotency.extensions") as mock_ext:
         mock_ext.redis_client.set.side_effect = Exception("boom")
-        finish(1, "POST /tasks", "k1", {"a": 1}, 201, {"id": 5})  # must not raise
+        finish(1, "POST /tasks", "secret-key-1", {"a": 1}, 201, {"id": 5})  # must not raise
+
+    assert "could not store the finished response for POST /tasks" in caplog.text
+    assert "secret-key-1" not in caplog.text
 
 
 def test_finish_with_no_redis_client_is_a_no_op(app):
