@@ -23,6 +23,7 @@ _SECURITY_SETTINGS = {
     "JWT_REFRESH_TOKEN_EXPIRES_SECONDS": ("refresh_seconds", 30 * 24 * 3600, 60, None),
     "REFRESH_REUSE_GRACE_SECONDS": ("refresh_reuse_grace", 10, 0, 300),
     "LOGIN_LOCKOUT_THRESHOLD": ("lockout_threshold", 5, 0, 100),
+    "LOGIN_LOCKOUT_NAME_THRESHOLD": ("lockout_name_threshold", 25, 0, 1000),
     "LOGIN_LOCKOUT_BASE_SECONDS": ("lockout_base", 60, 1, 3600),
     "LOGIN_LOCKOUT_MAX_SECONDS": ("lockout_max", 900, 1, 86400),
 }

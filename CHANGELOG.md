@@ -82,6 +82,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Password-reset links last 30 minutes by default** (`PASSWORD_RESET_TTL_SECONDS` was 3600) and the reset token's password fingerprint is 32 hex characters instead of 16, so reset links already in inboxes stop working at upgrade. **A verification token now works once**: `POST /auth/verify-email/confirm` answers `400` for a token whose address is already verified, where it used to repeat harmlessly. A client that confirms on page load must treat that `400` after a success as already verified.
 
+- **Login lockout is now per client address and username**, with a second, higher lock across all addresses. Five failures from one address lock only that address out of that name (`LOGIN_LOCKOUT_THRESHOLD`), so an attacker can no longer lock an account's owner out from elsewhere; `LOGIN_LOCKOUT_NAME_THRESHOLD` (new, default 25, 0 turns it off) failures for the same name from any addresses lock it for everyone, which still stops a guesser spreading attempts over many addresses. The Redis keys are new (`login_fail_ip:` and `login_lock_ip:` beside `login_fail:` and `login_lock:`), so counters in flight at upgrade start again.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

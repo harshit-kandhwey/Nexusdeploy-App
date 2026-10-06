@@ -207,6 +207,9 @@ def create_app(config_name):
     app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=security["refresh_seconds"])
     app.config["REFRESH_REUSE_GRACE_SECONDS"] = security["refresh_reuse_grace"]
     app.config["LOGIN_LOCKOUT_THRESHOLD"] = security["lockout_threshold"]
+    # A threshold of 0 turns lockout off, the name-wide lock included.
+    name_threshold = security["lockout_name_threshold"] if security["lockout_threshold"] else 0
+    app.config["LOGIN_LOCKOUT_NAME_THRESHOLD"] = name_threshold
     app.config["LOGIN_LOCKOUT_BASE_SECONDS"] = security["lockout_base"]
     app.config["LOGIN_LOCKOUT_MAX_SECONDS"] = security["lockout_max"]
 

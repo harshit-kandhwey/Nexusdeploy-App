@@ -172,7 +172,7 @@ def login():
 
     # Checked before the password: a correct guess after the lock starts must gain nothing.
     # The same for a real and an unknown username, so this does not reveal which exist.
-    locked_for = lockout.seconds_locked(name, current_app.logger)
+    locked_for = lockout.seconds_locked(name, request.remote_addr, current_app.logger)
     if locked_for:
         response = jsonify({"error": "Too many failed login attempts. Try again later.", "retry_after": locked_for})
         response.status_code = 429
@@ -202,7 +202,8 @@ def login():
         db.session.add(audit)
         newly_locked = lockout.register_failure(
             name,
-            config["LOGIN_LOCKOUT_THRESHOLD"],
+            request.remote_addr,
+            (config["LOGIN_LOCKOUT_THRESHOLD"], config["LOGIN_LOCKOUT_NAME_THRESHOLD"]),
             config["LOGIN_LOCKOUT_BASE_SECONDS"],
             config["LOGIN_LOCKOUT_MAX_SECONDS"],
             current_app.logger,
@@ -225,7 +226,7 @@ def login():
     if not user.is_active:
         return jsonify({"error": "Account is disabled"}), 403
 
-    lockout.reset(name, current_app.logger)
+    lockout.reset(name, request.remote_addr, current_app.logger)
 
     # Every login starts a token family; see services/sessions.py.
     claims = {"tv": user.token_version, "fid": sessions.new_family_id()}
@@ -494,7 +495,7 @@ def confirm_password_reset():
         )
     )
     db.session.commit()
-    lockout.reset(lockout.name_key(user.username), current_app.logger)
+    lockout.reset(lockout.name_key(user.username), request.remote_addr, current_app.logger)
     return jsonify({"message": "Password changed"}), 200
 
 

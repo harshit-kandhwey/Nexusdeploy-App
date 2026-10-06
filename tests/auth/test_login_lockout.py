@@ -13,11 +13,15 @@ from src.models.audit_log import AuditLog
 
 NAMES = ("testuser", "nobody", "ghost", "other")
 GOOD = {"username": "testuser", "password": "password123"}
+LOCAL = "127.0.0.1"  # the test client's address
+OTHER_ADDRESSES = [f"203.0.113.{n}" for n in range(1, 31)]
 
 
 def _wipe():
     for name in NAMES:
         extensions.redis_client.delete(f"login_fail:{name}", f"login_lock:{name}")
+        for address in [LOCAL, *OTHER_ADDRESSES]:
+            extensions.redis_client.delete(f"login_fail_ip:{address}:{name}", f"login_lock_ip:{address}:{name}")
 
 
 @pytest.fixture
@@ -39,7 +43,8 @@ def _fail(client, username="testuser", password="wrong-password"):
 
 
 def _lock_ttl(username="testuser"):
-    return extensions.redis_client.ttl(f"login_lock:{username}")
+    """The per-address lock of the test client's own address."""
+    return extensions.redis_client.ttl(f"login_lock_ip:{LOCAL}:{username}")
 
 
 # ── the lock ─────────────────────────────────────────────────────────────────
@@ -118,7 +123,7 @@ def test_a_success_clears_the_count(lockout_on, client, auth_headers):
 
 
 def _expire_the_lock(username="testuser"):
-    extensions.redis_client.delete(f"login_lock:{username}")
+    extensions.redis_client.delete(f"login_lock_ip:{LOCAL}:{username}", f"login_lock:{username}")
 
 
 def test_each_further_failure_doubles_the_lock_up_to_the_cap(lockout_on, client, auth_headers):
@@ -217,3 +222,62 @@ def test_a_redis_failure_does_not_block_logins(lockout_on, client, auth_headers)
 
     assert good.status_code == 200
     assert bad.status_code == 401
+
+
+# ── per address and username ───────────────────────────────────────────────
+
+
+def _from(client, address, password="wrong-password", username="testuser"):
+    return client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": password},
+        environ_base={"REMOTE_ADDR": address},
+    )
+
+
+def test_an_attacker_cannot_lock_the_owner_out_from_another_address(lockout_on, client, auth_headers):
+    for _ in range(5):
+        assert _from(client, "203.0.113.1").status_code == 401
+    assert _from(client, "203.0.113.1", "password123").status_code == 429  # the attacker's own address is locked
+
+    owner = _from(client, "203.0.113.2", "password123")
+
+    assert owner.status_code == 200
+
+
+def test_failures_from_one_address_do_not_set_the_name_wide_lock(lockout_on, client, auth_headers):
+    for _ in range(5):
+        _from(client, "203.0.113.1")
+
+    assert extensions.redis_client.exists("login_lock:testuser") == 0
+    assert extensions.redis_client.exists("login_lock_ip:203.0.113.1:testuser") == 1
+
+
+def test_many_addresses_together_still_lock_the_name_for_everyone(lockout_on, client, auth_headers):
+    """A guesser spreading attempts thin (4 each, below the per-address lock) hits the name-wide limit."""
+    for address in OTHER_ADDRESSES[:25]:
+        assert _from(client, address).status_code == 401
+        assert extensions.redis_client.exists(f"login_lock_ip:{address}:testuser") == 0
+
+    assert _from(client, "203.0.113.30", "password123").status_code == 429
+
+
+def test_a_success_clears_the_callers_pair_and_the_name(lockout_on, client, auth_headers):
+    for _ in range(4):
+        _from(client, "203.0.113.3")
+    assert _from(client, "203.0.113.3", "password123").status_code == 200
+
+    assert extensions.redis_client.exists("login_fail_ip:203.0.113.3:testuser") == 0
+    assert extensions.redis_client.exists("login_fail:testuser") == 0
+
+
+def test_the_name_wide_threshold_is_configurable_and_zero_turns_it_off():
+    options, errors = parse_security_options({})
+    assert options["lockout_name_threshold"] == 25 and not errors
+    assert parse_security_options({"LOGIN_LOCKOUT_NAME_THRESHOLD": "0"})[0]["lockout_name_threshold"] == 0
+    for bad in ("-1", "1001", "x"):
+        assert parse_security_options({"LOGIN_LOCKOUT_NAME_THRESHOLD": bad})[1], bad
+
+
+def test_lockout_off_also_turns_the_name_wide_lock_off(client, auth_headers):
+    assert client.application.config["LOGIN_LOCKOUT_NAME_THRESHOLD"] == 0  # the test config has lockout off
