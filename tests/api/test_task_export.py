@@ -142,14 +142,25 @@ def test_a_row_for_another_teams_project_is_access_denied(client, world):
     assert r.json["errors"][0]["error"] == "Access denied"
 
 
-def test_an_unknown_project_id_is_a_row_level_error(client, world):
+def test_an_unknown_project_id_is_a_row_level_error_for_an_admin(client, world):
+    file_field = _csv_file([{"title": "T", "project_id": "999999"}], ["title", "project_id"])
+    r = client.post(
+        "/api/v1/tasks/import", headers=world["admin"], data={"file": file_field}, content_type="multipart/form-data"
+    )
+
+    assert r.status_code == 200
+    assert r.json["created_count"] == 0 and "does not exist" in r.json["errors"][0]["error"]
+
+
+def test_an_unknown_project_id_reads_as_access_denied_for_a_non_admin(client, world):
+    """The same row error as another team's project, so a developer cannot probe which ids exist."""
     file_field = _csv_file([{"title": "T", "project_id": "999999"}], ["title", "project_id"])
     r = client.post(
         "/api/v1/tasks/import", headers=world["dev"], data={"file": file_field}, content_type="multipart/form-data"
     )
 
     assert r.status_code == 200
-    assert r.json["created_count"] == 0 and "does not exist" in r.json["errors"][0]["error"]
+    assert r.json["created_count"] == 0 and r.json["errors"][0]["error"] == "Access denied"
 
 
 def test_too_many_rows_is_400(client, world):

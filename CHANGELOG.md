@@ -54,6 +54,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **More mutations now write an audit row**: team create and update (old and new values), time entry create, user profile update (name, role, active, team and the notification preferences, old and new, never the password) and deactivation, and a task's `due_date` change (added to the task's `updated` row). `GET /projects/{id}/activity` and any consumer reading `audit_logs` will see the new `entity_type` values `team` and `time_entry` and the action `deactivated`.
 
+- **Creating under an id you may not use now answers the same whether the id exists or not.** For a manager or developer, `POST /projects` with an unknown or another team's `team_id`, `POST /tasks` with an unknown or another team's `project_id`, and an import row with an unknown or another team's `project_id` all answer `403 Access denied` (a row error `Access denied` for an import), where an unknown id used to answer `400 ... does not exist`. An admin still gets the `400`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

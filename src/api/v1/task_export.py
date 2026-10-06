@@ -185,12 +185,13 @@ def import_tasks():
         if project_id not in project_cache:
             project_cache[project_id] = db.session.get(Project, project_id)
         project = project_cache[project_id]
+        # A project that does not exist reads the same as one on another team, so row errors
+        # do not reveal which project ids exist.
+        if user.role != "admin" and (project is None or not user.team or project.team_id != user.team.id):
+            errors.append({"row": line_number, "error": "Access denied"})
+            continue
         if project is None:
             errors.append({"row": line_number, "error": f"project_id {project_id} does not exist"})
-            continue
-
-        if user.role != "admin" and (not user.team or project.team_id != user.team.id):
-            errors.append({"row": line_number, "error": "Access denied"})
             continue
 
         assignee_id = None

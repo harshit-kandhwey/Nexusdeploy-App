@@ -160,15 +160,16 @@ def create_project():
             return jsonify(cached_body), cached_status
 
     data = load_body(ProjectCreate)
+    # role_required gate-kept admin/manager, but a manager may only create
+    # projects for their own team — otherwise a manager of one team can seed
+    # projects into another team. Decided on the id alone, before the team is looked up, so a
+    # team that does not exist answers the same 403 as one that does (no probing of team ids).
+    if user.role != "admin" and (not user.team or data["team_id"] != user.team.id):
+        return jsonify({"error": "Access denied"}), 403
+
     # An unknown team_id would otherwise reach the DB as a foreign-key
     # violation, an IntegrityError and a 500 rather than a 400.
     team = resolve_entity(db.session, Team, data["team_id"], "team_id")
-
-    # role_required gate-kept admin/manager, but a manager may only create
-    # projects for their own team — otherwise a manager of one team can seed
-    # projects into another team.
-    if user.role != "admin" and (not user.team or team.id != user.team.id):
-        return jsonify({"error": "Access denied"}), 403
 
     project = Project(
         name=data["name"],

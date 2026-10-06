@@ -352,13 +352,15 @@ def create_task():
             return jsonify(cached_body), cached_status
 
     data = load_body(TaskCreate)
-    # Resolved after the shape is valid: an unknown id would otherwise reach the database as
-    # a foreign-key violation (500) instead of a 400.
-    project = resolve_entity(db.session, Project, data["project_id"], "project_id")
     # Access is decided before any other reference is resolved: otherwise a caller outside the
-    # team could infer another team's assignee or parent-task structure from differing 400s.
-    if user.role != "admin" and (not user.team or project.team_id != user.team.id):
+    # team could infer another team's projects, assignees or parent tasks from differing 400s.
+    # A project that does not exist answers the same 403 as one on another team.
+    project = db.session.get(Project, data["project_id"])
+    if user.role != "admin" and (project is None or not user.team or project.team_id != user.team.id):
         return jsonify({"error": "Access denied"}), 403
+    # Resolved after the shape is valid: an unknown id would otherwise reach the database as
+    # a foreign-key violation (500) instead of a 400 (reachable here by an admin only).
+    project = project or resolve_entity(db.session, Project, data["project_id"], "project_id")
 
     assignee_id = None
     if data.get("assignee_id") is not None:

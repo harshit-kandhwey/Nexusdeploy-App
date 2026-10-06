@@ -87,11 +87,11 @@ def test_list_tasks_non_numeric_filter(client, auth_headers, param):
 # An unknown id reaches the DB as an IntegrityError (FK violation).
 
 
-def test_create_task_nonexistent_project(client, auth_headers):
+def test_create_task_nonexistent_project(client, admin_headers):
     response = client.post(
         "/api/v1/tasks",
         json={"title": "T", "project_id": 99999},
-        headers=auth_headers,
+        headers=admin_headers,
     )
     assert response.status_code == 400
     assert "project_id" in response.json["error"]
@@ -107,11 +107,11 @@ def test_create_task_nonexistent_assignee(client, auth_headers, task_id):
     assert "assignee_id" in response.json["error"]
 
 
-def test_create_project_nonexistent_team(client, manager_headers):
+def test_create_project_nonexistent_team(client, admin_headers):
     response = client.post(
         "/api/v1/projects",
         json={"name": "P", "team_id": 99999},
-        headers=manager_headers,
+        headers=admin_headers,
     )
     assert response.status_code == 400
     assert "team_id" in response.json["error"]
