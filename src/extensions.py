@@ -94,10 +94,35 @@ def dead_letter_key():
     return queue_metrics.dead_letter_key(celery.conf.task_default_queue or "celery")
 
 
+DEAD_LETTER_ERROR_CHARS = 200
+
+
+def describe_error(exc):
+    """
+    The exception class and the start of its message, on one line. A message can carry a connection string,
+    a storage key or a task title, and a dead-letter list or a log line is read by more people than the
+    request was, so only the first DEAD_LETTER_ERROR_CHARS characters are kept.
+    """
+    message = " ".join(str(exc).split())
+    if len(message) > DEAD_LETTER_ERROR_CHARS:
+        message = message[:DEAD_LETTER_ERROR_CHARS] + "..."
+    return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+
+
+def _ids_only(args):
+    """The integer arguments (the ids a task is called with); text and structures are not copied."""
+    return [a for a in args or () if isinstance(a, int) and not isinstance(a, bool)]
+
+
 def record_dead_letter(task_name, task_id, args, kwargs, exc):
-    """Append a failed task to a capped Redis list; never raises."""
+    """
+    Append a failed task to a capped Redis list; never raises. The entry holds the task name and id, the
+    integer arguments and a short description of the error: not the keyword arguments or text arguments
+    (a webhook task carries a task title), which stay out of Redis. `kwargs` is accepted for the caller's
+    signature and deliberately not stored.
+    """
     logger = logging.getLogger(__name__)
-    logger.error("Task %s[%s] failed permanently: %s: %s", task_name, task_id, type(exc).__name__, exc)
+    logger.error("Task %s[%s] failed permanently: %s", task_name, task_id, describe_error(exc))
     if redis_client is None:
         return
     try:
@@ -105,9 +130,8 @@ def record_dead_letter(task_name, task_id, args, kwargs, exc):
             {
                 "task": task_name,
                 "id": task_id,
-                "args": args,
-                "kwargs": kwargs,
-                "error": f"{type(exc).__name__}: {exc}",
+                "args": _ids_only(args),
+                "error": describe_error(exc),
                 "failed_at": datetime.now(timezone.utc).isoformat(),
             },
             default=str,

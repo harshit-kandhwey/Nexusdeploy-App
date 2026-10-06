@@ -137,3 +137,13 @@ def test_a_redelivered_scan_keeps_an_infected_verdict(app, attachment):
 
         assert mock_get_scan.return_value.scan.call_count == 0
         assert db.session.get(Attachment, attachment).scan_status == "infected"
+
+
+def test_the_scan_failed_audit_row_holds_the_error_class_not_its_message(app, attachment):
+    with app.app_context(), patch("src.tasks.scan_tasks.get_scan_backend") as mock_get_scan:
+        mock_get_scan.return_value.scan.side_effect = ScanError("clamd at 10.1.2.3:3310 refused attachments/9/x")
+
+        scan_attachment.apply(args=[attachment], throw=False)
+
+        entry = AuditLog.query.filter_by(entity_type="attachment", action="scan_failed").first()
+        assert entry.changes == {"scan_status": "error", "reason": "ScanError"}

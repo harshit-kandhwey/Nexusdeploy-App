@@ -74,6 +74,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - Smaller Redis fixes: the circuit breaker's failure counter and its expiry are set in one transaction (a failed expiry could leave a counter that never reset), a failed idempotency write is now logged, a cached burndown snapshot of an unexpected shape is recomputed instead of causing a 500, and the unused `CacheService.invalidate_pattern` (it used the blocking `KEYS` command) is removed.
 
+- **Dead-letter entries no longer carry task payloads.** The JSON in `dead_letter:<queue>` now has `task`, `id`, `args` (integer arguments only), `error` and `failed_at`: the `kwargs` key is gone, text arguments (a webhook task's title) are not stored, and `error` is the exception class plus the first 200 characters of its message on one line. The failure log line uses the same short form. A consumer reading `kwargs` from these entries must stop. The `scan_failed` audit row now records the error class in `reason`, not the backend's message.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

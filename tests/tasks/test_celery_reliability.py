@@ -161,3 +161,36 @@ def test_dead_letter_list_is_capped_on_real_redis(app):
         assert newest["id"] == f"id-{DEAD_LETTER_LIMIT + 4}"
     finally:
         extensions.redis_client.delete(key)
+
+
+def _recorded(args, kwargs, exc):
+    with patch("src.extensions.redis_client") as fake:
+        record_dead_letter("tasks.deliver_webhook", "id-1", args, kwargs, exc)
+    return json.loads(fake.lpush.call_args.args[1])
+
+
+def test_a_dead_letter_keeps_ids_but_not_text_or_keyword_arguments():
+    body = _recorded(
+        ["task.assigned", {"title": "Secret launch plan"}, 7, True, 2.5, 9],
+        {"title": "Secret launch plan", "token": "t0ken"},
+        ValueError("x"),
+    )
+
+    assert body["args"] == [7, 9]
+    assert "kwargs" not in body
+    assert "Secret launch plan" not in json.dumps(body) and "t0ken" not in json.dumps(body)
+
+
+def test_a_dead_letter_error_is_one_short_line():
+    long_message = "postgresql://user:hunter2@db/prod refused\n" + "x" * 500
+    body = _recorded([], {}, RuntimeError(long_message))
+
+    assert body["error"].startswith("RuntimeError: postgresql://")
+    assert "\n" not in body["error"] and len(body["error"]) < 230 and body["error"].endswith("...")
+
+
+def test_the_failure_log_line_is_the_same_short_description(caplog):
+    with patch("src.extensions.redis_client"):
+        record_dead_letter("t", "id-1", [], {}, RuntimeError("y" * 500))
+
+    assert "y" * 300 not in caplog.text and "failed permanently: RuntimeError: " in caplog.text

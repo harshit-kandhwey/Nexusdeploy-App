@@ -55,7 +55,8 @@ def scan_attachment(self, attachment_id):
                     action="scan_failed",
                     entity_type="attachment",
                     entity_id=attachment.id,
-                    changes={"scan_status": "error", "reason": str(exc)},
+                    # The class only: the message can carry a storage key or an endpoint address from the backend.
+                    changes={"scan_status": "error", "reason": type(exc).__name__},
                 )
             )
             db.session.commit()
