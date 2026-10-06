@@ -117,3 +117,27 @@ def test_a_key_made_before_a_password_change_stops_working(client, auth_headers)
     assert client.put(f"/api/v1/users/{me}", headers=auth_headers, json=body).status_code == 200
 
     assert client.get("/api/v1/search?q=anything", headers={"X-Api-Key": plaintext}).status_code == 401
+
+
+def test_the_eleventh_active_key_is_409(client, auth_headers):
+    for n in range(10):
+        assert client.post("/api/v1/api-keys", headers=auth_headers, json={"name": f"k{n}"}).status_code == 201
+
+    r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "one too many"})
+
+    assert r.status_code == 409
+    assert "10" in r.json["error"]
+
+
+def test_revoking_a_key_frees_a_slot(client, auth_headers):
+    ids = [client.post("/api/v1/api-keys", headers=auth_headers, json={"name": f"k{n}"}).json["id"] for n in range(10)]
+    assert client.delete(f"/api/v1/api-keys/{ids[0]}", headers=auth_headers).status_code == 200
+
+    assert client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "again"}).status_code == 201
+
+
+def test_the_cap_is_per_user(client, auth_headers, admin_headers):
+    for n in range(10):
+        client.post("/api/v1/api-keys", headers=auth_headers, json={"name": f"k{n}"})
+
+    assert client.post("/api/v1/api-keys", headers=admin_headers, json={"name": "mine"}).status_code == 201

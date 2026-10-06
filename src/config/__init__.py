@@ -140,6 +140,8 @@ class Config:
     # than API_KEY_MAX_DAYS.
     API_KEY_DEFAULT_DAYS = int(os.environ.get("API_KEY_DEFAULT_DAYS") or 90)
     API_KEY_MAX_DAYS = int(os.environ.get("API_KEY_MAX_DAYS") or 365)
+    # Most keys one user may hold at once (not revoked, not expired); the next create is a 409.
+    API_KEY_MAX_ACTIVE = int(os.environ.get("API_KEY_MAX_ACTIVE") or 10)
 
     # Password reset and email verification (services/account_tokens.py). The URL settings are
     # optional templates with a {token} placeholder pointing at the front end's page; unset, the

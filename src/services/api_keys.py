@@ -11,6 +11,7 @@ hash. A leaked database backup does not leak usable keys.
 
 import hashlib
 import secrets
+from datetime import timedelta
 
 from flask import current_app
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,6 +21,7 @@ from ..models.api_key import ApiKey
 from ..models.types import utcnow
 
 KEY_PREFIX = "ndk_"  # identifies a Nexusdeploy key at a glance in logs and secret scanners
+LAST_USED_STAMP_SECONDS = 300  # last_used_at is at most this stale; one write per key per 5 minutes
 
 
 def generate_key():
@@ -49,7 +51,7 @@ def resolve_api_key(plaintext):
     key = ApiKey.query.filter_by(key_hash=hash_key(plaintext), revoked_at=None).first()
     if key is not None and not _usable(key):
         return None
-    if key is not None:
+    if key is not None and _stamp_is_due(key):
         key.last_used_at = utcnow()
         try:
             db.session.commit()
@@ -58,3 +60,17 @@ def resolve_api_key(plaintext):
             db.session.rollback()
             current_app.logger.exception("api key last_used_at stamp failed; request continues")
     return key
+
+
+def _stamp_is_due(key):
+    """A busy integration would otherwise write the same row on every request."""
+    return key.last_used_at is None or utcnow() - key.last_used_at >= timedelta(seconds=LAST_USED_STAMP_SECONDS)
+
+
+def active_key_count(user_id):
+    """Keys the user could still authenticate with: not revoked and not expired (no expiry counts as live)."""
+    return (
+        ApiKey.query.filter(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None))
+        .filter(db.or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > utcnow()))
+        .count()
+    )

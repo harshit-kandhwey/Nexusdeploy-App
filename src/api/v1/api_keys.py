@@ -6,9 +6,10 @@ from flask_jwt_extended import jwt_required
 from ...extensions import db
 from ...models.api_key import ApiKey
 from ...models.types import utcnow
+from ...models.user import User
 from ...schemas import load_body
 from ...schemas.api_keys import ApiKeyCreate
-from ...services.api_keys import generate_key, hash_key
+from ...services.api_keys import active_key_count, generate_key, hash_key
 from ...utils.decorators import get_current_user_or_401, not_found
 from ...utils.validation import ValidationError
 from . import api_v1
@@ -43,6 +44,8 @@ def create_api_key():
     responses:
       201:
         description: The key was created; "key" is shown only in this response
+      409:
+        description: The caller already holds the maximum number of active keys
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -55,6 +58,12 @@ def create_api_key():
     maximum = current_app.config["API_KEY_MAX_DAYS"]
     if not 1 <= days <= maximum:
         raise ValidationError(f"expires_in_days must be between 1 and {maximum}")
+
+    # Lock the owner's row so two simultaneous creates cannot both pass the count (no-op on SQLite).
+    db.session.execute(db.select(User.id).where(User.id == user.id).with_for_update())
+    limit = current_app.config["API_KEY_MAX_ACTIVE"]
+    if active_key_count(user.id) >= limit:
+        return jsonify({"error": f"You already have {limit} active API keys; revoke one first"}), 409
     plaintext = generate_key()
 
     key = ApiKey(

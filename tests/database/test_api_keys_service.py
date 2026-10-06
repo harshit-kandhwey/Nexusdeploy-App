@@ -113,3 +113,36 @@ def test_a_key_stops_working_when_its_owners_token_version_moves_on(app, owner):
         user.token_version += 1
         db.session.commit()
         assert resolve_api_key(plaintext) is None
+
+
+def test_an_expired_or_revoked_key_does_not_count_towards_the_cap(app, owner):
+    from src.services.api_keys import active_key_count
+
+    with app.app_context():
+        _key_for(owner)
+        _key_for(owner, expires_at=None)
+        _key_for(owner, expires_at=utcnow() - timedelta(seconds=1))
+        _key_for(owner, revoked_at=utcnow())
+
+        assert active_key_count(owner) == 2
+
+
+def test_last_used_is_stamped_once_then_not_again_inside_five_minutes(app, owner):
+    with app.app_context():
+        plaintext = _key_for(owner)
+        key = resolve_api_key(plaintext)
+        first = key.last_used_at
+        assert first is not None
+
+        resolve_api_key(plaintext)
+
+        assert db.session.get(ApiKey, key.id).last_used_at == first
+
+
+def test_last_used_is_stamped_again_after_five_minutes(app, owner):
+    with app.app_context():
+        plaintext = _key_for(owner, last_used_at=utcnow() - timedelta(minutes=6))
+
+        key = resolve_api_key(plaintext)
+
+        assert utcnow() - key.last_used_at < timedelta(minutes=1)
