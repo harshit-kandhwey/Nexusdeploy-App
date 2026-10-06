@@ -1,10 +1,13 @@
 """G6: API key generation, hashing and resolution."""
 
+from datetime import timedelta
+
 import pytest
 
 from src.extensions import db
 from src.models.api_key import ApiKey
 from src.models.team import Team
+from src.models.types import utcnow
 from src.models.user import User
 from src.services.api_keys import KEY_PREFIX, generate_key, hash_key, resolve_api_key
 
@@ -75,4 +78,38 @@ def test_a_revoked_key_does_not_resolve(app, owner):
         key.revoked_at = utcnow()
         db.session.commit()
 
+        assert resolve_api_key(plaintext) is None
+
+
+def _key_for(user_id, **fields):
+    plaintext = generate_key()
+    with_defaults = {"owner_token_version": 0, "expires_at": utcnow() + timedelta(days=30), **fields}
+    db.session.add(ApiKey(user_id=user_id, name="k", key_hash=hash_key(plaintext), **with_defaults))
+    db.session.commit()
+    return plaintext
+
+
+def test_an_unexpired_key_resolves(app, owner):
+    with app.app_context():
+        assert resolve_api_key(_key_for(owner)) is not None
+
+
+def test_an_expired_key_does_not_resolve(app, owner):
+    with app.app_context():
+        assert resolve_api_key(_key_for(owner, expires_at=utcnow() - timedelta(seconds=1))) is None
+
+
+def test_a_key_with_no_expiry_still_resolves(app, owner):
+    """Rows written by an instance that predates the column have no expiry: they keep working."""
+    with app.app_context():
+        assert resolve_api_key(_key_for(owner, expires_at=None)) is not None
+
+
+def test_a_key_stops_working_when_its_owners_token_version_moves_on(app, owner):
+    """A password change or a deactivation bumps token_version: keys made before it are dead."""
+    with app.app_context():
+        plaintext = _key_for(owner)
+        user = db.session.get(User, owner)
+        user.token_version += 1
+        db.session.commit()
         assert resolve_api_key(plaintext) is None

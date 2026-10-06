@@ -46,6 +46,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **`PUT /users/{id}` with `password` now needs `current_password` when you change your own** (`400` if missing or wrong). An admin setting another admin's password gets `403` and must use the reset email; an admin setting a non-admin's password is audited as `password_set`. Clients that change a password must send `current_password`.
 
+- **API keys expire and follow their owner's sessions.** A new key expires after `API_KEY_DEFAULT_DAYS` (90) unless `expires_in_days` asks for less (max `API_KEY_MAX_DAYS`, 365), and stops working when its owner changes their password or is deactivated. Migration `c2e6a4b8f1d3` gives every live key 90 days from the migration and its owner's current token version, so existing integrations keep working for 90 days; tell their holders to issue replacements. A key written by an old instance during a rolling deploy has no expiry and is refused once its owner's token version is above 0.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

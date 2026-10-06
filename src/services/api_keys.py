@@ -1,8 +1,9 @@
 """
 G6: scoped API keys. A key authenticates a request the way a JWT access token does, but is
-long-lived (no expiry, revoked by the holder) and carries a single scope — today, only "read"
-(GET only). Meant for a server-to-server integration (a reporting job, a sync script), not a
-person: there is no login flow for a key, only creation by an already-authenticated user.
+long-lived (it expires after a configured time, the holder can revoke it, and its owner's password
+change or deactivation ends it) and carries a single scope — today, only "read" (GET only). Meant
+for a server-to-server integration (a reporting job, a sync script), not a person: there is no
+login flow for a key, only creation by an already-authenticated user.
 
 The plaintext key is shown exactly once, at creation, and never stored — only its SHA-256
 hash. A leaked database backup does not leak usable keys.
@@ -30,6 +31,13 @@ def hash_key(plaintext):
     return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
+def _usable(key):
+    """Not expired, and made since the owner's token_version last moved (a password change or deactivation)."""
+    if key.expires_at is not None and key.expires_at <= utcnow():
+        return False
+    return key.user is not None and key.owner_token_version == key.user.token_version
+
+
 def resolve_api_key(plaintext):
     """
     The active (not revoked) ApiKey for plaintext, or None if it is missing, malformed, unknown
@@ -39,6 +47,8 @@ def resolve_api_key(plaintext):
     if not plaintext or not plaintext.startswith(KEY_PREFIX):
         return None
     key = ApiKey.query.filter_by(key_hash=hash_key(plaintext), revoked_at=None).first()
+    if key is not None and not _usable(key):
+        return None
     if key is not None:
         key.last_used_at = utcnow()
         try:

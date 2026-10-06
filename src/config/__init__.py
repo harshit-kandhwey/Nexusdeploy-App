@@ -136,6 +136,11 @@ class Config:
     NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)
     ATTACHMENT_SCAN_TIMEOUT_MINUTES = int(os.environ.get("ATTACHMENT_SCAN_TIMEOUT_MINUTES") or 60)
 
+    # API keys (services/api_keys.py): a new key lives API_KEY_DEFAULT_DAYS unless it asks for less, never more
+    # than API_KEY_MAX_DAYS.
+    API_KEY_DEFAULT_DAYS = int(os.environ.get("API_KEY_DEFAULT_DAYS") or 90)
+    API_KEY_MAX_DAYS = int(os.environ.get("API_KEY_MAX_DAYS") or 365)
+
     # Password reset and email verification (services/account_tokens.py). The URL settings are
     # optional templates with a {token} placeholder pointing at the front end's page; unset, the
     # email carries the bare token.

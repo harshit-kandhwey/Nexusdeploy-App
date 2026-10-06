@@ -1,4 +1,6 @@
-from flask import jsonify
+from datetime import timedelta
+
+from flask import current_app, jsonify
 from flask_jwt_extended import jwt_required
 
 from ...extensions import db
@@ -8,6 +10,7 @@ from ...schemas import load_body
 from ...schemas.api_keys import ApiKeyCreate
 from ...services.api_keys import generate_key, hash_key
 from ...utils.decorators import get_current_user_or_401, not_found
+from ...utils.validation import ValidationError
 from . import api_v1
 
 
@@ -46,9 +49,22 @@ def create_api_key():
         return error_response
 
     data = load_body(ApiKeyCreate)
+    days = data["expires_in_days"]
+    if days is None:
+        days = current_app.config["API_KEY_DEFAULT_DAYS"]
+    maximum = current_app.config["API_KEY_MAX_DAYS"]
+    if not 1 <= days <= maximum:
+        raise ValidationError(f"expires_in_days must be between 1 and {maximum}")
     plaintext = generate_key()
 
-    key = ApiKey(user_id=user.id, name=data["name"], scope=data["scope"], key_hash=hash_key(plaintext))
+    key = ApiKey(
+        user_id=user.id,
+        name=data["name"],
+        scope=data["scope"],
+        key_hash=hash_key(plaintext),
+        expires_at=utcnow() + timedelta(days=days),
+        owner_token_version=user.token_version,
+    )
     db.session.add(key)
     db.session.commit()
 

@@ -84,3 +84,36 @@ def test_a_revoked_key_is_never_returned_by_resolve(app, client, auth_headers):
 
     with app.app_context():
         assert resolve_api_key(created["key"]) is None
+
+
+def _days_until(expires_at):
+    from datetime import datetime, timezone
+
+    return (datetime.fromisoformat(expires_at) - datetime.now(timezone.utc)).total_seconds() / 86400
+
+
+def test_a_new_key_expires_in_90_days_by_default(client, auth_headers):
+    r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k"})
+    assert 89.9 < _days_until(r.json["expires_at"]) < 90.1
+
+
+def test_a_key_can_ask_for_a_shorter_life(client, auth_headers):
+    r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k", "expires_in_days": 7})
+    assert 6.9 < _days_until(r.json["expires_at"]) < 7.1
+
+
+def test_a_life_longer_than_the_maximum_or_not_positive_is_400(client, auth_headers):
+    for days in (366, 0, -1):
+        r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k", "expires_in_days": days})
+        assert r.status_code == 400, days
+
+
+def test_a_key_made_before_a_password_change_stops_working(client, auth_headers):
+    plaintext = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k"}).json["key"]
+    assert client.get("/api/v1/search?q=anything", headers={"X-Api-Key": plaintext}).status_code == 200
+
+    me = client.get("/api/v1/auth/me", headers=auth_headers).json["id"]
+    body = {"current_password": "password123", "password": "a-brand-new-pass-1"}
+    assert client.put(f"/api/v1/users/{me}", headers=auth_headers, json=body).status_code == 200
+
+    assert client.get("/api/v1/search?q=anything", headers={"X-Api-Key": plaintext}).status_code == 401

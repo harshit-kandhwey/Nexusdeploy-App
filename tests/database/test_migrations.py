@@ -97,3 +97,39 @@ def test_models_match_migrations(migration_app):
         diff = compare_metadata(MigrationContext.configure(conn), db.metadata)
 
     assert diff == []
+
+
+API_KEYS_BEFORE_EXPIRY = "4ee6a65c260c"
+
+
+def test_upgrade_gives_existing_api_keys_an_expiry_and_their_owners_token_version(migration_app):
+    """Live keys get 90 days and their owner's token version; a revoked key keeps no expiry."""
+    upgrade(revision=API_KEYS_BEFORE_EXPIRY)
+    columns = {c["name"] for c in inspect(db.engine).get_columns("api_keys")}
+    assert not {"expires_at", "owner_token_version"} & columns
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (email, username, password_hash, full_name, role, is_active, token_version,"
+                " created_at, updated_at) VALUES ('k@example.com', 'keyuser', 'x', 'K', 'developer', :active, 3,"
+                " :now, :now)"
+            ),
+            {"active": True, "now": "2026-01-01 00:00:00"},
+        )
+        user_id = conn.execute(text("SELECT id FROM users")).scalar_one()
+        for name, key_hash, revoked in (("live", "a" * 64, None), ("revoked", "b" * 64, "2026-02-01 00:00:00")):
+            conn.execute(
+                text(
+                    "INSERT INTO api_keys (user_id, name, key_hash, scope, created_at, revoked_at)"
+                    " VALUES (:uid, :name, :hash, 'read', :now, :revoked)"
+                ),
+                {"uid": user_id, "name": name, "hash": key_hash, "now": "2026-01-01 00:00:00", "revoked": revoked},
+            )
+
+    upgrade()
+
+    with db.engine.connect() as conn:
+        rows = {r.name: r for r in conn.execute(text("SELECT name, expires_at, owner_token_version FROM api_keys"))}
+    assert rows["live"].expires_at is not None
+    assert rows["revoked"].expires_at is None
+    assert rows["live"].owner_token_version == rows["revoked"].owner_token_version == 3

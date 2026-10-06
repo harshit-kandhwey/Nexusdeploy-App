@@ -123,6 +123,7 @@ Startup also refuses these production settings, all reported together with the m
 | `CLAMAV_HOST`, `CLAMAV_PORT` | No | `localhost`, `3310` | `clamav` backend only. |
 | `DUE_SOON_WINDOW_HOURS` | No | `24` | worker/beat only: how far ahead `send-due-soon-digest` (F3) looks. |
 | `NOTIFICATION_RETENTION_DAYS` | No | `90` | worker/beat only: how old a `Notification` row (read or not) must be before `purge-old-notifications` (F3) deletes it. |
+| `API_KEY_DEFAULT_DAYS`, `API_KEY_MAX_DAYS` | No | `90`, `365` | api only: how long a new API key lives when it does not ask (`expires_in_days` on `POST /api-keys`), and the longest life it may ask for. |
 | `PASSWORD_RESET_TTL_SECONDS`, `EMAIL_VERIFICATION_TTL_SECONDS` | No | `3600`, `172800` | How long a password-reset or email-verification token is valid. |
 | `PASSWORD_RESET_URL`, `EMAIL_VERIFICATION_URL` | No | unset | Front-end page templates containing `{token}`, used as the link in those emails. In production the token must follow `#` (for example `https://app.example.com/reset#token={token}`), so it stays out of query strings and logs. Unset, the email carries the bare token. |
 | `ATTACHMENT_SCAN_TIMEOUT_MINUTES` | No | `60` | worker/beat only: how long an attachment may sit `scan_status="pending"` before `cleanup-stale-attachment-scans` (F3) re-queues its scan. |
@@ -405,7 +406,7 @@ Every token this app issues carries a `kid` header naming the key that signed it
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
 - **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.
 - Leave `ENABLE_SWAGGER` off in production unless deliberately exposed.
-- A holder revokes their own API keys (`DELETE /api-keys/{id}`) when a key is no longer needed; nothing on the platform side rotates or expires them (there is no TTL) — treat an issued key like any other long-lived credential.
+- A holder revokes their own API keys (`DELETE /api-keys/{id}`) when a key is no longer needed. A key expires after `API_KEY_DEFAULT_DAYS` (default 90; ask for less with `expires_in_days`, at most `API_KEY_MAX_DAYS`, default 365) and stops working when its owner changes their password or is deactivated. Nothing rotates a key for you: issue a new one before the old one expires.
 
 ## 9. Compatibility and change policy
 
