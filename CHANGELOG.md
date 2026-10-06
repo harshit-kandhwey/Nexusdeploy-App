@@ -68,6 +68,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **S3 download links last 5 minutes, not an hour**: `GET /attachments/{id}/download` redirects to a presigned URL that now expires after 300 seconds (it was 3600). A client must follow the redirect straight away rather than store the link. New optional `STORAGE_S3_SSE` (`AES256`, `aws:kms`, `aws:kms:dsse`) and `STORAGE_S3_KMS_KEY_ID` ask S3 to encrypt each upload; unset sends no header, and any other value stops startup.
 
+- **Deleting a task now also removes its attachments' stored objects** (after the delete has committed). A storage failure is logged with the object key and does not fail the delete; the unreferenced object has to be removed by hand until a retry mechanism exists. Attachments deleted one at a time already behaved this way.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

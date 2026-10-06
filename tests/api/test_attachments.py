@@ -340,3 +340,55 @@ def test_storage_name_keeps_only_safe_characters():
     assert storage_name("...") == "file" and storage_name("") == "file"
     assert storage_name("\u0434\u043e\u043a.pdf") == "___.pdf"
     assert len(storage_name("a" * 500 + ".pdf")) == STORAGE_NAME_MAX
+
+
+# ── deleting a task removes its stored objects ──────────────────────────────────
+
+
+def _keys_of_two_uploads(app, client, world):
+    with patch(DELAY):
+        ids = [_upload(client, world, filename=f"f{n}.pdf").json["id"] for n in range(2)]
+    with app.app_context():
+        return [db.session.get(Attachment, i).storage_key for i in ids]
+
+
+def test_deleting_a_task_removes_its_attachment_objects(app, client, world):
+    from src.adapters.storage import get_storage_backend
+
+    keys = _keys_of_two_uploads(app, client, world)
+    with app.app_context():
+        assert all(get_storage_backend(app).exists(k) for k in keys)
+
+    r = client.delete(f"/api/v1/tasks/{world['task_id']}", headers=world["admin_h"])
+
+    assert r.status_code == 200
+    with app.app_context():
+        assert Attachment.query.count() == 0
+        assert not any(get_storage_backend(app).exists(k) for k in keys)
+
+
+def test_a_storage_failure_does_not_fail_the_task_delete(app, client, world, caplog):
+    from src.adapters.storage import StorageError
+
+    keys = _keys_of_two_uploads(app, client, world)
+    with patch("src.services.storage_cleanup.get_storage_backend") as backend:
+        backend.return_value.delete.side_effect = StorageError("storage down")
+        r = client.delete(f"/api/v1/tasks/{world['task_id']}", headers=world["admin_h"])
+
+    assert r.status_code == 200
+    assert all(k in caplog.text for k in keys) and "was not removed" in caplog.text
+    with app.app_context():
+        assert Task.query.count() == 0
+
+
+def test_a_task_delete_that_fails_to_commit_leaves_the_objects(app, client, world):
+    """The objects are removed only after the commit, so a rolled-back delete orphans nothing."""
+    from src.adapters.storage import get_storage_backend
+
+    keys = _keys_of_two_uploads(app, client, world)
+    with patch("src.api.v1.tasks.db.session.commit", side_effect=RuntimeError("commit failed")):
+        with pytest.raises(RuntimeError, match="commit failed"):
+            client.delete(f"/api/v1/tasks/{world['task_id']}", headers=world["admin_h"])
+
+    with app.app_context():
+        assert all(get_storage_backend(app).exists(k) for k in keys)

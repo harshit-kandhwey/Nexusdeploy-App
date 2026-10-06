@@ -13,6 +13,7 @@ from ...models.user import User
 from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
+from ...services.storage_cleanup import remove_objects
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import decode_cursor, encode_cursor, parse_pagination
@@ -609,7 +610,11 @@ def delete_task(task_id):
     )
     db.session.add(audit)
 
+    # The attachment rows go with the task (cascade); their stored objects do not, so note the keys
+    # first and remove the objects once the delete has committed.
+    storage_keys = [attachment.storage_key for attachment in task.attachments]
     db.session.delete(task)
     db.session.commit()
+    remove_objects(storage_keys, f"task {task_id} deleted")
 
     return jsonify({"message": "Task deleted successfully"}), 200
