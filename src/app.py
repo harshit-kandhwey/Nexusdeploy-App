@@ -27,6 +27,7 @@ from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
 from .services.idempotency import IdempotencyConflict
+from .utils.network import plain_http_allowed
 from .utils.validation import ValidationError
 
 # Defined at module level so they survive across requests; exposed at /metrics.
@@ -243,6 +244,12 @@ def create_app(config_name):
                 adapter_errors.append(
                     f"{setting} must put {{token}} in the URL fragment (after #), not the query string"
                 )
+        # An unsigned webhook can be forged by anyone who learns the URL.
+        if app.config.get("WEBHOOK_URL") and not app.config.get("WEBHOOK_SECRET"):
+            adapter_errors.append("WEBHOOK_SECRET is required in production when WEBHOOK_URL is set")
+        webhook_url = app.config.get("WEBHOOK_URL") or ""
+        if webhook_url and not webhook_url.startswith("https://") and not plain_http_allowed(webhook_url):
+            adapter_errors.append("WEBHOOK_URL must be https, or http to a private or loopback host")
         # /metrics on the public port exposes queue names and endpoint counts to anyone who can reach it.
         if not app.config["METRICS_PORT"]:
             adapter_errors.append("METRICS_PORT is required in production: /metrics must not be on the public port")

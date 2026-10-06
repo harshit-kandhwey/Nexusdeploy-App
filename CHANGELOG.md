@@ -84,6 +84,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Login lockout is now per client address and username**, with a second, higher lock across all addresses. Five failures from one address lock only that address out of that name (`LOGIN_LOCKOUT_THRESHOLD`), so an attacker can no longer lock an account's owner out from elsewhere; `LOGIN_LOCKOUT_NAME_THRESHOLD` (new, default 25, 0 turns it off) failures for the same name from any addresses lock it for everyone, which still stops a guesser spreading attempts over many addresses. The Redis keys are new (`login_fail_ip:` and `login_lock_ip:` beside `login_fail:` and `login_lock:`), so counters in flight at upgrade start again.
 
+- **The outbound webhook signature now covers a timestamp.** Each request carries `X-Webhook-Timestamp` (Unix seconds) and `X-Webhook-Signature` is the HMAC-SHA256 of `<timestamp>.<body>`, not of the body alone, so a receiver must verify the new string (and should reject old timestamps) or every signed delivery fails verification. In production `WEBHOOK_SECRET` is now required when `WEBHOOK_URL` is set, and `WEBHOOK_URL` must be `https` or `http` to a private or loopback host; otherwise startup stops. The worker's HTTP opener handles http and https only, so a `file://` or `ftp://` URL is refused.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

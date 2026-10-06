@@ -13,6 +13,7 @@ still succeeds.
 import hashlib
 import hmac
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -20,6 +21,7 @@ from flask import current_app
 
 from ..extensions import celery
 from ..services import circuit_breaker
+from ..utils.network import plain_http_allowed
 
 TIMEOUT_SECONDS = 5
 
@@ -36,18 +38,39 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+def _build_opener():
+    """
+    An opener that speaks http and https only. build_opener() adds handlers for file:// and ftp://, so a
+    WEBHOOK_URL of file:///etc/passwd would be read, not posted; UnknownHandler refuses every other scheme.
+    """
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        _NoRedirect(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
 
 
-def _sign(secret, body):
-    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+_opener = _build_opener()
+
+
+def _sign(secret, timestamp, body):
+    """HMAC-SHA256 over "<timestamp>.<body>": the timestamp is signed, so a captured request cannot be replayed."""
+    return hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
 
 
 @celery.task(name="tasks.deliver_webhook")
 def deliver_webhook(event_type, payload):
     """
-    POST {"event": event_type, "data": payload} to WEBHOOK_URL, HMAC-signed with WEBHOOK_SECRET
-    (header X-Webhook-Signature: sha256=<hex>) when a secret is configured. A no-op, not an
+    POST {"event": event_type, "data": payload} to WEBHOOK_URL with an X-Webhook-Timestamp header (Unix
+    seconds), HMAC-signed with WEBHOOK_SECRET (header X-Webhook-Signature: sha256=<hex> over
+    "<timestamp>.<body>") when a secret is configured. Plain http only to a private host. A no-op, not an
     error, when WEBHOOK_URL is unset — the feature is off by default.
 
     Retried (with backoff, by the shared ReliableTask base every task already uses) on a
@@ -60,11 +83,16 @@ def deliver_webhook(event_type, payload):
     if not url:
         return "WEBHOOK_URL not configured; nothing to deliver"
 
+    if not url.startswith("https://") and not (url.startswith("http://") and plain_http_allowed(url)):
+        # The signed body and the secret-derived signature must not cross the public internet in clear.
+        raise WebhookRejected("WEBHOOK_URL must be https, or http to a private or loopback host")
+
     body = json.dumps({"event": event_type, "data": payload}, default=str).encode("utf-8")
-    headers = {"Content-Type": "application/json", "X-Webhook-Event": event_type}
+    timestamp = str(int(time.time()))
+    headers = {"Content-Type": "application/json", "X-Webhook-Event": event_type, "X-Webhook-Timestamp": timestamp}
     secret = current_app.config.get("WEBHOOK_SECRET")
     if secret:
-        headers["X-Webhook-Signature"] = "sha256=" + _sign(secret, body)
+        headers["X-Webhook-Signature"] = "sha256=" + _sign(secret, timestamp, body)
 
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     threshold = current_app.config["CIRCUIT_BREAKER_FAILURE_THRESHOLD"]

@@ -80,9 +80,9 @@ def test_secret_configured_signs_the_body(app):
     ):
         deliver_webhook("task.assigned", {"task_id": 1})
     _, kwargs = mock_request.call_args
-    body = kwargs["data"]
-    expected = "sha256=" + hmac.new(b"shh", body, hashlib.sha256).hexdigest()
-    assert kwargs["headers"]["X-Webhook-Signature"] == expected
+    body, headers = kwargs["data"], kwargs["headers"]
+    signed = headers["X-Webhook-Timestamp"].encode() + b"." + body
+    assert headers["X-Webhook-Signature"] == "sha256=" + hmac.new(b"shh", signed, hashlib.sha256).hexdigest()
 
 
 def test_5xx_raises_connection_error_so_it_is_retried(app):
@@ -148,3 +148,64 @@ def test_4xx_does_not_count_toward_opening_the_breaker(app):
             with pytest.raises(WebhookRejected):
                 deliver_webhook("task.assigned", {"task_id": 1})
         assert mock_open.call_count == 3  # never skipped: the breaker never opened
+
+
+def _sent(app, url, secret="shh", **patches):
+    app.config["WEBHOOK_URL"] = url
+    app.config["WEBHOOK_SECRET"] = secret
+    with (
+        app.app_context(),
+        patch("src.tasks.webhook_tasks.urllib.request.Request") as mock_request,
+        patch(URLOPEN, return_value=_response(200)) as mock_open,
+    ):
+        deliver_webhook("task.assigned", {"task_id": 1})
+    return mock_request, mock_open
+
+
+def test_every_delivery_carries_a_current_timestamp(app):
+    import time
+
+    mock_request, _ = _sent(app, "https://example.com/hook", secret=None)
+
+    stamp = int(mock_request.call_args.kwargs["headers"]["X-Webhook-Timestamp"])
+    assert abs(stamp - time.time()) < 5
+
+
+def test_the_signature_covers_the_timestamp(app):
+    """A captured request replayed with a fresh timestamp must fail verification."""
+    from src.tasks.webhook_tasks import _sign
+
+    body = b'{"event": "x"}'
+
+    assert _sign("shh", "1000", body) != _sign("shh", "1001", body)
+    assert _sign("shh", "1000", body) == hmac.new(b"shh", b"1000." + body, hashlib.sha256).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "url", ["http://hooks.example.com/x", "ftp://example.com/x", "file:///etc/passwd", "example.com"]
+)
+def test_a_url_that_is_not_https_or_private_http_is_refused_before_any_request(app, url):
+    app.config["WEBHOOK_URL"] = url
+    app.config["WEBHOOK_SECRET"] = "shh"
+    with app.app_context(), patch(URLOPEN) as mock_open:
+        with pytest.raises(WebhookRejected, match="https"):
+            deliver_webhook("task.assigned", {"task_id": 1})
+
+    mock_open.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:9000/x", "http://127.0.0.1/x", "http://10.1.2.3/x", "http://192.168.0.5/x"]
+)
+def test_plain_http_is_allowed_to_a_private_host(app, url):
+    _, mock_open = _sent(app, url)
+
+    mock_open.assert_called_once()
+
+
+def test_the_opener_cannot_read_local_files():
+    """build_opener() would have handled file://; the webhook opener must not."""
+    from src.tasks.webhook_tasks import _opener
+
+    with pytest.raises(urllib.error.URLError):
+        _opener.open("file:///etc/hostname", timeout=1)
