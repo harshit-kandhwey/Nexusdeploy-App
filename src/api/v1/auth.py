@@ -530,7 +530,8 @@ def confirm_email_verification():
     """
     Mark an address verified with a token from the verification email
 
-    The token is the credential, so no login is needed. Repeating it is harmless.
+    The token is the credential, so no login is needed. It works once: after the address is verified the
+    same token is refused.
     ---
     tags:
       - Authentication
@@ -549,7 +550,7 @@ def confirm_email_verification():
       200:
         description: Email verified
       400:
-        description: Invalid or expired token
+        description: Invalid, expired or already used token
     """
     data = load_body(TokenOnly)
     user = account_tokens.user_for_email_verification_token(data["token"], db.session)

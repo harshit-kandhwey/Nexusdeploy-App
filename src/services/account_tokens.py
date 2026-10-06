@@ -7,7 +7,7 @@ it single-use without a database row:
 
     password reset      bound to a fingerprint of the current password hash, so it stops
                         working the moment the password changes (by this token or any other way)
-    email verification  bound to the address it was sent to
+    email verification  bound to the address it was sent to, and spent once that address is verified
 
 Each purpose has its own salt, so a token for one cannot be replayed as the other.
 """
@@ -26,7 +26,7 @@ def _serializer(salt):
 
 
 def _password_fingerprint(user):
-    return hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:32]
 
 
 def make_password_reset_token(user):
@@ -60,7 +60,7 @@ def user_for_password_reset_token(token, session):
 
 
 def user_for_email_verification_token(token, session):
-    """The user a verification token was issued for, or None if it is invalid or expired."""
+    """The user a verification token was issued for, or None if it is invalid, expired or already used."""
     from ..models.user import User
 
     payload = _load(_VERIFY_SALT, token, current_app.config["EMAIL_VERIFICATION_TTL_SECONDS"])
@@ -69,6 +69,8 @@ def user_for_email_verification_token(token, session):
     user = session.get(User, payload.get("uid"))
     if user is None or payload.get("email") != user.email:
         return None
+    if user.email_verified_at is not None:
+        return None  # single use: a leaked link stops working once the address is verified
     return user
 
 

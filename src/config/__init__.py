@@ -160,7 +160,7 @@ class Config:
     # Password reset and email verification (services/account_tokens.py). The URL settings are
     # optional templates with a {token} placeholder pointing at the front end's page; unset, the
     # email carries the bare token.
-    PASSWORD_RESET_TTL_SECONDS = int(os.environ.get("PASSWORD_RESET_TTL_SECONDS") or 3600)
+    PASSWORD_RESET_TTL_SECONDS = int(os.environ.get("PASSWORD_RESET_TTL_SECONDS") or 1800)
     EMAIL_VERIFICATION_TTL_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_TTL_SECONDS") or 48 * 3600)
     PASSWORD_RESET_URL = os.environ.get("PASSWORD_RESET_URL") or None
     EMAIL_VERIFICATION_URL = os.environ.get("EMAIL_VERIFICATION_URL") or None

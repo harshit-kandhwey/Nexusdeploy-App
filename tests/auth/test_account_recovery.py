@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.extensions import db
+from src.models.types import utcnow
 from src.models.user import User
 from src.services import account_tokens
 from src.tasks.email_tasks import send_password_reset_email, send_verification_email
@@ -292,7 +293,7 @@ def test_a_valid_token_verifies_the_address(client, me, auth_headers):
     assert client.get("/api/v1/auth/me", headers=auth_headers).json["email_verified"] is True
 
 
-def test_verifying_twice_is_harmless_and_audited_once(client, me):
+def test_a_verification_token_works_once_and_is_audited_once(client, me):
     from src.models.audit_log import AuditLog
 
     token = _verify_token(me["id"])
@@ -300,7 +301,7 @@ def test_verifying_twice_is_harmless_and_audited_once(client, me):
     stamp = _user(me["id"]).email_verified_at
     second = client.post(VERIFY_CONFIRM, json={"token": token})
 
-    assert (first.status_code, second.status_code) == (200, 200)
+    assert (first.status_code, second.status_code) == (200, 400)
     assert _user(me["id"]).email_verified_at == stamp
     assert AuditLog.query.filter_by(action="email_verified").count() == 1
 
@@ -373,3 +374,25 @@ def test_the_placeholder_user_id_sends_nothing_and_does_not_fail(app, account_em
     with app.app_context(), patch("src.tasks.email_tasks.get_email_backend") as backend:
         assert send_password_reset_email(0) is None
     backend.return_value.send.assert_not_called()
+
+
+def test_a_new_token_is_refused_once_the_address_is_already_verified(client, me):
+    """Single use covers a token issued before the address was verified some other way (a password reset)."""
+    token = _verify_token(me["id"])
+    user = _user(me["id"])
+    user.email_verified_at = utcnow()
+    db.session.commit()
+
+    assert client.post(VERIFY_CONFIRM, json={"token": token}).status_code == 400
+
+
+def test_the_reset_fingerprint_is_32_hex_characters(me):
+    fingerprint = account_tokens._password_fingerprint(_user(me["id"]))
+
+    assert len(fingerprint) == 32 and set(fingerprint) <= set("0123456789abcdef")
+
+
+def test_the_default_reset_lifetime_is_thirty_minutes():
+    from src.config import Config
+
+    assert Config.PASSWORD_RESET_TTL_SECONDS == 1800

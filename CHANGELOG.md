@@ -80,6 +80,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **`/health` is rate limited per client address and its answer is cached for 5 seconds.** It was exempt from limits although it queries the database and Redis for any caller. The limit is `HEALTH_RATE_LIMIT` (default `60 per minute`; over it is `429`) and the reuse is `HEALTH_CACHE_SECONDS` (default 5, per process, 0 to turn off), so an outage can take up to 5 seconds to show on `/health`. A prober that checks more than once a second from one address, or many probers behind one proxy address, must raise the limit. `/live`, `/ready` and `/metrics` are unchanged.
 
+- **Password-reset links last 30 minutes by default** (`PASSWORD_RESET_TTL_SECONDS` was 3600) and the reset token's password fingerprint is 32 hex characters instead of 16, so reset links already in inboxes stop working at upgrade. **A verification token now works once**: `POST /auth/verify-email/confirm` answers `400` for a token whose address is already verified, where it used to repeat harmlessly. A client that confirms on page load must treat that `400` after a success as already verified.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
