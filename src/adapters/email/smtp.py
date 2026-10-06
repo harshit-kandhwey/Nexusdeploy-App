@@ -1,9 +1,25 @@
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
 
 from ...services import circuit_breaker
 from .base import EmailBackend, EmailError
+
+_LINE_BREAKS = re.compile("[\x00-\x1f\x7f]+")
+
+
+def _one_line(subject):
+    """A subject on one line: a title with a newline (or any control character) becomes a space."""
+    return _LINE_BREAKS.sub(" ", subject).strip()
+
+
+def _address(to):
+    """The recipient exactly as given, or EmailError. A line break in an address is an injection attempt,
+    and rewriting a recipient could send the message to someone else, so it is refused, not cleaned."""
+    if _LINE_BREAKS.search(to):
+        raise EmailError("recipient contains a control character")
+    return to
 
 
 class MessageRejected(Exception):
@@ -36,10 +52,15 @@ class SMTPEmailBackend(EmailBackend):
 
     def send(self, to, subject, body):
         message = EmailMessage()
-        message["From"] = self._from_addr
-        message["To"] = to
-        message["Subject"] = subject
-        message.set_content(body)
+        try:
+            message["From"] = self._from_addr
+            message["To"] = _address(to)
+            message["Subject"] = _one_line(subject)
+            message.set_content(body)
+        except ValueError as e:
+            # Whatever else the email package refuses to put in a header: a failed send, not an unhandled
+            # exception in the caller (notify and the account emails catch EmailError and log it).
+            raise EmailError(f"message refused: {e}") from e
         try:
             with circuit_breaker.guard("email", EmailError, self._cb_threshold, self._cb_open_seconds):
                 try:

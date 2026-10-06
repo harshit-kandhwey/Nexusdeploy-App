@@ -60,6 +60,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Attachment storage keys no longer carry the client's filename.** The key uses a sanitised form (letters, digits, `.`, `_`, `-`, at most 100 characters), so a long or odd name no longer fails the upload with a 502. The name is still stored and returned as sent, but a filename with a control character or over 255 characters is now `400`. A request ID ending in a newline is no longer accepted as valid.
 
+- **Email headers are safe against line breaks.** A subject with a newline or other control character (a task title can have one) is sent on one line with the control characters turned into spaces. A recipient with a control character is refused with `EmailError` rather than rewritten, and any other header the mail library rejects is also an `EmailError`, which the callers already log, instead of an unhandled `ValueError` that failed the task.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
