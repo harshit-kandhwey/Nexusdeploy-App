@@ -4,8 +4,13 @@ from datetime import datetime
 
 from sqlalchemy import and_, or_
 
+from .validation import ValidationError
+
 DEFAULT_PER_PAGE = 20
 MAX_PER_PAGE = 100
+# OFFSET grows with the page number: a page this deep is a scan of the whole table, and a huge one is an
+# integer overflow (a 500) on PostgreSQL. Keyset pagination (`cursor`) has no such limit.
+MAX_PAGE = 10000
 
 
 def _positive_int(raw, default):
@@ -22,9 +27,12 @@ def parse_pagination(args):
     (page, per_page) from a request's query string; the one place this is decided.
 
     A missing, non-numeric, zero or negative value falls back to the default (page 1,
-    20 per page) rather than failing the request, and per_page is capped at 100.
+    20 per page) rather than failing the request, and per_page is capped at 100. A page above
+    MAX_PAGE is a 400 (ValidationError), not a silent clamp: the caller asked for rows it cannot get.
     """
     page = _positive_int(args.get("page"), 1)
+    if page > MAX_PAGE:
+        raise ValidationError(f"page must be at most {MAX_PAGE}; use the cursor parameter to go deeper")
     per_page = min(_positive_int(args.get("per_page"), DEFAULT_PER_PAGE), MAX_PER_PAGE)
     return page, per_page
 

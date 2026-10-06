@@ -56,6 +56,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **Creating under an id you may not use now answers the same whether the id exists or not.** For a manager or developer, `POST /projects` with an unknown or another team's `team_id`, `POST /tasks` with an unknown or another team's `project_id`, and an import row with an unknown or another team's `project_id` all answer `403 Access denied` (a row error `Access denied` for an import), where an unknown id used to answer `400 ... does not exist`. An admin still gets the `400`.
 
+- **Stricter input on list and text fields.** `page` above 10000 is `400` (use `cursor` to go deeper) instead of an overflow on PostgreSQL. Free-text fields (titles, names, descriptions, comments) refuse NUL and other control characters, keeping tab, newline and carriage return, with `400 ... must not contain control characters`. Integer ids and fields refuse non-ASCII digits, underscores and values outside a 64-bit integer with `400`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

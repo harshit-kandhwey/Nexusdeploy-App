@@ -154,6 +154,9 @@ TIME_ENTRY_NOTE_MAX = 500  # time_entries.note
 TIME_ENTRY_MINUTES_MAX = 1440
 
 
+_CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def validate_text(value, field, max_length, required=True, allow_null=False, strip=True):
     """
     Validate a free-text field and return the value to store.
@@ -167,6 +170,10 @@ def validate_text(value, field, max_length, required=True, allow_null=False, str
         return None
     if not isinstance(value, str):
         raise ValidationError(f"{field} must be a string")
+    if _CONTROL_CHARACTERS.search(value):
+        # NUL makes PostgreSQL refuse the whole statement (a 500); the other control characters are
+        # never typed text. Tab, newline and carriage return stay, so multi-line text is fine.
+        raise ValidationError(f"{field} must not contain control characters")
     if required and not value.strip():
         raise ValidationError(f"{field} must not be empty")
     text = value.strip() if strip else value
@@ -243,6 +250,10 @@ def validate_choice(value, allowed, field):
     return value
 
 
+INT64_LIMIT = 2**63
+_ASCII_INTEGER = re.compile(r"[+-]?[0-9]+", re.ASCII)
+
+
 def parse_int(value, field):
     """
     Coerce to int or raise. Booleans are rejected (bool is an int subclass in Python), and so are
@@ -251,10 +262,17 @@ def parse_int(value, field):
     """
     if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
         raise ValidationError(f"{field} must be an integer")
+    if isinstance(value, str) and not _ASCII_INTEGER.fullmatch(value.strip()):
+        # int() also accepts "\u0661\u0662" (Arabic-Indic digits), "1_0" and similar: not what a client means.
+        raise ValidationError(f"{field} must be an integer")
     try:
-        return int(value)
+        parsed = int(value)
     except (TypeError, ValueError) as exc:
         raise ValidationError(f"{field} must be an integer") from exc
+    if not -INT64_LIMIT <= parsed < INT64_LIMIT:
+        # Past a bigint the database rejects the value (SQLite raises OverflowError): a 500 either way.
+        raise ValidationError(f"{field} is out of range")
+    return parsed
 
 
 def parse_datetime(value, field):
