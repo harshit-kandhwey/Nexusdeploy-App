@@ -3,6 +3,7 @@ from flask_jwt_extended import jwt_required
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
+from ...models.preload import projects_to_dicts
 from ...models.project import Project
 from ...models.team import Team
 from ...schemas import load_body
@@ -65,7 +66,7 @@ def get_projects():
         items, next_cursor, error_message = cursor_paginate(query, Project, cursor_param, per_page)
         if error_message:
             return jsonify({"error": error_message}), 400
-        return jsonify({"projects": [p.to_dict() for p in items], "next_cursor": next_cursor}), 200
+        return jsonify({"projects": projects_to_dicts(items), "next_cursor": next_cursor}), 200
 
     projects = query.order_by(Project.created_at.desc(), Project.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
@@ -78,7 +79,7 @@ def get_projects():
     return (
         jsonify(
             {
-                "projects": [p.to_dict() for p in projects.items],
+                "projects": projects_to_dicts(projects.items),
                 "total": projects.total,
                 "pages": projects.pages,
                 "current_page": projects.page,

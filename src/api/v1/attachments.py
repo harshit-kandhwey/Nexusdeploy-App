@@ -8,6 +8,7 @@ from ...adapters.storage import StorageError, get_storage_backend
 from ...extensions import db, limiter
 from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
+from ...models.preload import attachments_to_dicts
 from ...models.task import Task
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.validation import (
@@ -43,7 +44,7 @@ def get_attachments(task_id):
     return (
         jsonify(
             {
-                "attachments": [a.to_dict() for a in task.attachments],
+                "attachments": attachments_to_dicts(task.attachments),
                 "count": len(task.attachments),
             }
         ),

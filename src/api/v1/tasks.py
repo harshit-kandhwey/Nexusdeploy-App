@@ -6,6 +6,7 @@ from sqlalchemy import and_, or_
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
+from ...models.preload import tasks_to_dicts
 from ...models.project import Project
 from ...models.task import Task
 from ...models.types import utcnow
@@ -187,7 +188,7 @@ def get_tasks():
         items = items[:per_page]
         next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
-        return jsonify({"tasks": [task.to_dict() for task in items], "next_cursor": next_cursor}), 200
+        return jsonify({"tasks": tasks_to_dicts(items), "next_cursor": next_cursor}), 200
 
     tasks = query.paginate(page=page, per_page=per_page, error_out=False)
     next_cursor = None
@@ -198,7 +199,7 @@ def get_tasks():
     return (
         jsonify(
             {
-                "tasks": [task.to_dict() for task in tasks.items],
+                "tasks": tasks_to_dicts(tasks.items),
                 "total": tasks.total,
                 "pages": tasks.pages,
                 "current_page": tasks.page,
@@ -277,7 +278,7 @@ def get_subtasks(task_id):
     return (
         jsonify(
             {
-                "subtasks": [t.to_dict() for t in task.subtasks],
+                "subtasks": tasks_to_dicts(task.subtasks),
                 "count": len(task.subtasks),
             }
         ),

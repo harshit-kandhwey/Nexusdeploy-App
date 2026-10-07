@@ -1,5 +1,6 @@
 from flask import jsonify, request
 
+from ...models.preload import projects_to_dicts, tasks_to_dicts
 from ...services.search import search_tasks_and_projects
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
 from . import api_v1
@@ -43,4 +44,4 @@ def search():
 
     tasks, projects = search_tasks_and_projects(q, user)
 
-    return jsonify({"tasks": [t.to_dict() for t in tasks], "projects": [p.to_dict() for p in projects]}), 200
+    return jsonify({"tasks": tasks_to_dicts(tasks), "projects": projects_to_dicts(projects)}), 200

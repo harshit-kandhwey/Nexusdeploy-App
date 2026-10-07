@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
+from ...models.preload import teams_to_dicts
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
@@ -62,7 +63,7 @@ def get_teams():
         items, next_cursor, error_message = cursor_paginate(query, Team, cursor_param, per_page)
         if error_message:
             return jsonify({"error": error_message}), 400
-        return jsonify({"teams": [t.to_dict() for t in items], "next_cursor": next_cursor}), 200
+        return jsonify({"teams": teams_to_dicts(items), "next_cursor": next_cursor}), 200
 
     teams = query.order_by(Team.created_at.desc(), Team.id.desc()).paginate(
         page=page, per_page=per_page, error_out=False
@@ -75,7 +76,7 @@ def get_teams():
     return (
         jsonify(
             {
-                "teams": [t.to_dict() for t in teams.items],
+                "teams": teams_to_dicts(teams.items),
                 "total": teams.total,
                 "pages": teams.pages,
                 "current_page": teams.page,

@@ -4,6 +4,7 @@ from flask_jwt_extended import jwt_required
 from ...extensions import db
 from ...models.audit_log import AuditLog
 from ...models.comment import Comment
+from ...models.preload import comments_to_dicts
 from ...models.task import Task
 from ...schemas import load_body
 from ...schemas.comments import CommentCreate
@@ -28,7 +29,7 @@ def get_comments(task_id):
     return (
         jsonify(
             {
-                "comments": [c.to_dict() for c in task.comments],
+                "comments": comments_to_dicts(task.comments),
                 "count": len(task.comments),
             }
         ),

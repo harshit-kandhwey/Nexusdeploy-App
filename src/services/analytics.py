@@ -8,6 +8,7 @@ falls back to computing it live in the request: slower, but correct, never a 500
 """
 
 import statistics
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import timedelta
 
@@ -28,7 +29,9 @@ CACHE_TTL_SECONDS = 3600
 # Only this window is beat-refreshed and cached; a caller-supplied `days` other than the
 # default computes live (see burndown_for_team) rather than caching every possible window.
 BURNDOWN_DEFAULT_DAYS = 14
-BURNDOWN_MAX_DAYS = 90
+# Every other window reads the team's tasks on each request, so it is short and rate limited
+# (BURNDOWN_LIVE_RATE_LIMIT); a longer history is not served live.
+BURNDOWN_MAX_DAYS = 30
 
 
 def _compute_workload(team_id):
@@ -105,8 +108,9 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
     many of the team's tasks existed by end of that day (created_count), how many were done
     by then (completed_count), and the difference (open_count). Reconstructed from
     created_at/completed_at rather than a new snapshot table -- no history is lost even for a
-    day nobody queried at the time, at the cost of one query and an in-Python pass per request
-    (fine at this app's scale; a snapshot table is the fix if that ever changes).
+    day nobody queried at the time, at the cost of one query per request. The two timestamp lists are
+    sorted once and each day is a binary search, so the work is tasks x log(tasks) + days x log(tasks),
+    not tasks x days.
     """
     # Only the two timestamps are selected, not whole Task objects.
     tasks = (
@@ -115,6 +119,9 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
         .filter(Project.team_id == team_id)
         .all()
     )
+
+    created_sorted = sorted(created for created, _ in tasks)
+    completed_sorted = sorted(completed for _, completed in tasks if completed)
 
     today = utcnow().date()
     start = today - timedelta(days=days - 1)
@@ -126,8 +133,8 @@ def _compute_burndown(team_id, days=BURNDOWN_DEFAULT_DAYS):
         cutoff = utcnow().replace(
             year=day.year, month=day.month, day=day.day, hour=23, minute=59, second=59, microsecond=999999
         )
-        created_count = sum(1 for created, _ in tasks if created <= cutoff)
-        completed_count = sum(1 for _, completed in tasks if completed and completed <= cutoff)
+        created_count = bisect_right(created_sorted, cutoff)
+        completed_count = bisect_right(completed_sorted, cutoff)
         series.append(
             {
                 "date": day.isoformat(),

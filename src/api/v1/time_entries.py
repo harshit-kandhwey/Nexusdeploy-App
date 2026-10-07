@@ -3,6 +3,7 @@ from flask_jwt_extended import jwt_required
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
+from ...models.preload import time_entries_to_dicts
 from ...models.task import Task
 from ...models.time_entry import TimeEntry
 from ...schemas import load_body
@@ -54,7 +55,7 @@ def get_time_entries(task_id):
     return (
         jsonify(
             {
-                "time_entries": [e.to_dict() for e in task.time_entries],
+                "time_entries": time_entries_to_dicts(task.time_entries),
                 "total_minutes": sum(e.minutes for e in task.time_entries),
             }
         ),

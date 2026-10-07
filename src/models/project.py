@@ -1,4 +1,5 @@
 from ..extensions import db
+from .preload import counts_of_project
 from .types import UTCDateTime, utcnow
 
 
@@ -26,7 +27,7 @@ class Project(db.Model):
             "status": self.status,
             "team_id": self.team_id,
             "team_name": self.team.name if self.team else None,
-            "task_count": len(self.tasks),
+            "task_count": counts_of_project(self)["task_count"],
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }

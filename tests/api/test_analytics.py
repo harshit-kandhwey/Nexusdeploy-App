@@ -150,7 +150,7 @@ def test_burndown_days_zero_is_400(client, world):
 
 
 def test_burndown_days_over_the_max_is_400(client, world):
-    r = client.get("/api/v1/analytics/burndown?days=91", headers=world["manager"])
+    r = client.get("/api/v1/analytics/burndown?days=31", headers=world["manager"])
     assert r.status_code == 400
 
 

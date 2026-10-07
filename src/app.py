@@ -300,6 +300,7 @@ def create_app(config_name):
         ("RATELIMIT_DEFAULT", "200 per day;50 per hour"),
         ("RATELIMIT_PER_USER", "1000 per hour"),
         ("HEALTH_RATE_LIMIT", "60 per minute"),
+        ("BURNDOWN_LIVE_RATE_LIMIT", "20 per hour"),
     ):
         value = (os.environ.get(var) or "").strip() or default
         try:

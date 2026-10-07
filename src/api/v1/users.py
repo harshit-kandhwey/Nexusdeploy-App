@@ -6,6 +6,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from ...extensions import db
 from ...models.audit_log import AuditLog
 from ...models.notification import Notification
+from ...models.preload import comments_to_dicts, tasks_to_dicts, time_entries_to_dicts
 from ...models.team import Team
 from ...models.time_entry import TimeEntry
 from ...models.user import User
@@ -352,12 +353,12 @@ def export_user_data(user_id):
         jsonify(
             {
                 "profile": user.to_dict(include_email=True),
-                "created_tasks": [t.to_dict() for t in user.created_tasks],
-                "assigned_tasks": [t.to_dict() for t in user.assigned_tasks],
-                "comments": [c.to_dict() for c in user.comments],
-                "watched_tasks": [t.to_dict() for t in user.watched_tasks],
+                "created_tasks": tasks_to_dicts(user.created_tasks),
+                "assigned_tasks": tasks_to_dicts(user.assigned_tasks),
+                "comments": comments_to_dicts(user.comments),
+                "watched_tasks": tasks_to_dicts(user.watched_tasks),
                 "notifications": [n.to_dict() for n in notifications],
-                "time_entries": [e.to_dict() for e in time_entries],
+                "time_entries": time_entries_to_dicts(time_entries),
             }
         ),
         200,

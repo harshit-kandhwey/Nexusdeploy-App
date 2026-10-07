@@ -1,4 +1,5 @@
 from ..extensions import db
+from .preload import counts_of_team
 from .types import UTCDateTime, utcnow
 
 
@@ -23,12 +24,13 @@ class Team(db.Model):
     __table_args__ = (db.Index("ix_teams_name_lower", db.func.lower(name), unique=True),)
 
     def to_dict(self):
+        counts = counts_of_team(self)
         return {
             "id": self.id,
             "name": self.name,
             "description": self.description,
             "status": self.status,
-            "member_count": len(self.members),
-            "project_count": len(self.projects),
+            "member_count": counts["member_count"],
+            "project_count": counts["project_count"],
             "created_at": self.created_at.isoformat(),
         }

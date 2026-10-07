@@ -1,4 +1,5 @@
 from ..extensions import db
+from .preload import attachments_to_dicts, comments_to_dicts, counts_of_task
 from .types import UTCDateTime, utcnow
 
 # G4: who gets notified of a task's comments beyond the assignee. A pure join table (no
@@ -54,6 +55,9 @@ class Task(db.Model):
     time_entries = db.relationship("TimeEntry", back_populates="task", cascade="all, delete-orphan")
 
     def to_dict(self, include_comments=False):
+        # Counted in the database (one grouped query per kind for a page: see preload.tasks_to_dicts), not by
+        # loading every subtask, comment, attachment, watcher and time entry.
+        counts = counts_of_task(self)
         data = {
             "id": self.id,
             "title": self.title,
@@ -64,21 +68,21 @@ class Task(db.Model):
             "project_id": self.project_id,
             "project_name": self.project.name if self.project else None,
             "parent_task_id": self.parent_task_id,
-            "subtask_count": len(self.subtasks),
+            "subtask_count": counts["subtask_count"],
             "creator": self.creator.to_dict() if self.creator else None,
             "assignee": self.assignee.to_dict() if self.assignee else None,
             "due_date": self.due_date.isoformat() if self.due_date else None,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "completed_at": (self.completed_at.isoformat() if self.completed_at else None),
-            "comment_count": len(self.comments),
-            "attachment_count": len(self.attachments),
-            "watcher_count": len(self.watchers),
-            "total_minutes": sum(e.minutes for e in self.time_entries),
+            "comment_count": counts["comment_count"],
+            "attachment_count": counts["attachment_count"],
+            "watcher_count": counts["watcher_count"],
+            "total_minutes": counts["total_minutes"],
         }
 
         if include_comments:
-            data["comments"] = [c.to_dict() for c in self.comments]
-            data["attachments"] = [a.to_dict() for a in self.attachments]
+            data["comments"] = comments_to_dicts(self.comments)
+            data["attachments"] = attachments_to_dicts(self.attachments)
 
         return data

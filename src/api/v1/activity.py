@@ -5,6 +5,7 @@ from ...extensions import db
 from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
 from ...models.comment import Comment
+from ...models.preload import audit_logs_to_dicts
 from ...models.project import Project
 from ...models.task import Task
 from ...utils.decorators import get_current_user_or_401, not_found
@@ -75,7 +76,7 @@ def project_activity(project_id):
     return (
         jsonify(
             {
-                "activity": [row.to_dict() for row in activity.items],
+                "activity": audit_logs_to_dicts(activity.items),
                 "total": activity.total,
                 "pages": activity.pages,
                 "current_page": activity.page,
