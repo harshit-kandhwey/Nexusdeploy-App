@@ -6,12 +6,12 @@ import pytest
 from src import create_app
 from src.config import ProductionConfig, secret_problems
 
-GOOD_SECRET = "a" * 32 + "1b2c3d4e"
-GOOD_JWT = "z" * 32 + "9y8x7w6v"
+GOOD_SECRET = "k3Jx9QvT2mZp7WcR5nHs8LdY4bFg6AeU"
+GOOD_JWT = "Pq7Ve2Ns9Xa4Rm6Tb3Wz8Hd5Jc1Gy0Lf"
 
 
 @pytest.fixture
-def prod(monkeypatch):
+def prod(monkeypatch, production_redis):
     """Set the production config's secrets; ProductionConfig reads env at import, so patch the class.
 
     JWT_RETIRED_SIGNING_KEYS is different: app.py reads it straight from os.environ at request
@@ -73,9 +73,9 @@ def test_placeholder_jwt_key_is_rejected(prod):
 
 
 def test_short_secret_is_rejected_at_the_boundary(prod):
-    prod(secret="s" * 31)
+    prod(secret=GOOD_SECRET[:31])
     assert "SECRET_KEY is shorter than 32" in _startup_error()
-    prod(secret="s" * 32)
+    prod(secret=GOOD_SECRET)
     create_app("production")
 
 
@@ -113,7 +113,7 @@ def test_secret_values_never_reach_the_error_or_the_log(prod, caplog):
 
 
 def test_secret_problems_accepts_a_generated_key():
-    assert secret_problems("SECRET_KEY", "0123456789abcdef" * 4) == []
+    assert secret_problems("SECRET_KEY", "9f3a1c7e5b2d8046a1c3e5f70b9d2468e1f3a5c7b9d0e2f4a6c8e0b1d3f5a7c9") == []
 
 
 def test_jwt_algorithm_is_pinned(app):
@@ -218,3 +218,29 @@ def test_jwt_retired_signing_keys_accepts_a_valid_rotation(prod):
     prod(jwt_key_id="new-key", retired_signing_keys=f"old-key={GOOD_SECRET[::-1]}")
     app = create_app("production")
     assert app.config["JWT_SIGNING_KEYS"] == {"new-key": GOOD_JWT, "old-key": GOOD_SECRET[::-1]}
+
+
+@pytest.mark.parametrize(
+    "weak",
+    [
+        "a" * 32,
+        "Kj3Xp9Qv2mZw" * 3 + "Kj3X",
+        "0123456789abcdef" * 4,
+        "a" * 32 + "1b2c3d4e",
+        "Kj3Xp9Qv2mZw" * 3,
+    ],
+)
+def test_a_low_variety_or_repeating_secret_is_rejected(weak):
+    problems = secret_problems("SECRET_KEY", weak)
+    assert len(problems) == 1 and problems[0].startswith("SECRET_KEY is too predictable")
+    assert weak not in problems[0]
+
+
+def test_twelve_distinct_characters_are_enough():
+    assert secret_problems("SECRET_KEY", "abcdefghijkl" + "ab" * 10) == []
+    assert secret_problems("SECRET_KEY", "abcdefghijk" + "ab" * 11) != []
+
+
+def test_a_weak_secret_stops_production_startup(prod):
+    prod(secret="a" * 40)
+    assert "SECRET_KEY is too predictable" in _startup_error()

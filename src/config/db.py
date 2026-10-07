@@ -1,3 +1,4 @@
+import ipaddress
 from urllib.parse import parse_qs, urlparse
 
 # name -> (option, default, minimum). Sized per process: a gunicorn worker or a
@@ -44,30 +45,47 @@ def parse_engine_options(environ):
     return options, errors
 
 
+def _is_local_host(host):
+    """
+    A host that cannot be somebody's real database server: no host (a local socket), localhost, a loopback
+    address, host.docker.internal, or a bare service name with no dot (a compose or CI service container).
+    A private address or a fully qualified name can be a production server, so it does not qualify.
+    """
+    if not host or host in ("localhost", "host.docker.internal"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return "." not in host
+
+
 def is_disposable_test_database(uri):
     """
-    True only for a database the test suite may create and drop tables in:
-    in-memory SQLite, or a server database whose name has a "test" token
-    (nexusdeploy_test, test_db). Anything else — including a file-backed
-    SQLite database such as the dev one — is refused.
+    True only for a database the test suite may create and drop tables in: in-memory SQLite, or a server
+    database that is local (see _is_local_host) and whose name starts or ends with a "test" token
+    (nexusdeploy_test, test_db). A name such as prod_test on a real host, or prod_test_data anywhere, is
+    refused, as is a file-backed SQLite database such as the dev one.
     """
     if not uri:
         return False
     parsed = urlparse(uri)
     if parsed.scheme.startswith("sqlite"):
         return parsed.path in ("", "/", "/:memory:")
-    name = parsed.path.lstrip("/")
-    return "test" in name.replace("-", "_").split("_")
+    tokens = parsed.path.lstrip("/").replace("-", "_").split("_")
+    if "test" not in (tokens[0], tokens[-1]):
+        return False
+    return _is_local_host(parsed.hostname)
 
 
 SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
 
 
-def resolve_sslmode(environ, database_url):
+def resolve_sslmode(environ, database_url, production=False):
     """
     TLS mode for the privileged connection init_db opens. DB_SSLMODE wins, then the ``sslmode`` query
     parameter of DATABASE_URL, then ``require`` (the value it always used). Returns (mode, error).
-    For verify-ca and verify-full the CA file comes from libpq's own PGSSLROOTCERT.
+    For verify-ca and verify-full the CA file comes from libpq's own PGSSLROOTCERT. In production
+    ``disable`` and ``allow`` are errors: they let the connection, and the password on it, go in clear.
     """
     raw = (environ.get("DB_SSLMODE") or "").strip().lower()
     source = "DB_SSLMODE"
@@ -78,4 +96,6 @@ def resolve_sslmode(environ, database_url):
         return "require", None
     if raw not in SSL_MODES:
         return None, f"{source} must be one of {', '.join(SSL_MODES)}, got {raw!r}"
+    if production and raw in ("disable", "allow"):
+        return None, f"{source} must not be disable or allow in production"
     return raw, None

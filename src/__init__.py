@@ -5,7 +5,6 @@ Main application package
 
 from .app import create_app
 from .extensions import celery, db
+from .version import __version__
 
-__version__ = "1.0.0"
-
-__all__ = ["create_app", "db", "celery"]
+__all__ = ["__version__", "create_app", "db", "celery"]

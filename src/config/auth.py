@@ -2,6 +2,12 @@
 # A production secret containing any of these was copied, not generated.
 _PLACEHOLDER_MARKERS = ("change-me", "changeme", "do-not-use", "not-used-anywhere", "your-secret", "example")
 MIN_SECRET_LENGTH = 32
+MIN_DISTINCT_CHARACTERS = 12
+
+
+def _repeats(value):
+    """True when the value is a block of at most half its length repeated, with or without a partial last copy."""
+    return any(value[period:] == value[:-period] for period in range(1, len(value) // 2 + 1))
 
 
 def secret_problems(name, value):
@@ -11,6 +17,13 @@ def secret_problems(name, value):
         problems.append(f"{name} is a placeholder value; generate a random one (for example `openssl rand -hex 32`)")
     if len(value) < MIN_SECRET_LENGTH:
         problems.append(f"{name} is shorter than {MIN_SECRET_LENGTH} characters")
+    # Length alone passes "a" * 32 and "abcdefghijklmnopqrstuvwxyzabcdef". A generated key (openssl rand -hex 32
+    # has 16 symbols) shows many distinct characters and no repeating block.
+    if len(set(value)) < MIN_DISTINCT_CHARACTERS or _repeats(value):
+        problems.append(
+            f"{name} is too predictable: it needs at least {MIN_DISTINCT_CHARACTERS} distinct characters "
+            "and must not be a shorter block repeated (generate one, for example `openssl rand -hex 32`)"
+        )
     return problems
 
 

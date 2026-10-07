@@ -13,11 +13,13 @@ from .config import (
     is_disposable_test_database,
     parse_celery_options,
     parse_engine_options,
+    parse_env_settings,
     parse_jwt_signing_keys,
     parse_metrics_port,
     parse_security_options,
     parse_trusted_proxy_count,
     redact_url,
+    resolve_sslmode,
     secret_problems,
 )
 from .extensions import cors, db, init_celery, init_redis, jwt, limiter, migrate, swagger
@@ -117,11 +119,14 @@ def create_app(config_name):
     app.config["LOG_LEVEL"], app.config["LOG_FORMAT"] = log_level, log_format
     configure_logging(log_level, log_format)
 
+    if config_name == "testing" and (os.environ.get("ENV") or "").strip() == "production":
+        raise RuntimeError("Refusing to run the testing config when ENV=production: it creates and drops tables.")
     if config_name == "testing" and not is_disposable_test_database(app.config["SQLALCHEMY_DATABASE_URI"]):
         raise RuntimeError(
             "Refusing to run the testing config against a database that is not disposable: "
             f"{redact_url(app.config['SQLALCHEMY_DATABASE_URI'])}. TEST_DATABASE_URL must be in-memory SQLite "
-            "or a server database whose name contains a 'test' token (e.g. nexusdeploy_test)."
+            "or a local server database (localhost, a loopback address or a bare service name) whose name "
+            "starts or ends with 'test' (e.g. nexusdeploy_test)."
         )
 
     # Collects every problem before raising, so a fresh deploy reports all
@@ -150,6 +155,20 @@ def create_app(config_name):
                 "without this the app has no database. "
                 "Check that the orchestrator's secret injection is configured correctly."
             )
+
+        # No localhost fallback for Redis: a missing address would otherwise reach an unauthenticated local one.
+        for var in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
+            if not app.config.get(var):
+                problems.append(var)
+
+        # The privileged init_db connection reads DB_SSLMODE; the app's own connection reads DATABASE_URL.
+        # Neither may turn TLS off.
+        _mode, sslmode_error = resolve_sslmode(os.environ, None, production=True)
+        if sslmode_error:
+            problems.append(sslmode_error)
+        _mode, url_error = resolve_sslmode({}, app.config.get("SQLALCHEMY_DATABASE_URI"), production=True)
+        if url_error:
+            problems.append(url_error)
 
         if problems:
             for var in problems:
@@ -220,6 +239,14 @@ def create_app(config_name):
         app.logger.critical("STARTUP FAILED: %s", exc)
         raise RuntimeError(f"Startup failed: {exc}") from exc
 
+    # Integer and enumerated settings: only those set in the environment replace the Config defaults.
+    env_settings, env_errors = parse_env_settings(os.environ)
+    if env_errors:
+        for error in env_errors:
+            app.logger.critical("STARTUP FAILED: %s", error)
+        raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in env_errors))
+    app.config.update(env_settings)
+
     # Adapter selectors: fail fast on a typo rather than at first upload/send.
     adapter_errors = []
     if app.config["STORAGE_BACKEND"] not in ("local", "s3"):
@@ -234,6 +261,9 @@ def create_app(config_name):
             adapter_errors.append("EMAIL_BACKEND=console is not allowed in production: it logs email content; use smtp")
         if app.config["CONSOLE_EMAIL_SHOW_BODY"]:
             adapter_errors.append("CONSOLE_EMAIL_SHOW_BODY is not allowed in production")
+        # A default bucket name is a guess anyone can make; the operator must name theirs.
+        if app.config["STORAGE_BACKEND"] == "s3" and not app.config.get("STORAGE_S3_BUCKET"):
+            adapter_errors.append("STORAGE_S3_BUCKET is required in production when STORAGE_BACKEND=s3")
         # Without a scanner every upload is marked clean and served to the team.
         if app.config["SCAN_BACKEND"] != "clamav":
             adapter_errors.append("SCAN_BACKEND=none is not allowed in production: uploads would be served unscanned")
@@ -266,7 +296,11 @@ def create_app(config_name):
     from limits import parse_many
 
     limit_errors = []
-    for var, default in (("RATELIMIT_DEFAULT", "200 per day;50 per hour"), ("RATELIMIT_PER_USER", "1000 per hour")):
+    for var, default in (
+        ("RATELIMIT_DEFAULT", "200 per day;50 per hour"),
+        ("RATELIMIT_PER_USER", "1000 per hour"),
+        ("HEALTH_RATE_LIMIT", "60 per minute"),
+    ):
         value = (os.environ.get(var) or "").strip() or default
         try:
             parse_many(value)

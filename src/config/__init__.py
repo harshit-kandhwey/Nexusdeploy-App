@@ -10,6 +10,7 @@ import os
 import tempfile
 from datetime import timedelta
 
+from ..version import __version__
 from .auth import (
     MIN_SECRET_LENGTH,
     PRODUCTION_MIN_BCRYPT_ROUNDS,
@@ -20,6 +21,7 @@ from .auth import (
 from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
 from .db import is_disposable_test_database, parse_engine_options, resolve_sslmode
+from .env import ENV_DEFAULTS, parse_env_settings
 from .obs import _get_cors_origins, parse_metrics_port, parse_trusted_proxy_count, redact_url
 from .secret_files import resolve_file_secrets
 from .storage import resolve_s3_settings
@@ -42,6 +44,8 @@ __all__ = [
     "parse_trusted_proxy_count",
     "redact_url",
     "resolve_s3_settings",
+    "ENV_DEFAULTS",
+    "parse_env_settings",
     "Config",
     "DevelopmentConfig",
     "ProductionConfig",
@@ -92,6 +96,9 @@ class Config:
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
 
+    # Integer settings and STORAGE_S3_SSE below hold only their defaults (config/env.py); create_app reads the
+    # environment, so a bad value is reported by name at startup instead of failing at import.
+
     # Object storage: STORAGE_BACKEND selects the adapter (src/adapters/storage/).
     # "local" needs nothing else; "s3" also reads STORAGE_S3_REGION/STORAGE_S3_BUCKET
     # below and, optionally, S3_ENDPOINT_URL for an S3-compatible service (MinIO, R2, ...).
@@ -100,7 +107,7 @@ class Config:
     STORAGE_S3_REGION, STORAGE_S3_BUCKET = resolve_s3_settings(os.environ)
     S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL") or None
     # Optional: ask S3 to encrypt each upload (AES256, aws:kms or aws:kms:dsse), with an explicit KMS key for aws:kms.
-    STORAGE_S3_SSE = os.environ.get("STORAGE_S3_SSE") or None
+    STORAGE_S3_SSE = ENV_DEFAULTS["STORAGE_S3_SSE"]
     STORAGE_S3_KMS_KEY_ID = os.environ.get("STORAGE_S3_KMS_KEY_ID") or None
 
     # Email: EMAIL_BACKEND selects the adapter (src/adapters/email/). "console"
@@ -109,7 +116,7 @@ class Config:
     EMAIL_FROM_ADDR = os.environ.get("EMAIL_FROM_ADDR") or "no-reply@nexusdeploy.local"
     CONSOLE_EMAIL_SHOW_BODY = _env_flag("CONSOLE_EMAIL_SHOW_BODY", default=False)
     SMTP_HOST = os.environ.get("SMTP_HOST") or "localhost"
-    SMTP_PORT = int(os.environ.get("SMTP_PORT") or 25)
+    SMTP_PORT = ENV_DEFAULTS["SMTP_PORT"]
     SMTP_USER = os.environ.get("SMTP_USER") or None
     SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD") or None
     SMTP_USE_TLS = _env_flag("SMTP_USE_TLS", default=False)
@@ -120,7 +127,7 @@ class Config:
     # INSTREAM protocol directly (no client library needed).
     SCAN_BACKEND = (os.environ.get("SCAN_BACKEND") or "none").strip().lower()
     CLAMAV_HOST = os.environ.get("CLAMAV_HOST") or "localhost"
-    CLAMAV_PORT = int(os.environ.get("CLAMAV_PORT") or 3310)
+    CLAMAV_PORT = ENV_DEFAULTS["CLAMAV_PORT"]
 
     # Outbound webhook (G2, src/tasks/webhook_tasks.py). Off by default: unset WEBHOOK_URL
     # means the task is a no-op. WEBHOOK_SECRET signs the body (HMAC-SHA256) when set; an
@@ -131,37 +138,37 @@ class Config:
     # Circuit breaker on external calls (services/circuit_breaker.py): SMTP, S3 and the
     # outbound webhook each open their own breaker after this many consecutive failures, and
     # stay open (failing fast, without attempting the call) for this many seconds.
-    CIRCUIT_BREAKER_FAILURE_THRESHOLD = int(os.environ.get("CIRCUIT_BREAKER_FAILURE_THRESHOLD") or 5)
-    CIRCUIT_BREAKER_OPEN_SECONDS = int(os.environ.get("CIRCUIT_BREAKER_OPEN_SECONDS") or 60)
+    CIRCUIT_BREAKER_FAILURE_THRESHOLD = ENV_DEFAULTS["CIRCUIT_BREAKER_FAILURE_THRESHOLD"]
+    CIRCUIT_BREAKER_OPEN_SECONDS = ENV_DEFAULTS["CIRCUIT_BREAKER_OPEN_SECONDS"]
 
     # Beat schedule tunables (src/tasks/scheduled_tasks.py).
-    DUE_SOON_WINDOW_HOURS = int(os.environ.get("DUE_SOON_WINDOW_HOURS") or 24)
-    NOTIFICATION_RETENTION_DAYS = int(os.environ.get("NOTIFICATION_RETENTION_DAYS") or 90)
-    ATTACHMENT_SCAN_TIMEOUT_MINUTES = int(os.environ.get("ATTACHMENT_SCAN_TIMEOUT_MINUTES") or 60)
+    DUE_SOON_WINDOW_HOURS = ENV_DEFAULTS["DUE_SOON_WINDOW_HOURS"]
+    NOTIFICATION_RETENTION_DAYS = ENV_DEFAULTS["NOTIFICATION_RETENTION_DAYS"]
+    ATTACHMENT_SCAN_TIMEOUT_MINUTES = ENV_DEFAULTS["ATTACHMENT_SCAN_TIMEOUT_MINUTES"]
 
     # API keys (services/api_keys.py): a new key lives API_KEY_DEFAULT_DAYS unless it asks for less, never more
     # than API_KEY_MAX_DAYS.
-    API_KEY_DEFAULT_DAYS = int(os.environ.get("API_KEY_DEFAULT_DAYS") or 90)
-    API_KEY_MAX_DAYS = int(os.environ.get("API_KEY_MAX_DAYS") or 365)
+    API_KEY_DEFAULT_DAYS = ENV_DEFAULTS["API_KEY_DEFAULT_DAYS"]
+    API_KEY_MAX_DAYS = ENV_DEFAULTS["API_KEY_MAX_DAYS"]
     # Most keys one user may hold at once (not revoked, not expired); the next create is a 409.
-    API_KEY_MAX_ACTIVE = int(os.environ.get("API_KEY_MAX_ACTIVE") or 10)
+    API_KEY_MAX_ACTIVE = ENV_DEFAULTS["API_KEY_MAX_ACTIVE"]
 
     # Attachments (api/v1/attachments.py): the most storage one user's uploads may add up to, and how many
     # uploads they may make in an hour. Open registration plus 25 MB a file would otherwise let one
     # account fill the storage.
     # /health runs a database query and a Redis ping for any caller, so it is limited per client address and
     # its answer is reused for a few seconds (0 turns the reuse off). Probes poll every few seconds at most.
-    HEALTH_RATE_LIMIT = os.environ.get("HEALTH_RATE_LIMIT") or "60 per minute"
-    HEALTH_CACHE_SECONDS = int(os.environ.get("HEALTH_CACHE_SECONDS") or 5)
+    HEALTH_RATE_LIMIT = "60 per minute"
+    HEALTH_CACHE_SECONDS = ENV_DEFAULTS["HEALTH_CACHE_SECONDS"]
 
-    ATTACHMENT_QUOTA_BYTES = int(os.environ.get("ATTACHMENT_QUOTA_BYTES") or 1024**3)
-    ATTACHMENT_UPLOADS_PER_HOUR = int(os.environ.get("ATTACHMENT_UPLOADS_PER_HOUR") or 60)
+    ATTACHMENT_QUOTA_BYTES = ENV_DEFAULTS["ATTACHMENT_QUOTA_BYTES"]
+    ATTACHMENT_UPLOADS_PER_HOUR = ENV_DEFAULTS["ATTACHMENT_UPLOADS_PER_HOUR"]
 
     # Password reset and email verification (services/account_tokens.py). The URL settings are
     # optional templates with a {token} placeholder pointing at the front end's page; unset, the
     # email carries the bare token.
-    PASSWORD_RESET_TTL_SECONDS = int(os.environ.get("PASSWORD_RESET_TTL_SECONDS") or 1800)
-    EMAIL_VERIFICATION_TTL_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_TTL_SECONDS") or 48 * 3600)
+    PASSWORD_RESET_TTL_SECONDS = ENV_DEFAULTS["PASSWORD_RESET_TTL_SECONDS"]
+    EMAIL_VERIFICATION_TTL_SECONDS = ENV_DEFAULTS["EMAIL_VERIFICATION_TTL_SECONDS"]
     PASSWORD_RESET_URL = os.environ.get("PASSWORD_RESET_URL") or None
     EMAIL_VERIFICATION_URL = os.environ.get("EMAIL_VERIFICATION_URL") or None
 
@@ -188,7 +195,11 @@ class Config:
     # give a false sense of strength.
     MIN_PASSWORD_LENGTH = 8
 
-    VERSION = os.environ.get("VERSION", "unknown")
+    # A build stamp (the VERSION variable, set by the image build) wins; the Dockerfile's own placeholder
+    # "unknown" and a blank count as no stamp, and the version then comes from src/version.py.
+    VERSION = (os.environ.get("VERSION") or "").strip()
+    if VERSION in ("", "unknown"):
+        VERSION = __version__
 
     # Enabled per-config below; deployed dev must not run with DEBUG on.
     DEBUG = False
@@ -249,6 +260,16 @@ class ProductionConfig(Config):
     # No SQLite fallback. None here causes SQLAlchemy to raise at startup
     # rather than silently connecting to a local file — validated in app.py.
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL")
+
+    # No localhost fallbacks either: a deploy that forgot these would talk to an unauthenticated local Redis
+    # (and, with the limiter failing open, quietly lose its rate limits). create_app names each missing one.
+    REDIS_URL = os.environ.get("REDIS_URL") or None
+    CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL") or None
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND") or None
+
+    # The bucket must be named; there is no default (see resolve_s3_settings).
+    STORAGE_S3_REGION, STORAGE_S3_BUCKET = resolve_s3_settings(os.environ, default_bucket=None)
+    RATELIMIT_STORAGE_URI = _get_ratelimit_redis_url(default=None)
 
 
 class TestingConfig(Config):

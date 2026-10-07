@@ -44,8 +44,8 @@ def test_the_default_config_reports_development():
 
 
 def test_the_reported_environment_ignores_the_env_variable(monkeypatch):
-    """It used to echo ENV even when a different config was loaded."""
-    monkeypatch.setenv("ENV", "production")
+    """It used to echo ENV even when a different config was loaded (the testing config refuses ENV=production)."""
+    monkeypatch.setenv("ENV", "development")
 
     assert create_app("testing").config["ENV"] == "testing"
 

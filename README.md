@@ -165,10 +165,10 @@ Everything is an environment variable. Production fails fast at startup and list
 | --- | --- | --- |
 | `ENV` | No | `development` \| `production` \| `testing`; unset means `production` |
 | `DATABASE_URL` | Production | PostgreSQL connection string |
-| `SECRET_KEY` | Production | Flask secret, 32+ random characters; placeholders are rejected in production |
+| `SECRET_KEY` | Production | Flask secret, 32+ random characters (12+ distinct, no repeating block); placeholders and predictable values are rejected in production |
 | `JWT_SECRET_KEY` | Production | JWT signing key; must differ from `SECRET_KEY` in production (no fallback there) |
-| `REDIS_URL` | No | Token blocklist, sessions, login lockout (default `redis://localhost:6379/0`) |
-| `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | No | Celery (default Redis) |
+| `REDIS_URL` | Production | Token blocklist, sessions, login lockout (default `redis://localhost:6379/0` outside production) |
+| `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Production | Celery (default local Redis outside production) |
 | `CELERY_TASK_QUEUE` | No | Queue name for this deployment or slot |
 | `CORS_ORIGINS` | No | Comma-separated allowed browser origins |
 | `TRUSTED_PROXY_COUNT` | No | Reverse proxies whose forwarded headers are trusted (default `0`) |
@@ -206,7 +206,7 @@ Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.
 ## Development
 
 ```bash
-# tests: in-memory SQLite (or TEST_DATABASE_URL, a Postgres database with a `test` token in its name), and Redis on localhost:6379 (DB 15)
+# tests: in-memory SQLite (or TEST_DATABASE_URL, a local Postgres database whose name starts or ends with `test`), and Redis on localhost:6379 (DB 15)
 pip install -r requirements-dev.txt   # adds pytest; the images never install it
 pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 

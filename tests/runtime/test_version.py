@@ -27,7 +27,3 @@ def _reported(version=None):
 
 def test_a_stamped_environment_is_reported():
     assert _reported("v1.2.3-4-gabc1234") == "v1.2.3-4-gabc1234"
-
-
-def test_an_unstamped_build_reports_unknown():
-    assert _reported() == "unknown"

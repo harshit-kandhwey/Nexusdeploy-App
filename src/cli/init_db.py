@@ -95,7 +95,7 @@ def _get_master_conn():
     if not master_user or not master_password:
         raise RuntimeError("DB_MASTER_USER and DB_MASTER_PASSWORD must be set " "(injected by the orchestrator)")
 
-    sslmode, sslmode_error = resolve_sslmode(os.environ, database_url)
+    sslmode, sslmode_error = resolve_sslmode(os.environ, database_url, production=environment_name() == "production")
     if sslmode_error:
         raise RuntimeError(sslmode_error)
 

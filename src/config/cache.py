@@ -2,7 +2,8 @@ import os
 from urllib.parse import urlparse, urlunparse
 
 
-def _get_ratelimit_redis_url():
+def _get_ratelimit_redis_url(default="redis://localhost:6379/1"):
+    """RATELIMIT_REDIS_URL, else REDIS_URL with its index replaced by /1, else `default` (None in production)."""
     ratelimit_redis_url = os.environ.get("RATELIMIT_REDIS_URL")
     if ratelimit_redis_url:
         return ratelimit_redis_url
@@ -25,4 +26,4 @@ def _get_ratelimit_redis_url():
             )
         )
 
-    return "redis://localhost:6379/1"
+    return default

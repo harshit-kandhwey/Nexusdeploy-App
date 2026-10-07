@@ -21,6 +21,11 @@ from src.config import TestingConfig, is_disposable_test_database
         "postgresql://u:p@localhost:5432/nexusdeploy_test",
         "postgresql://u:p@localhost:5432/test_nexusdeploy",
         "postgresql://u:p@localhost:5432/nexusdeploy_test?sslmode=require",
+        "postgresql://u:p@127.0.0.1:55432/nexusdeploy_test",
+        "postgresql://u:p@[::1]/nexusdeploy_test",
+        "postgresql://u:p@host.docker.internal:55432/nexusdeploy_test",
+        "postgresql://u:p@postgres:5432/nexusdeploy_test",
+        "postgresql:///nexusdeploy_test",
     ],
 )
 def test_disposable_database_accepted(uri):
@@ -33,6 +38,11 @@ def test_disposable_database_accepted(uri):
         "postgresql://u:p@localhost:5432/nexusdeploy",
         "postgresql://u:p@prod-db:5432/postgres",
         "postgresql://u:p@localhost:5432/latest",
+        "postgresql://u:p@localhost:5432/prod_test_data",
+        "postgresql://u:p@localhost:5432/contest",
+        "postgresql://u:p@prod-db.abc123.eu-west-1.rds.amazonaws.com:5432/nexusdeploy_test",
+        "postgresql://u:p@db.example.com/billing-test",
+        "postgresql://u:p@10.0.3.7:5432/prod_test",
         "postgresql://u:p@localhost:5432/",
         None,
         "",
@@ -68,4 +78,10 @@ def test_testing_config_ignores_database_url():
 def test_create_app_refuses_non_disposable_test_database(monkeypatch):
     monkeypatch.setattr(TestingConfig, "SQLALCHEMY_DATABASE_URI", "postgresql://u:p@h:5432/prod")
     with pytest.raises(RuntimeError, match="disposable"):
+        create_app("testing")
+
+
+def test_create_app_refuses_the_testing_config_when_env_says_production(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    with pytest.raises(RuntimeError, match="ENV=production"):
         create_app("testing")

@@ -6,12 +6,12 @@ import pytest
 from src import create_app
 from src.config import ProductionConfig
 
-GOOD_SECRET = "a" * 32 + "1b2c3d4e"
-GOOD_JWT = "z" * 32 + "9y8x7w6v"
+GOOD_SECRET = "k3Jx9QvT2mZp7WcR5nHs8LdY4bFg6AeU"
+GOOD_JWT = "Pq7Ve2Ns9Xa4Rm6Tb3Wz8Hd5Jc1Gy0Lf"
 
 
 @pytest.fixture
-def prod(monkeypatch):
+def prod(monkeypatch, production_redis):
     monkeypatch.setattr(ProductionConfig, "SECRET_KEY", GOOD_SECRET)
     monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", GOOD_JWT)
     monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")

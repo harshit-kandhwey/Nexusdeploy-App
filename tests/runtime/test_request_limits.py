@@ -106,9 +106,9 @@ def test_startup_reports_every_violation_at_once(monkeypatch):
     assert "BCRYPT_ROUNDS" in str(exc.value) and "MAX_CONTENT_LENGTH" in str(exc.value)
 
 
-def test_production_startup_refuses_a_wildcard_origin(monkeypatch):
-    monkeypatch.setattr(ProductionConfig, "SECRET_KEY", "a" * 40)
-    monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", "b" * 40)
+def test_production_startup_refuses_a_wildcard_origin(monkeypatch, production_redis):
+    monkeypatch.setattr(ProductionConfig, "SECRET_KEY", "k3Jx9QvT2mZp7WcR5nHs8LdY4bFg6AeU")
+    monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", "Pq7Ve2Ns9Xa4Rm6Tb3Wz8Hd5Jc1Gy0Lf")
     monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
     monkeypatch.setenv("CORS_ORIGINS", "*")
 

@@ -57,9 +57,30 @@ def test_the_master_connection_still_requires_tls_by_default(master_env):
 
 
 def test_the_master_connection_uses_the_configured_mode(master_env, monkeypatch):
+    # An unset ENV means production, which refuses disable; a development deployment may still choose it.
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("DB_SSLMODE", "disable")
 
     assert _sslmode_used() == "disable"
+
+
+@pytest.mark.parametrize("mode", ["disable", "allow"])
+def test_production_refuses_a_connection_without_tls_before_connecting(master_env, monkeypatch, mode):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("DB_SSLMODE", mode)
+
+    with patch("src.cli.init_db.psycopg2.connect") as connect, pytest.raises(RuntimeError, match="in production"):
+        _get_master_conn()
+
+    connect.assert_not_called()
+
+
+def test_an_unset_env_counts_as_production_for_the_tls_rule(master_env, monkeypatch):
+    monkeypatch.delenv("ENV", raising=False)
+    monkeypatch.setenv("DATABASE_URL", URL + "?sslmode=allow")
+
+    with patch("src.cli.init_db.psycopg2.connect"), pytest.raises(RuntimeError, match="in production"):
+        _get_master_conn()
 
 
 def test_the_master_connection_follows_the_url_parameter(master_env, monkeypatch):

@@ -152,3 +152,12 @@ def manager_headers(client, auth_headers):
 
     login = client.post("/api/v1/auth/login", json={"username": "manageruser", "password": "manager123"})
     return {"Authorization": f'Bearer {login.json["access_token"]}'}
+
+
+@pytest.fixture
+def production_redis(monkeypatch):
+    """The Redis addresses production requires (ProductionConfig reads them at import and has no fallback)."""
+    from src.config import ProductionConfig
+
+    for name in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
+        monkeypatch.setattr(ProductionConfig, name, "redis://:pw@redis.internal:6379/0")

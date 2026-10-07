@@ -88,6 +88,12 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **The ClamAV reply is capped at 4096 bytes.** The worker used to read clamd's answer until the connection closed, so a misbehaving or hostile endpoint could stream unbounded data into memory; a longer reply is now a scan failure (the attachment ends in `error`, as for any scan failure). The docs now say clamd has no authentication or encryption and belongs on a private network.
 
+- **Configuration is stricter (consumers must set these in production).** Startup now also refuses an unset `REDIS_URL`, `CELERY_BROKER_URL` or `CELERY_RESULT_BACKEND` (there is no `localhost` fallback), `DB_SSLMODE=disable` or `allow` (and a `sslmode=disable` or `allow` parameter in `DATABASE_URL`; `init_db` refuses too), `STORAGE_BACKEND=s3` without `STORAGE_S3_BUCKET` (the default bucket name exists only outside production), and a `SECRET_KEY`, `JWT_SECRET_KEY` or retired signing key with fewer than 12 distinct characters or a repeating block. A deployment that ran `init_db` with `DB_SSLMODE=disable` against a database without TLS must now give the database TLS.
+
+- **A bad numeric setting stops startup by name instead of failing at import.** `SMTP_PORT`, `CLAMAV_PORT`, the circuit-breaker, digest, retention, scan-timeout, API-key, upload, `/health` cache and token-TTL settings are parsed once, with a range each, and every invalid value (and an unknown `STORAGE_S3_SSE`, an invalid `HEALTH_RATE_LIMIT`, or `API_KEY_DEFAULT_DAYS` above `API_KEY_MAX_DAYS`) is reported together. The testing config refuses `ENV=production`, and its database guard now needs a local host (`localhost`, a loopback address or a bare service name) and a name that starts or ends with `test`.
+
+- **One version source.** `src/version.py` holds `0.1.0` (the package said `1.0.0` and `.env.example` set `VERSION=1.0.0`); an image build stamp still wins. An unstamped build reports `0.1.0` instead of `unknown`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
