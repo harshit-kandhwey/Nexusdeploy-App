@@ -18,6 +18,10 @@ class Team(db.Model):
     members = db.relationship("User", back_populates="team")
     projects = db.relationship("Project", back_populates="team", cascade="all, delete-orphan")
 
+    # The column's own unique constraint is case-sensitive; this makes "Alpha" and "alpha" the same name,
+    # whatever wrote the row. Migration d8a1f3c5b7e2 creates it.
+    __table_args__ = (db.Index("ix_teams_name_lower", db.func.lower(name), unique=True),)
+
     def to_dict(self):
         return {
             "id": self.id,

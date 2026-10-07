@@ -155,7 +155,8 @@ def update_team(team_id):
 
     # Validate name uniqueness if name is being updated
     if "name" in data:
-        existing_team = Team.query.filter_by(name=data["name"]).filter(Team.id != team.id).first()
+        # Case-insensitive, like the unique index on lower(name): "Alpha" and "alpha" are the same name.
+        existing_team = Team.query.filter(db.func.lower(Team.name) == data["name"].lower(), Team.id != team.id).first()
         if existing_team:
             return jsonify({"error": "Team name already exists"}), 409
 

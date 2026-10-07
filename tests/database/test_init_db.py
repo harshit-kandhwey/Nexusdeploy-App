@@ -52,6 +52,7 @@ def test_get_master_conn_raises_with_only_one_master_credential_set(monkeypatch)
 def _mock_cursor(role_exists):
     cursor = MagicMock()
     cursor.fetchone.return_value = (1,) if role_exists else None
+    cursor.fetchall.return_value = []  # the app role owns no tables
     return cursor
 
 
@@ -69,10 +70,12 @@ def _setup_master_conn_mocks(monkeypatch, role_exists):
 
 def test_create_app_user_creates_when_missing(monkeypatch):
     conn, cursor = _setup_master_conn_mocks(monkeypatch, role_exists=False)
-    with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
+    with (
+        patch("src.cli.init_db.psycopg2.connect", return_value=conn),
+        patch("src.cli.init_db.encrypt_password", return_value="SCRAM-SHA-256$x"),
+    ):
         create_app_user()
-    # SELECT existence check + CREATE USER + 6 GRANT/ALTER statements = 8
-    assert cursor.execute.call_count == 8
+    # The role is created once, without a password in the statement (privilege details: test_init_db_privileges.py).
     create_user_calls = [c for c in cursor.execute.call_args_list if "CREATE USER" in str(c)]
     assert len(create_user_calls) == 1
 
@@ -81,8 +84,7 @@ def test_create_app_user_skips_create_when_role_exists(monkeypatch):
     conn, cursor = _setup_master_conn_mocks(monkeypatch, role_exists=True)
     with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
         create_app_user()
-    # One fewer call than the "create" case — no CREATE USER statement.
-    assert cursor.execute.call_count == 7
+    # No CREATE USER statement.
     create_user_calls = [c for c in cursor.execute.call_args_list if "CREATE USER" in str(c)]
     assert len(create_user_calls) == 0
 
@@ -153,6 +155,8 @@ def test_seed_raises_naming_only_the_missing_key(app, monkeypatch):
 def test_seed_succeeds_in_development_without_seed_passwords(app, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     _clear_seed_env(monkeypatch)
+    # The default passwords need a local database; the suite's PostgreSQL may be a container on another host name.
+    monkeypatch.setenv("ALLOW_DEFAULT_SEED", "true")
 
     with app.app_context():
         seed_sample_data(app)
@@ -212,6 +216,7 @@ def test_seed_skips_in_production_without_force_seed(app, monkeypatch):
 def test_seed_happy_path_creates_expected_counts_and_relationships(app, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     _clear_seed_env(monkeypatch)
+    monkeypatch.setenv("ALLOW_DEFAULT_SEED", "true")
 
     with app.app_context():
         seed_sample_data(app)

@@ -6,8 +6,9 @@ from .types import UTCDateTime, utcnow
 # already used for many-to-many links in this codebase's migrations.
 task_watchers = db.Table(
     "task_watchers",
-    db.Column("task_id", db.Integer, db.ForeignKey("tasks.id"), primary_key=True),
-    db.Column("user_id", db.Integer, db.ForeignKey("users.id"), primary_key=True),
+    # ON DELETE CASCADE: a bulk delete of a task or user (no ORM cascade) clears its rows instead of failing.
+    db.Column("task_id", db.Integer, db.ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True),
+    db.Column("user_id", db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
 )
 
 

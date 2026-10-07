@@ -48,9 +48,13 @@ class User(db.Model):
 
     # Case-insensitive uniqueness, whatever wrote the row (the columns' own unique
     # constraints are case-sensitive). Migration e7a3b1c94d05 creates them.
+    # The CHECKs (migration d8a1f3c5b7e2) keep the stored value lowercase, so the application's
+    # lowercase-on-write (ADR 0003) cannot be bypassed by a direct write.
     __table_args__ = (
         db.Index("ix_users_username_lower", db.func.lower(username), unique=True),
         db.Index("ix_users_email_lower", db.func.lower(email), unique=True),
+        db.CheckConstraint("username = lower(username)", name="ck_users_username_lowercase"),
+        db.CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
     )
 
     def set_password(self, password):

@@ -151,8 +151,8 @@ The storage, email and scan adapters (X2, F1, F2) are startup-validated and cove
 
 | Variable | Sensitive | Meaning |
 | --- | --- | --- |
-| `DB_MASTER_USER`, `DB_MASTER_PASSWORD` | No, Secret | Privileged DB credentials, used only to create the app role. |
-| `DB_APP_USER`, `DB_APP_PASSWORD` | No, Secret | Least-privilege role the app runs as. If unset, role creation is skipped. |
+| `DB_MASTER_USER`, `DB_MASTER_PASSWORD` | No, Secret | Privileged DB credentials. `init_db` uses them to create the app role and to **run the migrations**, so this user owns the tables. Required whenever `DB_APP_USER` is set; keep them out of long-running pods (see Migrations). |
+| `DB_APP_USER`, `DB_APP_PASSWORD` | No, Secret | Least-privilege role the app runs as: `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the tables and use of the sequences, and **no `CREATE` on schema `public`**, so it cannot drop a table or add an object. If unset, role creation is skipped and the migrations run as the user in `DATABASE_URL` (local development). |
 | `DB_SSLMODE` | No | TLS mode for the privileged connection `init_db` opens to create the app role: `disable`, `allow`, `prefer`, `require` (default), `verify-ca` or `verify-full` (for the last two set libpq's `PGSSLROOTCERT`). Unset, the `sslmode` parameter of `DATABASE_URL` is used if it has one, then `require`. An invalid value stops `init_db`. **In production `disable` and `allow` are refused** (here and in the app, which also checks the `sslmode` parameter of `DATABASE_URL`). |
 | `SEED_DB` | No | `true` to seed sample data in production (default off). |
 | `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD` | Secret | **Required** to seed any non-`development` environment. Seeding fails closed without them. Without them, `ENV=development` uses public defaults only on a local database (localhost, 127.0.0.1, ::1, SQLite) or when `ALLOW_DEFAULT_SEED=true`. |
@@ -351,10 +351,12 @@ Facts from the installed library versions (gunicorn 26.2.0, Celery 5.6.3) and th
 ### Migrations
 
 - Alembic via Flask-Migrate, in `migrations/`. Applied by `-m src.init_db`.
+- **Who runs them.** With `DB_APP_USER` set, `init_db` runs Alembic as `DB_MASTER_USER` (the master user owns the tables) and the app role gets only data access. Tables an earlier deployment created as the app role are handed to the master user the first time (`ALTER ... OWNER TO`); if the master user may not take them (it is neither a superuser nor a member of the app role) `init_db` stops and names the table. The app role's password is set with a pre-hashed `ALTER ROLE`, so the clear text never appears in a statement the server logs.
 - On PostgreSQL the upgrade and the seeding each run under a session advisory lock, so two initialisers started together are safe (for example a worker's start-up init and a pipeline's one-off `-m src.init_db`): the second waits, then finds the schema at head and the users present, and both exit `0`. Verified with two concurrent processes against a real Postgres.
 - **Current behaviour:** the worker entrypoint also runs `init_db` on start when `DB_MASTER_USER`/`DB_MASTER_PASSWORD` are present, unless `SKIP_INIT_DB=true`. A Kubernetes consumer (such as Kubeforge) should run a single pre-release Job and set `SKIP_INIT_DB=true` on workers and beat, so pods never need master DB credentials.
 - Migration `e7a3b1c94d05` lowercases every existing username and email and adds the case-insensitive unique indexes. If two existing users differ only by letter case it **stops before changing anything** and reports the user ids (not the addresses); rename or remove one of each pair and run it again. Old and new app versions can run together during the rollout: the new code already reads case-insensitively, and an old instance that registers a mixed-case name after the indexes exist gets its usual `409`. Downgrading drops the indexes but cannot restore the original case.
-- Migrations are forward-only. Deploy schema changes compatible with the previous app version (expand, then contract) if you roll back or run blue/green.
+- Migration `d8a1f3c5b7e2` adds database constraints: `CHECK` that `users.username` and `users.email` are lowercase, `CHECK` that `time_entries.minutes` is 1 to 1440 (both on PostgreSQL), a unique index on `lower(teams.name)`, and `ON DELETE CASCADE` on both foreign keys of `task_watchers`. It stops before changing anything, naming ids, if two team names differ only by case or a time entry is out of range. A team name that differs from another only by case is now `409` on create and update.
+- Migrations are forward-only. Deploy schema changes compatible with the previous app version (expand, then contract) if you roll back or run blue/green. A downgrade drops tables and data (the first migrations' downgrades remove whole tables): **never run one on a database that holds data; restore from a backup instead** (RUNBOOK).
 
 ## 6. Deployment recipes
 

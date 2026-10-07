@@ -2,6 +2,9 @@ import logging
 from logging.config import fileConfig
 
 from flask import current_app
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
 
 from alembic import context
 
@@ -20,15 +23,21 @@ logger = logging.getLogger("alembic.env")
 
 
 def get_engine():
+    # init_db sets MIGRATIONS_DATABASE_URI (the master user's URL) so the tables are owned by that user and the
+    # app's role holds no CREATE; every other caller migrates on the app's own connection.
+    configured = current_app.config.get("MIGRATIONS_DATABASE_URI")
+    if configured:
+        return create_engine(configured, poolclass=NullPool)
     # Flask-SQLAlchemy 3 (pinned in requirements.txt); its get_engine() is deprecated.
     return current_app.extensions["migrate"].db.engine
 
 
 def get_engine_url():
-    try:
-        return get_engine().url.render_as_string(hide_password=False).replace("%", "%%")
-    except AttributeError:
-        return str(get_engine().url).replace("%", "%%")
+    # The password is hidden: this string is stored in the Alembic config, where a traceback or a debug print
+    # could show it. The engine itself (get_engine) is what connects.
+    configured = current_app.config.get("MIGRATIONS_DATABASE_URI")
+    url = make_url(configured) if configured else current_app.extensions["migrate"].db.engine.url
+    return url.render_as_string(hide_password=True).replace("%", "%%")
 
 
 # add your model's MetaData object here
@@ -93,11 +102,15 @@ def run_migrations_online():
 
     connectable = get_engine()
 
-    with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=get_metadata(), **conf_args)
+    try:
+        with connectable.connect() as connection:
+            context.configure(connection=connection, target_metadata=get_metadata(), **conf_args)
 
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+    finally:
+        if current_app.config.get("MIGRATIONS_DATABASE_URI"):
+            connectable.dispose()
 
 
 if context.is_offline_mode():

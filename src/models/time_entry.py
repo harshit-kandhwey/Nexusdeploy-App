@@ -16,6 +16,9 @@ class TimeEntry(db.Model):
     task = db.relationship("Task", back_populates="time_entries")
     user = db.relationship("User")
 
+    # The API's own rule (1 minute to one day), enforced below the application too: migration d8a1f3c5b7e2.
+    __table_args__ = (db.CheckConstraint("minutes BETWEEN 1 AND 1440", name="ck_time_entries_minutes"),)
+
     def to_dict(self):
         return {
             "id": self.id,

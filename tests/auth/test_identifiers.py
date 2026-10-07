@@ -3,6 +3,8 @@ D7: registration hygiene. Emails and usernames are validated, stored lowercase, 
 case-insensitively, and unique regardless of case (enforced by the database as well).
 """
 
+from contextlib import contextmanager
+
 import pytest
 from alembic.script import ScriptDirectory
 from conftest import reset_schema
@@ -15,6 +17,28 @@ from src import create_app
 from src.extensions import db
 from src.models.user import User
 from src.utils.validation import ValidationError, validate_email, validate_username
+
+
+@contextmanager
+def legacy_rows():
+    """
+    Let a mixed-case row in, as a database from before the lowercase CHECK constraints would hold. The
+    constraints now refuse such a row, so the application's case-insensitive lookups (kept for the
+    rollout of the migration) are exercised by switching them off for the insert.
+    """
+    constraints = ("ck_users_username_lowercase", "ck_users_email_lowercase")
+    if db.engine.dialect.name == "sqlite":
+        db.session.execute(text("PRAGMA ignore_check_constraints = ON"))
+    else:
+        for name in constraints:
+            db.session.execute(text(f"ALTER TABLE users DROP CONSTRAINT IF EXISTS {name}"))
+    try:
+        yield
+    finally:
+        db.session.commit()
+        if db.engine.dialect.name == "sqlite":
+            db.session.execute(text("PRAGMA ignore_check_constraints = OFF"))
+
 
 # ── validators ───────────────────────────────────────────────────────────────
 
@@ -152,7 +176,7 @@ def test_login_ignores_case_and_surrounding_space(client, attempt):
 
 def test_login_finds_a_legacy_mixed_case_row(app, client):
     """Rows written before identifiers were lowercased may still be mixed case."""
-    with app.app_context():
+    with app.app_context(), legacy_rows():
         user = User(email="Legacy@X.com", username="LegacyUser", full_name="L")
         user.set_password("password123")
         db.session.add(user)
@@ -165,7 +189,7 @@ def test_login_finds_a_legacy_mixed_case_row(app, client):
 
 
 def test_registering_against_a_legacy_mixed_case_row_is_a_409(app, client):
-    with app.app_context():
+    with app.app_context(), legacy_rows():
         user = User(email="Legacy@X.com", username="LegacyUser", full_name="L")
         user.set_password("password123")
         db.session.add(user)

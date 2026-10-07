@@ -94,6 +94,9 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **One version source.** `src/version.py` holds `0.1.0` (the package said `1.0.0` and `.env.example` set `VERSION=1.0.0`); an image build stamp still wins. An unstamped build reports `0.1.0` instead of `unknown`.
 
+- **The app database role has no `CREATE` and no ownership; the migrations run as the master user.** `init_db` now runs Alembic with `DB_MASTER_USER` (so it needs those credentials on every run when `DB_APP_USER` is set), revokes `CREATE` on schema `public` from the app role and `PUBLIC`, and hands tables the app role owned from an earlier deployment to the master user (it stops and names the table if the master user may not take it). The app role's password is set with a pre-hashed `ALTER ROLE` instead of a clear-text `CREATE USER ... PASSWORD`, and statement logging is switched off for that session where the server allows it. See ADR 0008.
+- **New migration `d8a1f3c5b7e2`**: `CHECK` constraints that `users.username` and `users.email` are lowercase and that `time_entries.minutes` is 1 to 1440 (PostgreSQL), a unique index on `lower(teams.name)` (a team name that differs only by case is now `409`), and `ON DELETE CASCADE` on both `task_watchers` foreign keys. It stops, naming ids, on data that would violate them. `migrations/env.py` no longer keeps the database password in the Alembic config, and RUNBOOK states that downgrades are restore-only.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

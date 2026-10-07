@@ -20,10 +20,12 @@ Two-user DB pattern
 The database is provisioned with a master (admin) user whose credentials are used only
 for admin operations, here. The app connects as a separate app user, DB_APP_USER, which
 step 1 creates if it does not exist. The app user is not a superuser and cannot create
-databases or roles. It may create objects in the public schema (it runs the migrations,
-so it owns the tables), which means it can also drop the tables it owns. Migrations
-running as the app user is why CREATE is granted; run them as the master user instead
-and CREATE could be withdrawn.
+databases or roles, and it has no CREATE on the public schema: the migrations run as the
+master user (step 2), so the master user owns the tables and the app user holds only SELECT,
+INSERT, UPDATE and DELETE on them (and use of the sequences). It can neither drop a table nor
+add an object. Tables an earlier deployment created as the app user are handed to the master
+user in step 1. Without DB_APP_USER (local development) there is one user and the migrations
+run as it.
 
 Usage:
     python -m src.init_db                    (local)
@@ -46,8 +48,9 @@ from contextlib import contextmanager
 from urllib.parse import urlparse
 
 import psycopg2
-from psycopg2 import sql
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+from psycopg2 import errors, sql
+from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT, encrypt_password
+from sqlalchemy.engine import make_url
 
 from ..config import environment_name, resolve_sslmode
 
@@ -112,12 +115,82 @@ def _get_master_conn():
     return conn
 
 
+# relkind -> the ALTER statement that changes its owner. Sequences owned by a column follow their table.
+_OWNER_ALTER = {
+    "r": "ALTER TABLE {} OWNER TO {}",
+    "p": "ALTER TABLE {} OWNER TO {}",
+    "v": "ALTER VIEW {} OWNER TO {}",
+    "m": "ALTER MATERIALIZED VIEW {} OWNER TO {}",
+    "S": "ALTER SEQUENCE {} OWNER TO {}",
+}
+
+
+def _hand_over_owned_objects(cursor, app_user, master_user):
+    """
+    Move every table, view and free-standing sequence in schema public that the app role owns to the master
+    user. An earlier deployment ran the migrations as the app role, so it owns them; the migrations now run as
+    the master user, which can only alter what it owns. A no-op once done. Raises a RuntimeError naming the
+    object when the master user may not take it (a non-superuser master that is not a member of the app role).
+    """
+    cursor.execute(
+        "SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S') "
+        "AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = %s) "
+        "AND NOT (c.relkind = 'S' AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'a')) "
+        "ORDER BY c.relname",
+        (app_user,),
+    )
+    owned = cursor.fetchall()
+    if not owned:
+        return
+    # Taking ownership needs membership of the role that owns the object; a superuser needs neither.
+    cursor.execute("SELECT pg_has_role(%s, %s, 'MEMBER')", (master_user, app_user))
+    granted = not cursor.fetchone()[0]
+    try:
+        if granted:
+            cursor.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(app_user), sql.Identifier(master_user)))
+        for name, kind in owned:
+            try:
+                cursor.execute(
+                    sql.SQL(_OWNER_ALTER[kind]).format(sql.Identifier("public", name), sql.Identifier(master_user))
+                )
+            except errors.InsufficientPrivilege as exc:
+                raise RuntimeError(
+                    f'DB_MASTER_USER cannot take ownership of public."{name}" from "{app_user}" ({exc}). The '
+                    "migrations run as the master user, so it must own the tables: use a superuser (or a role "
+                    f'that is a member of "{app_user}") as DB_MASTER_USER, or run `ALTER TABLE ... OWNER TO` yourself.'
+                ) from exc
+        print(f'✓ {len(owned)} object(s) owned by "{app_user}" handed to "{master_user}"')
+    finally:
+        if granted:
+            cursor.execute(sql.SQL("REVOKE {} FROM {}").format(sql.Identifier(app_user), sql.Identifier(master_user)))
+
+
+def _create_role(cursor, conn, app_user, app_password):
+    """
+    CREATE USER without a password, then set it with a pre-hashed ALTER ROLE. A password in a statement is
+    written to the server log by log_statement=all, or by the error log when the statement fails; a SCRAM
+    verifier is useless to anyone who reads it. Statement logging is also switched off for this session when
+    the server lets us (it needs a privilege some managed databases withhold).
+    """
+    cursor.execute(sql.SQL("CREATE USER {} NOSUPERUSER NOCREATEDB NOCREATEROLE LOGIN").format(sql.Identifier(app_user)))
+    try:
+        cursor.execute(sql.SQL("SET log_statement = 'none'"))
+    except errors.InsufficientPrivilege:
+        pass
+    verifier = encrypt_password(app_password, app_user, scope=conn)
+    cursor.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(app_user), sql.Literal(verifier)))
+    print(f'✓ App DB user "{app_user}" created')
+
+
 def create_app_user():
     """
     Create the limited-privilege app DB user if it doesn't already exist.
     The app user is not a superuser and cannot create databases or roles. It has
-    SELECT/INSERT/UPDATE/DELETE on every table and CREATE on the public schema
-    (it runs the migrations, so it owns the tables it creates and can drop them).
+    SELECT/INSERT/UPDATE/DELETE on every table, USAGE on the sequences and USAGE on the
+    public schema, but no CREATE: it neither owns the tables (the migrations run as the
+    master user) nor can it drop them or add objects. Tables it owned from an earlier
+    deployment are handed to the master user.
 
     Idempotent: safe to run multiple times.
     """
@@ -135,21 +208,15 @@ def create_app_user():
     try:
         conn = _get_master_conn()
         cursor = conn.cursor()
+        master_user = os.environ["DB_MASTER_USER"]
 
         cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (app_user,))
         if cursor.fetchone():
             print(f'✓ App DB user "{app_user}" already exists')
         else:
-            # Create user with login but no superuser rights.
-            # psycopg2.sql.Identifier safely quotes the username as a
-            # PostgreSQL identifier, preventing SQL injection via env vars.
-            cursor.execute(
-                sql.SQL("CREATE USER {} WITH PASSWORD %s " "NOSUPERUSER NOCREATEDB NOCREATEROLE LOGIN").format(
-                    sql.Identifier(app_user)
-                ),
-                (app_password,),
-            )
-            print(f'✓ App DB user "{app_user}" created')
+            # psycopg2.sql.Identifier safely quotes the username as a PostgreSQL identifier,
+            # preventing SQL injection via env vars.
+            _create_role(cursor, conn, app_user, app_password)
 
         # All identifiers (dbname, app_user) go through sql.Identifier below.
         parsed = urlparse(os.environ["DATABASE_URL"])
@@ -159,8 +226,14 @@ def create_app_user():
             sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(dbname), sql.Identifier(app_user))
         )
 
-        # CREATE is what lets the app user run the migrations; see the module docstring.
-        cursor.execute(sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(sql.Identifier(app_user)))
+        # No CREATE: the migrations run as the master user (see the module docstring). Before PostgreSQL 15
+        # every role has CREATE on public through PUBLIC, so that is revoked too.
+        cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_user)))
+        cursor.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(sql.Identifier(app_user)))
+        cursor.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
+
+        _hand_over_owned_objects(cursor, app_user, master_user)
+
         cursor.execute(
             sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE " "ON ALL TABLES IN SCHEMA public TO {}").format(
                 sql.Identifier(app_user)
@@ -170,7 +243,7 @@ def create_app_user():
             sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(app_user))
         )
 
-        # Ensure future tables created by migrations are also accessible
+        # Tables the migrations create later (as the master user) are also accessible
         cursor.execute(
             sql.SQL(
                 "ALTER DEFAULT PRIVILEGES IN SCHEMA public " "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
@@ -195,9 +268,31 @@ def create_app_user():
             conn.close()
 
 
-def create_schema(app):
+def master_database_url():
     """
-    Bring the schema to the latest Alembic revision (migrations/).
+    The URL the migrations connect with: DATABASE_URL with the master user's credentials, and the TLS mode the
+    master connection uses. None when there is no separate app role (local development, one user) or the
+    database is not PostgreSQL; the migrations then run on the app's own connection.
+    """
+    database_url = os.environ.get("DATABASE_URL") or ""
+    master_user = os.environ.get("DB_MASTER_USER")
+    master_password = os.environ.get("DB_MASTER_PASSWORD")
+    if not (os.environ.get("DB_APP_USER") and os.environ.get("DB_APP_PASSWORD")):
+        return None
+    if not (master_user and master_password and database_url.startswith("postgresql")):
+        return None
+    sslmode, error = resolve_sslmode(os.environ, database_url, production=environment_name() == "production")
+    if error:
+        raise RuntimeError(error)
+    url = make_url(database_url).set(username=master_user, password=master_password)
+    return url.update_query_dict({"sslmode": sslmode}).render_as_string(hide_password=False)
+
+
+def create_schema(app, migrations_url=None):
+    """
+    Bring the schema to the latest Alembic revision (migrations/), connecting with `migrations_url` when one
+    is given (migrations/env.py reads it from MIGRATIONS_DATABASE_URI) and with the app's own connection
+    otherwise.
     flask_migrate.upgrade() is idempotent — a database already at head is a
     no-op — and, unlike db.create_all(), applies real schema changes
     (new/altered columns) to existing tables, not just new tables.
@@ -213,6 +308,8 @@ def create_schema(app):
 
     from ..extensions import db
 
+    if migrations_url:
+        app.config["MIGRATIONS_DATABASE_URI"] = migrations_url
     with app.app_context():
         with _init_lock(db):
             upgrade()
@@ -435,7 +532,7 @@ def init_database():
 
     print("\n── Step 2/3: Schema ──────────────────────────────────")
     app = create_app(env)
-    create_schema(app)
+    create_schema(app, master_database_url())
 
     print("\n── Step 3/3: Sample data ─────────────────────────────")
     seed_sample_data(app)

@@ -43,6 +43,8 @@ def _start_init_db(url):
         ENV="development",
         SQLALCHEMY_ECHO="false",
         FLASK_DEBUG="false",
+        # the default seed passwords need a local database; the test one may be a container on another host name
+        ALLOW_DEFAULT_SEED="true",
         PYTHONIOENCODING="utf-8",
     )
     return subprocess.Popen(

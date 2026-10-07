@@ -47,6 +47,10 @@ A restored database is missing whatever changed between the backup and the incid
 
 The 2026-09-28 entry verified the restore against a `test`-named database, so it did not exercise the production-named path above; re-run the drill with a production-style database name before relying on it. Re-run this drill whenever the schema changes meaningfully (a new required column, a new table with a foreign key that must round-trip) or at least once before the first real production restore is ever needed for real.
 
+## Schema changes and downgrades
+
+Migrations run as the master user through `python -m src.init_db` (the master user owns the tables; the app role cannot alter them). They are forward-only in practice: the downgrade of the first migrations drops tables and their data, and some upgrades cannot be undone (`e7a3b1c94d05` lowercases identifiers for good). **Do not run `flask db downgrade` on a database that holds data.** To go back, restore the pre-upgrade backup (above) and deploy the previous image; take that backup before every release that carries a migration. If `init_db` stops with `DB_MASTER_USER cannot take ownership`, the master user is neither a superuser nor a member of the app role: use a role that is (or run `ALTER TABLE ... OWNER TO <master>` for each table the message names) and run it again.
+
 ## Common incidents
 
 Each of these is documented in more depth in `docs/INTEGRATION.md`; this is the quick-reference version.

@@ -12,4 +12,4 @@ Lowercase on write, plus a unique index, delivered as an expand-then-contract mi
 
 - New rows always store lowercase `email`/`username`; existing rows were backfilled by the migration.
 - Lookups (login, registration uniqueness) compare `db.func.lower(column)` against the lowercased input, so they do not depend on the backfill having run. The functional index on `lower(...)` is what keeps them fast.
-- An optional follow-up — a database `CHECK (username = lower(username))` constraint — was identified but not added; nothing currently enforces the invariant below the application layer.
+- The follow-up the first version of this record left open is done (migration `d8a1f3c5b7e2`): `CHECK (username = lower(username))` and `CHECK (email = lower(email))` on PostgreSQL, and a unique index on `lower(name)` for teams, so the invariant now holds below the application layer. The migration lowercases any stray row first and stops, naming ids, if two team names differ only by case.
