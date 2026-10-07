@@ -56,9 +56,30 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@")
 _LEADING_WHITESPACE = " " + chr(9) + chr(10) + chr(11) + chr(12) + chr(13)
 
 
-def _csv_safe(value):
-    if isinstance(value, str) and value.lstrip(_LEADING_WHITESPACE).startswith(_FORMULA_PREFIXES):
+def _escapable(value):
+    """
+    Whether export puts a quote in front of `value`: it starts (after any quotes and whitespace) with a formula
+    character. Leading quotes are skipped so that a value that really starts with a quote, such as "'=1", is
+    escaped too ("''=1"); otherwise import could not tell it from the escaped form of "=1".
+    """
+    return value.lstrip("'").lstrip(_LEADING_WHITESPACE).startswith(_FORMULA_PREFIXES)
+
+
+def escape_cell(value):
+    """The export form of a cell: a leading quote on anything a spreadsheet would run as a formula."""
+    if isinstance(value, str) and _escapable(value):
         return "'" + value
+    return value
+
+
+def unescape_cell(value):
+    """
+    The inverse of escape_cell, so an exported file imports back to what was exported: one leading quote is
+    removed, and only when what follows is itself something export would have escaped. Any other cell,
+    including one that starts with a quote, is kept as it is.
+    """
+    if isinstance(value, str) and value.startswith("'") and _escapable(value[1:]):
+        return value[1:]
     return value
 
 
@@ -121,7 +142,7 @@ def export_tasks():
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=EXPORT_FIELDS)
     writer.writeheader()
-    writer.writerows([{key: _csv_safe(value) for key, value in row.items()} for row in rows])
+    writer.writerows([{key: escape_cell(value) for key, value in row.items()} for row in rows])
     return Response(
         buffer.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=tasks.csv"}
     )
@@ -179,7 +200,8 @@ def import_tasks():
 
     for line_number, raw_row in enumerate(rows, start=2):  # the header is row 1
         try:
-            data = TaskCreate().load({k: v for k, v in raw_row.items() if v not in (None, "")})
+            # The export puts a quote in front of formula-like cells; take it off again (see unescape_cell).
+            data = TaskCreate().load({k: unescape_cell(v) for k, v in raw_row.items() if v not in (None, "")})
         except SchemaValidationError as exc:
             errors.append({"row": line_number, "error": _first_error_message(exc)})
             continue

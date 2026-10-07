@@ -5,6 +5,7 @@ from ..adapters.storage import StorageError, get_storage_backend
 from ..extensions import celery, db
 from ..models.attachment import Attachment
 from ..models.audit_log import AuditLog
+from ..services.storage_cleanup import remove_objects
 
 
 @celery.task(name="tasks.scan_attachment", bind=True, max_retries=3, default_retry_delay=30)
@@ -69,10 +70,9 @@ def scan_attachment(self, attachment_id):
             attachment_id,
             result.signature,
         )
-        try:
-            storage.delete(attachment.storage_key)
-        except StorageError:
-            current_app.logger.exception("scan_attachment: could not remove infected attachment %s", attachment_id)
+        # A failed removal is recorded for retry in the same commit as the verdict (an infected file must not
+        # stay in storage).
+        remove_objects([attachment.storage_key], f"attachment {attachment_id} infected", commit=False)
         db.session.add(
             AuditLog(
                 user_id=attachment.uploaded_by,

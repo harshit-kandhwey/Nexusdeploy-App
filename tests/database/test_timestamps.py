@@ -87,8 +87,8 @@ def test_every_timestamp_column_uses_the_utc_type():
 
     assert naive == []
     # +3 for api_keys.created_at/last_used_at/revoked_at (G6), +1 time_entries.created_at (G4),
-    # +1 api_keys.expires_at
-    assert len(aware) == 22
+    # +1 api_keys.expires_at, +2 pending_deletions.created_at/next_attempt_at
+    assert len(aware) == 24
 
 
 def test_the_naive_clock_is_not_used_anywhere():

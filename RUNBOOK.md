@@ -65,4 +65,6 @@ Each of these is documented in more depth in `docs/INTEGRATION.md`; this is the 
 
 **A user is locked out of login.** Expected after `LOGIN_LOCKOUT_THRESHOLD` (default 5) consecutive failures; the lock backs off automatically (60s, doubling, up to 900s) and clears on a successful login. Do not manually clear Redis state for this — it is designed to self-heal, and clearing it defeats the point of the lockout for an attacker still trying.
 
+**Files left in object storage after deletes.** When storage refuses a delete, the object key goes into the `pending_deletions` table and the beat job `retry-pending-deletions` retries it every 15 minutes (the delay between tries grows to 12 hours). A row with 12 attempts is given up on: the log says `pending deletion "<key>" ... gave up` on every run. Fix the storage problem and remove the object by hand, then `DELETE FROM pending_deletions WHERE storage_key = '<key>'` (or reset `attempts` to 0 to let beat retry it).
+
 **Queue depth growing / autoscaling not keeping up.** Queue-depth Prometheus gauges are on `/metrics` (K4) — check those against the configured KEDA trigger (Kubeforge) or ECS scaling policy (Ephemeral-Deploy) before assuming an app-side problem.

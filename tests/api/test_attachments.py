@@ -297,12 +297,13 @@ def test_a_failed_row_delete_leaves_the_stored_object_alone(app, client, world):
     attachment_id = r.json["id"]
 
     with (
-        patch("src.api.v1.attachments.get_storage_backend") as get_storage,
+        patch("src.services.storage_cleanup.get_storage_backend") as get_storage,
         patch.object(db.session, "commit", side_effect=OperationalError("commit", {}, Exception("db down"))),
     ):
-        with pytest.raises(OperationalError):
-            client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
+        response = client.delete(f"/api/v1/attachments/{attachment_id}", headers=world["admin_h"])
 
+    # An OperationalError other than a deadlock is an ordinary 500 (the database error handler answers it).
+    assert response.status_code == 500
     get_storage.return_value.delete.assert_not_called()
 
 

@@ -128,6 +128,15 @@ def purge_old_notifications():
     return f"Purged {deleted} notifications older than {current_app.config['NOTIFICATION_RETENTION_DAYS']} days"
 
 
+@celery.task(name="tasks.retry_pending_deletions")
+def retry_pending_deletions():
+    """Retry the object removals that failed after their database row was deleted (services/storage_cleanup.py)."""
+    from ..services.storage_cleanup import retry_pending
+
+    removed, still_failing, gave_up = retry_pending()
+    return f"Pending deletions: removed {removed}, still failing {still_failing}, {gave_up} gave up"
+
+
 @celery.task(name="tasks.refresh_workload_analytics")
 def refresh_workload_analytics():
     """Recompute and cache each team's workload and cycle-time snapshots (G5), so

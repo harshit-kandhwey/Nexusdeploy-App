@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.services.idempotency import IdempotencyConflict, begin, finish
+from src.services.idempotency import IdempotencyConflict, IdempotencyInProgress, begin, finish
 
 
 def test_no_redis_client_fails_open(app):
@@ -44,14 +44,15 @@ def test_a_different_body_with_the_same_key_raises_conflict(app):
             begin(1, "POST /tasks", "k1", {"a": "a different body"})
 
 
-def test_reservation_with_no_finished_response_yet_is_treated_as_unseen(app):
+def test_reservation_with_no_finished_response_yet_is_in_progress(app):
+    """Used to be treated as unseen (the request ran twice); now it is refused (see test_idempotency_in_progress.py)."""
     stored = json.dumps({"fingerprint": "irrelevant"})  # begin() reserved it, finish() has not run
     with app.app_context(), patch("src.services.idempotency.extensions") as mock_ext:
         mock_ext.redis_client.set.return_value = False
         mock_ext.redis_client.get.return_value = stored
         with patch("src.services.idempotency._fingerprint", return_value="irrelevant"):
-            status, body = begin(1, "POST /tasks", "k1", {"a": 1})
-    assert (status, body) == (None, None)
+            with pytest.raises(IdempotencyInProgress):
+                begin(1, "POST /tasks", "k1", {"a": 1})
 
 
 def test_expired_reservation_between_the_failed_set_and_the_read_is_treated_as_unseen(app):

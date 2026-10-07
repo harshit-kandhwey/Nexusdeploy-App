@@ -10,6 +10,7 @@ from ...models.attachment import Attachment
 from ...models.audit_log import AuditLog
 from ...models.preload import attachments_to_dicts
 from ...models.task import Task
+from ...services.storage_cleanup import remove_objects
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.validation import (
     ATTACHMENT_ALLOWED_MIME_TYPES,
@@ -241,12 +242,7 @@ def delete_attachment(attachment_id):
     db.session.commit()
 
     # The row is gone, so the delete is final for the client. A storage failure now leaves only an
-    # unreferenced object, which is logged for cleanup rather than reported as a failed delete.
-    try:
-        get_storage_backend().delete(storage_key)
-    except StorageError as e:
-        current_app.logger.error(
-            "attachment %s row deleted but its object %r was not removed: %s", attachment_id, storage_key, e
-        )
+    # unreferenced object, which is recorded for beat to retry rather than reported as a failed delete.
+    remove_objects([storage_key], f"attachment {attachment_id} deleted")
 
     return "", 204

@@ -89,10 +89,10 @@ def test_a_failed_commit_queues_nothing_on_update(app, client, auth_headers, una
         patch(DELAY_ASSIGN) as delay,
         patch.object(db.session, "commit", side_effect=OperationalError("COMMIT", {}, Exception("connection lost"))),
     ):
-        # The testing config propagates exceptions instead of rendering the 500 page.
-        with pytest.raises(OperationalError):
-            client.put(f"/api/v1/tasks/{unassigned_task}", headers=auth_headers, json={"assignee_id": me})
+        # A database error that is not a deadlock is answered with the ordinary 500.
+        response = client.put(f"/api/v1/tasks/{unassigned_task}", headers=auth_headers, json={"assignee_id": me})
 
+    assert response.status_code == 500
     delay.assert_not_called()
 
 
@@ -101,11 +101,11 @@ def test_a_failed_commit_queues_nothing_on_create(client, auth_headers, project_
         patch(DELAY_ASSIGN) as delay,
         patch.object(db.session, "commit", side_effect=OperationalError("COMMIT", {}, Exception("connection lost"))),
     ):
-        with pytest.raises(OperationalError):
-            client.post(
-                "/api/v1/tasks", headers=auth_headers, json={"title": "T", "project_id": project_id, "assignee_id": me}
-            )
+        response = client.post(
+            "/api/v1/tasks", headers=auth_headers, json={"title": "T", "project_id": project_id, "assignee_id": me}
+        )
 
+    assert response.status_code == 500
     delay.assert_not_called()
 
 

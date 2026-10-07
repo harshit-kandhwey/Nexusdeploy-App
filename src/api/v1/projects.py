@@ -145,7 +145,7 @@ def create_project():
       201:
         description: Project created
       409:
-        description: The Idempotency-Key was already used with a different body
+        description: The Idempotency-Key was reused with a different body, or a request with it is still running
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -160,6 +160,24 @@ def create_project():
         if cached_status is not None:
             return jsonify(cached_body), cached_status
 
+    # The key stays reserved while this request runs. One that ends without a created resource (a 4xx, an
+    # error) gives it back, so the client can correct the request and retry with the same key.
+    try:
+        result = _create_project(user, user_id)
+    except BaseException:
+        if idempotency_key:
+            idempotency.release(user_id, "POST /projects", idempotency_key)
+        raise
+    response, status = result if isinstance(result, tuple) else (result, result.status_code)
+    if idempotency_key:
+        if status == 201:
+            idempotency.finish(user_id, "POST /projects", idempotency_key, raw_body, 201, response.get_json())
+        else:
+            idempotency.release(user_id, "POST /projects", idempotency_key)
+    return result
+
+
+def _create_project(user, user_id):
     data = load_body(ProjectCreate)
     # role_required gate-kept admin/manager, but a manager may only create
     # projects for their own team — otherwise a manager of one team can seed
@@ -193,9 +211,6 @@ def create_project():
     db.session.commit()
 
     response_body = project.to_dict()
-    if idempotency_key:
-        idempotency.finish(user_id, "POST /projects", idempotency_key, raw_body, 201, response_body)
-
     return jsonify(response_body), 201
 
 

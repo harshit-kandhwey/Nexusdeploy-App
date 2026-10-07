@@ -6,6 +6,7 @@ from datetime import timedelta
 from flask import Flask, current_app, jsonify
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest, multiprocess
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import (
@@ -28,7 +29,7 @@ from .runtime.otel import instrument, setup_tracing
 from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
-from .services.idempotency import IdempotencyConflict
+from .services.idempotency import IdempotencyConflict, IdempotencyInProgress
 from .utils.network import plain_http_allowed
 from .utils.validation import ValidationError
 
@@ -561,6 +562,10 @@ def create_app(config_name):
     def idempotency_conflict(error):
         return jsonify({"error": "Idempotency-Key was already used with a different request body"}), 409
 
+    @app.errorhandler(IdempotencyInProgress)
+    def idempotency_in_progress(error):
+        return jsonify({"error": "request in progress"}), 409
+
     @app.errorhandler(413)
     def payload_too_large(error):
         return jsonify({"error": "Request body too large", "max_bytes": app.config["MAX_CONTENT_LENGTH"]}), 413
@@ -579,5 +584,18 @@ def create_app(config_name):
         app.logger.error(f"Internal error: {error}")
         db.session.rollback()
         return jsonify({"error": "Internal server error"}), 500
+
+    @app.errorhandler(OperationalError)
+    def database_operational_error(error):
+        # PostgreSQL aborted this transaction to resolve a deadlock (40P01) or a serialization failure (40001):
+        # nothing was written, and the same request will normally succeed now. Any other database error is a 500.
+        if getattr(error.orig, "pgcode", None) in ("40P01", "40001"):
+            db.session.rollback()
+            return (
+                jsonify({"error": "The change conflicted with a concurrent one; retry the request"}),
+                409,
+                {"Retry-After": "1"},
+            )
+        return internal_error(error)
 
     return app

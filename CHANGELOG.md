@@ -101,6 +101,14 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **The live burndown is bounded.** `GET /analytics/burndown?days=` accepts at most 30 days (it was 90; `400` above), a window other than the cached default is limited per user (`BURNDOWN_LIVE_RATE_LIMIT`, default `20 per hour`, `429` over it), and the series is computed with two sorted lists and a binary search per day instead of scanning every task for every day.
 
+- **A second request with the same `Idempotency-Key` while the first is still running is `409 {"error": "request in progress"}`** (it used to run again and could create the resource twice). The reservation lasts 60 seconds, and a `POST /tasks` or `POST /projects` that ends in a `4xx` or an error releases its key, so a client can correct the request and reuse the key (a corrected body with the same key used to be `409` for a day).
+
+- **A deadlock is a retryable `409`, not a `500`.** Two requests that make each other the parent task no longer fail one of them with an internal error: PostgreSQL's deadlock and serialization aborts are answered `409` with `Retry-After: 1`. `POST /tasks` with a `parent_task_id` now locks the parent as `PUT` does, so a subtask can no longer be created under a task that is concurrently becoming a subtask itself (two levels of nesting).
+
+- **Stored objects that could not be removed are retried.** Deleting an attachment or a task, or removing an infected upload, records the object key in the new `pending_deletions` table when storage fails (migration `e5b3d7a91c24`); the new beat job `retry-pending-deletions` (every 15 minutes) retries with a growing delay and, after 12 attempts, leaves the row and logs it on every run. The delete itself still succeeds for the client.
+
+- **CSV export and import round-trip.** Export still prefixes a `'` to formula-like cells; import now removes exactly that prefix (only where export would have added it), so a title such as `=1+1` survives export then import, and a title that starts with a quote, such as `'=1`, is exported as `''=1`.
+
 ### Fixed
 
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.

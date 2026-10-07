@@ -233,6 +233,10 @@ def init_celery(app):
                 "task": "tasks.cleanup_stale_attachment_scans",
                 "schedule": crontab(minute="*/15"),
             },
+            "retry-pending-deletions": {
+                "task": "tasks.retry_pending_deletions",
+                "schedule": crontab(minute="*/15"),
+            },
             "refresh-workload-analytics": {
                 "task": "tasks.refresh_workload_analytics",
                 "schedule": crontab(minute="*/10"),

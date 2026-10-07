@@ -10,12 +10,13 @@ request is processed exactly as it would be without this feature at all
 (the same trade-off already made for rate limiting; unlike the JWT blocklist,
 idempotency is a convenience, not an access control).
 
-A finished response is kept for DEFAULT_TTL_SECONDS. A concurrent second
-request reusing a key whose first request has not finished yet is also
-treated as unseen (state stays reserved but unfinished) rather than blocked:
-the odds of two truly concurrent retries with the same client-chosen key are
-low, and treating it as unseen just means, at worst, the resource is created
-twice — no worse than not having this feature.
+A finished response is kept for DEFAULT_TTL_SECONDS. While the first request is
+still running its key is only reserved, for IN_PROGRESS_TTL_SECONDS: a second
+request with the same key and body in that time raises IdempotencyInProgress
+(the API answers 409 "request in progress") instead of running again and
+creating the resource twice. The reservation is short so a request that dies
+does not hold its key for a day, and a request that ends without a created
+resource calls release() so the client can correct it and retry.
 """
 
 import hashlib
@@ -28,10 +29,17 @@ logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "idempotency"
 DEFAULT_TTL_SECONDS = 24 * 3600
+# How long a key stays reserved with no finished response: longer than a request takes, short enough that a
+# crashed one frees its key soon.
+IN_PROGRESS_TTL_SECONDS = 60
 
 
 class IdempotencyConflict(Exception):
     """The same Idempotency-Key was reused with a different request body."""
+
+
+class IdempotencyInProgress(Exception):
+    """The same Idempotency-Key and body are being processed by a request that has not finished."""
 
 
 def _redis():
@@ -46,13 +54,14 @@ def _fingerprint(body):
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def begin(user_id, route, idempotency_key, body, ttl_seconds=DEFAULT_TTL_SECONDS):
+def begin(user_id, route, idempotency_key, body, ttl_seconds=IN_PROGRESS_TTL_SECONDS):
     """
     Reserve idempotency_key for this (user, route, body). Returns (status, response_body)
     of an already-finished response to replay, or (None, None) if the caller should process
     the request normally (and must call finish() once it has a response).
 
-    Raises IdempotencyConflict if the same key was already used with a different body.
+    Raises IdempotencyConflict if the same key was already used with a different body, and
+    IdempotencyInProgress if it is being processed right now.
     """
     client = _redis()
     if client is None:
@@ -75,7 +84,7 @@ def begin(user_id, route, idempotency_key, body, ttl_seconds=DEFAULT_TTL_SECONDS
     if record.get("fingerprint") != fingerprint:
         raise IdempotencyConflict()
     if "status" not in record:
-        return None, None  # reserved by a request that has not finished yet
+        raise IdempotencyInProgress()  # reserved by a request that has not finished yet
 
     return record["status"], record["body"]
 
@@ -93,3 +102,20 @@ def finish(user_id, route, idempotency_key, body, status, response_body, ttl_sec
         # The reservation stays unfinished, so a retry with this key runs the request again instead of
         # replaying it. Worth knowing about; the key and body are left out of the log on purpose.
         logger.exception("could not store the finished response for %s; a retry will run again", route)
+
+
+def release(user_id, route, idempotency_key):
+    """
+    Give the key back after a request that created nothing (a 4xx, an error), so the client can retry it.
+    A finished response is never removed. Redis trouble is ignored: the reservation then simply expires.
+    """
+    client = _redis()
+    if client is None:
+        return
+    key = _cache_key(user_id, route, idempotency_key)
+    try:
+        raw = client.get(key)
+        if raw is not None and "status" not in json.loads(raw):
+            client.delete(key)
+    except Exception:
+        logger.warning("could not release the idempotency key for %s; it expires by itself", route)

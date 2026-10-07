@@ -338,7 +338,7 @@ def create_task():
       400:
         description: Validation error
       409:
-        description: The Idempotency-Key was already used with a different body
+        description: The Idempotency-Key was reused with a different body, or a request with it is still running
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -353,6 +353,24 @@ def create_task():
         if cached_status is not None:
             return jsonify(cached_body), cached_status
 
+    # The key stays reserved while this request runs. One that ends without a created resource (a 4xx, an
+    # error) gives it back, so the client can correct the request and retry with the same key.
+    try:
+        result = _create_task(user, user_id)
+    except BaseException:
+        if idempotency_key:
+            idempotency.release(user_id, "POST /tasks", idempotency_key)
+        raise
+    response, status = result if isinstance(result, tuple) else (result, result.status_code)
+    if idempotency_key:
+        if status == 201:
+            idempotency.finish(user_id, "POST /tasks", idempotency_key, raw_body, 201, response.get_json())
+        else:
+            idempotency.release(user_id, "POST /tasks", idempotency_key)
+    return result
+
+
+def _create_task(user, user_id):
     data = load_body(TaskCreate)
     # Access is decided before any other reference is resolved: otherwise a caller outside the
     # team could infer another team's projects, assignees or parent tasks from differing 400s.
@@ -373,6 +391,10 @@ def create_task():
     parent_task_id = None
     if data.get("parent_task_id") is not None:
         parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        # Locked and re-read, as update_task does: a concurrent PUT that is turning this parent into a subtask
+        # either finishes first (and the check below refuses) or waits for this commit. Unlocked, both pass and
+        # the result is two levels of nesting.
+        db.session.refresh(parent, with_for_update=True)
         _check_parent_task(parent, None, project)
         parent_task_id = parent.id
 
@@ -410,9 +432,6 @@ def create_task():
         _queue_webhook_task_assigned(task)
 
     response_body = task.to_dict()
-    if idempotency_key:
-        idempotency.finish(user_id, "POST /tasks", idempotency_key, raw_body, 201, response_body)
-
     return jsonify(response_body), 201
 
 
