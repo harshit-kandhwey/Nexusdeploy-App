@@ -269,7 +269,7 @@ def create_app(config_name):
         if app.config["SCAN_BACKEND"] != "clamav":
             adapter_errors.append("SCAN_BACKEND=none is not allowed in production: uploads would be served unscanned")
         # A token in a query string is kept in browser history and proxy logs; a fragment is not sent to servers.
-        for setting in ("PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"):
+        for setting in ("PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"):
             template = app.config.get(setting) or ""
             if not template:
                 continue

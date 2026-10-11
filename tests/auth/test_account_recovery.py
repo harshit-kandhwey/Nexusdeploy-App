@@ -264,26 +264,28 @@ def test_a_reset_also_verifies_the_address(client, me):
 # ── email verification ───────────────────────────────────────────────────────
 
 
-def test_registering_queues_a_verification_email(client, account_email_queue):
-    r = client.post(
-        "/api/v1/auth/register",
-        json={"email": "new@test.com", "username": "newuser", "password": "password123"},
-    )
+def test_registering_queues_a_registration_email_and_no_verification_email(client, account_email_queue):
+    r = client.post("/api/v1/auth/register", json={"email": "new@test.com", "username": "newuser"})
 
-    assert r.status_code == 201
-    account_email_queue["verification"].assert_called_once_with(r.json["user"]["id"])
-    assert r.json["user"]["email_verified"] is False
+    assert r.status_code == 202
+    account_email_queue["registration"].assert_called_once_with("new@test.com", "newuser", "")
+    account_email_queue["verification"].assert_not_called()  # using the link proves the address
 
 
 def test_registering_survives_a_broker_failure(client, account_email_queue):
-    account_email_queue["verification"].side_effect = ConnectionError("broker down")
+    account_email_queue["registration"].side_effect = ConnectionError("broker down")
 
-    r = client.post(
-        "/api/v1/auth/register",
-        json={"email": "new@test.com", "username": "newuser", "password": "password123"},
-    )
+    r = client.post("/api/v1/auth/register", json={"email": "new@test.com", "username": "newuser"})
 
-    assert r.status_code == 201
+    assert r.status_code == 202
+
+
+def test_an_account_created_through_the_link_is_already_verified(client):
+    from conftest import complete_registration
+
+    r = complete_registration(client, "new@test.com", "newuser", "password123")
+
+    assert r.status_code == 201 and r.json["user"]["email_verified"] is True
 
 
 def test_a_valid_token_verifies_the_address(client, me, auth_headers):

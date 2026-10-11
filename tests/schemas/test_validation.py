@@ -163,30 +163,29 @@ def test_invalid_status_does_not_partially_update(client, auth_headers, task_id)
 # ── Password policy ────────────────────────────────────────────────────────
 
 
+def _confirm_with(client, password, username="pwuser"):
+    from src.services import account_tokens
+
+    with client.application.app_context():
+        token = account_tokens.make_registration_token(f"{username}@b.com", username, "")
+    return client.post("/api/v1/auth/register/confirm", json={"token": token, "password": password})
+
+
 def test_register_short_password_rejected(client):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"email": "a@b.com", "username": "shortpw", "password": "x"},
-    )
+    response = _confirm_with(client, "x")
     assert response.status_code == 400
     assert "Password" in response.json["error"]
 
 
 def test_register_overlong_password_rejected(client):
     """bcrypt silently truncates past 72 bytes — accepting a longer password would be dishonest."""
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"email": "a@b.com", "username": "longpw", "password": "a" * 100},
-    )
+    response = _confirm_with(client, "a" * 100)
     assert response.status_code == 400
     assert "72" in response.json["error"]
 
 
 def test_register_valid_password_accepted(client):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"email": "ok@b.com", "username": "okpw", "password": "goodpassword123"},
-    )
+    response = _confirm_with(client, "goodpassword123")
     assert response.status_code == 201
 
 

@@ -171,6 +171,8 @@ class Config:
     EMAIL_VERIFICATION_TTL_SECONDS = ENV_DEFAULTS["EMAIL_VERIFICATION_TTL_SECONDS"]
     PASSWORD_RESET_URL = os.environ.get("PASSWORD_RESET_URL") or None
     EMAIL_VERIFICATION_URL = os.environ.get("EMAIL_VERIFICATION_URL") or None
+    # The page that finishes a registration: where the emailed link points (with {token}).
+    REGISTRATION_URL = os.environ.get("REGISTRATION_URL") or None
 
     # flask-limiter >= 3 reads RATELIMIT_STORAGE_URI. The old RATELIMIT_STORAGE_URL
     # spelling was dropped in 4.x, where it is silently ignored — the limiter then

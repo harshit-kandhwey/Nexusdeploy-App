@@ -185,7 +185,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 
 | Area | Endpoints |
 | --- | --- |
-| Auth | `POST /auth/register` · `login` · `refresh` · `logout` · `GET /auth/me` · `POST /auth/password-reset/request` · `confirm` · `POST /auth/verify-email/request` · `confirm` |
+| Auth | `POST /auth/register` · `register/confirm` · `login` · `refresh` · `logout` · `GET /auth/me` · `POST /auth/password-reset/request` · `confirm` · `POST /auth/verify-email/request` · `confirm` |
 | Search | `GET /search?q=` (tasks and projects, scoped to your team) |
 | Export/Import | `GET /tasks/export` (CSV/JSON) · `POST /tasks/import` (CSV, row-level errors) |
 | Analytics | `GET /analytics/workload` · `cycle-time` · `burndown` (`?team_id=`, staff only, cached) |

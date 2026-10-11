@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import bcrypt
 import pytest
+from conftest import complete_registration
 
 from src import create_app
 from src.extensions import db
@@ -17,9 +18,7 @@ from src.models.user import User
 
 
 def _register(client):
-    return client.post(
-        "/api/v1/auth/register", json={"email": "real@x.com", "username": "realuser", "password": "correct-horse-1"}
-    )
+    return complete_registration(client, "real@x.com", "realuser", "correct-horse-1")
 
 
 def _login(client, username, password):

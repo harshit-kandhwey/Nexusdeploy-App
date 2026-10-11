@@ -56,6 +56,25 @@ def fresh_digest_dedup():
 
 
 @pytest.fixture(autouse=True)
+def fresh_register_throttle():
+    """One registration email per address per ten minutes lives in the shared Redis; every test starts without it."""
+    from src import extensions
+
+    def clear():
+        if extensions.redis_client is not None:
+            try:
+                keys = list(extensions.redis_client.scan_iter("register_email:*"))
+                if keys:
+                    extensions.redis_client.delete(*keys)
+            except Exception:
+                pass  # no Redis: nothing was recorded either
+
+    clear()
+    yield
+    clear()
+
+
+@pytest.fixture(autouse=True)
 def account_email_queue():
     """
     Registering queues a verification email, which without this would put a real message on the
@@ -64,8 +83,9 @@ def account_email_queue():
     with (
         patch("src.tasks.email_tasks.send_verification_email.delay") as verification,
         patch("src.tasks.email_tasks.send_password_reset_email.delay") as reset,
+        patch("src.tasks.email_tasks.send_registration_email.delay") as registration,
     ):
-        yield {"verification": verification, "reset": reset}
+        yield {"verification": verification, "reset": reset, "registration": registration}
 
 
 @pytest.fixture
@@ -163,3 +183,19 @@ def production_redis(monkeypatch):
 
     for name in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
         monkeypatch.setattr(ProductionConfig, name, "redis://:pw@redis.internal:6379/0")
+
+
+def complete_registration(client, email="alice@example.com", username="alice", password="password123", full_name=""):
+    """
+    Register an account the way a client now does: ask for the link, then use it with a password. The emailed
+    token is built here instead of read from a mailbox. Returns the response of the confirmation (201 on success).
+    """
+    from src.services import account_tokens
+
+    body = {"email": email, "username": username, "full_name": full_name}
+    started = client.post("/api/v1/auth/register", json=body)
+    assert started.status_code == 202, started.get_json()
+    with client.application.app_context():
+        name = full_name.strip() if isinstance(full_name, str) else full_name  # as the request schema trims it
+        token = account_tokens.make_registration_token(email.strip().lower(), username.strip().lower(), name)
+    return client.post("/api/v1/auth/register/confirm", json={"token": token, "password": password})

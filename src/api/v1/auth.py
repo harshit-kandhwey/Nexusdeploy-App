@@ -1,3 +1,4 @@
+import hashlib
 import math
 import time
 
@@ -18,12 +19,15 @@ from ...models.audit_log import AuditLog
 from ...models.types import utcnow
 from ...models.user import User
 from ...schemas import load_body
-from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register, TokenOnly
+from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register, RegisterConfirm, TokenOnly
 from ...services import account_tokens, lockout, sessions
 from ...utils.decorators import get_current_user_or_401
 from . import api_v1
 
 REGISTER_UNAVAILABLE = "Email or username is not available"
+REGISTER_ACCEPTED = "If the details are valid, an email with a link to finish creating the account has been sent"
+# One registration email per address per this many seconds, so the endpoint cannot be used to flood a mailbox.
+REGISTER_EMAIL_INTERVAL_SECONDS = 600
 # The user id queued for a reset request that matches no active account.
 NO_ACCOUNT_ID = 0
 
@@ -53,11 +57,35 @@ def _queue_account_email(task_name, user_id):
         current_app.logger.exception("Could not queue %s for user %s", task_name, user_id)
 
 
+def _queue_registration_email(email, username, full_name):
+    """
+    Queue the reply to a registration request. Nothing here looks the address up (the worker does, and tells
+    only the address's owner), so the request answers the same, in the same time, whatever exists.
+    A broker failure is logged, not raised, for the same reason.
+    """
+    from ...tasks import email_tasks
+
+    try:
+        # One email per address per interval; Redis trouble just means no limit, as for every other counter.
+        client = extensions.redis_client
+        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+        if client is not None and not client.set(
+            f"register_email:{fingerprint}", "1", nx=True, ex=REGISTER_EMAIL_INTERVAL_SECONDS
+        ):
+            return
+    except Exception:
+        current_app.logger.warning("registration email throttle unavailable; sending without it")
+    try:
+        email_tasks.send_registration_email.delay(email, username, full_name)
+    except Exception:
+        current_app.logger.exception("Could not queue the registration email")
+
+
 @api_v1.route("/auth/register", methods=["POST"])
 @limiter.limit("5 per hour")
 def register():
     """
-    Register a new user
+    Start a registration: the address is sent a link, and the account is created when the link is used
     ---
     tags:
       - Authentication
@@ -70,40 +98,69 @@ def register():
           required:
             - email
             - username
-            - password
           properties:
             email:
               type: string
             username:
               type: string
-            password:
-              type: string
             full_name:
+              type: string
+    responses:
+      202:
+        description: Accepted, whether or not the address or name is in use; the address is emailed what to do next
+      400:
+        description: Validation error
+    """
+    data = load_body(Register)
+    _queue_registration_email(data["email"], data["username"], data["full_name"])
+    return jsonify({"message": REGISTER_ACCEPTED}), 202
+
+
+@api_v1.route("/auth/register/confirm", methods=["POST"])
+@limiter.limit("10 per hour")
+def register_confirm():
+    """
+    Create the account from the emailed token and choose its password
+
+    The token proves the address belongs to whoever holds it, so the account is created verified. It is
+    refused once the account exists, and if the user name was taken in the meantime.
+    ---
+    tags:
+      - Authentication
+    parameters:
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required:
+            - token
+            - password
+          properties:
+            token:
+              type: string
+            password:
               type: string
     responses:
       201:
         description: User created successfully
       400:
-        description: Validation error
+        description: Invalid or expired token, or a password that fails the policy
       409:
         description: Email or username is not available
     """
-    data = load_body(Register)
-    email, username, full_name = data["email"], data["username"], data["full_name"]
+    data = load_body(RegisterConfirm)
+    claims = account_tokens.registration_from_token(data["token"])
+    if claims is None:
+        return jsonify({"error": "Invalid or expired token"}), 400
+    email, username, full_name = claims
 
-    # Compared case-insensitively: rows written before identifiers were lowercased may
-    # still be mixed case (the migration lowercases them, the code does not rely on it).
-    # One answer whichever field matched, so a caller cannot ask "is this email registered?" separately
-    # from "is this username taken?".
+    # Compared case-insensitively: rows written before identifiers were lowercased may still be mixed case.
     taken = db.or_(db.func.lower(User.email) == email, db.func.lower(User.username) == username)
     if User.query.filter(taken).first():
         return jsonify({"error": REGISTER_UNAVAILABLE}), 409
 
-    user = User(
-        email=email,
-        username=username,
-        full_name=full_name,
-    )
+    user = User(email=email, username=username, full_name=full_name, email_verified_at=utcnow())
     user.set_password(data["password"])
 
     db.session.add(user)
@@ -123,8 +180,6 @@ def register():
     )
     db.session.add(audit)
     db.session.commit()
-
-    _queue_account_email("send_verification_email", user.id)
 
     return (
         jsonify(

@@ -1,43 +1,24 @@
+from conftest import complete_registration
+
 from src.extensions import db
 from src.models.user import User
 
 
 def test_register(client):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "new@test.com",
-            "username": "newuser",
-            "password": "password123",
-            "full_name": "New User",
-        },
-    )
+    response = complete_registration(client, "new@test.com", "newuser", "password123", "New User")
     assert response.status_code == 201
     assert response.json["user"]["username"] == "newuser"
 
 
-def test_register_duplicate_email(client, auth_headers):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "test@test.com",
-            "username": "anotheruser",
-            "password": "password123",
-        },
-    )
+def test_register_duplicate_email_is_confirmed_as_unavailable(client, auth_headers):
+    """Starting is always 202 (it reveals nothing); the account itself cannot be created twice."""
+    response = complete_registration(client, "test@test.com", "anotheruser")
     assert response.status_code == 409
     assert response.json == {"error": "Email or username is not available"}
 
 
-def test_register_duplicate_username(client, auth_headers):
-    response = client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "other@test.com",
-            "username": "testuser",
-            "password": "password123",
-        },
-    )
+def test_register_duplicate_username_is_confirmed_as_unavailable(client, auth_headers):
+    response = complete_registration(client, "other@test.com", "testuser")
     assert response.status_code == 409
     assert response.json == {"error": "Email or username is not available"}
 
@@ -181,11 +162,7 @@ def test_logout_rejects_foreign_refresh_token(client, auth_headers):
 
 def test_a_taken_email_and_a_taken_username_answer_identically(client, auth_headers):
     """Which field matched must not be revealed: both answer with the same status and body."""
-    by_email = client.post(
-        "/api/v1/auth/register", json={"email": "test@test.com", "username": "fresh1", "password": "password123"}
-    )
-    by_username = client.post(
-        "/api/v1/auth/register", json={"email": "fresh@test.com", "username": "testuser", "password": "password123"}
-    )
+    by_email = complete_registration(client, "test@test.com", "fresh1")
+    by_username = complete_registration(client, "fresh@test.com", "testuser")
     assert by_email.status_code == by_username.status_code == 409
     assert by_email.get_json() == by_username.get_json()

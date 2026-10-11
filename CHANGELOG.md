@@ -109,6 +109,8 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 - **CSV export and import round-trip.** Export still prefixes a `'` to formula-like cells; import now removes exactly that prefix (only where export would have added it), so a title such as `=1+1` survives export then import, and a title that starts with a quote, such as `'=1`, is exported as `''=1`.
 
+- **Registration is now two steps and the first reveals nothing.** `POST /auth/register` stores nothing and answers `202` for any well-formed request, whether or not the address or user name is in use (it was `201`, or `409` for a taken one, which told a caller who is registered). The address is emailed the next step: a link that creates the account, or a note that it already has an account or that the name is taken. `POST /auth/register/confirm {token, password}` creates the account with the password chosen then, already verified, and answers `201` with the user. A `password` sent to `/auth/register` is ignored; no verification email follows (the link already proved the address); at most one registration email goes to an address every 10 minutes. New setting `REGISTRATION_URL` (the page that finishes a registration; the same production rules as the other link templates); new Celery task `tasks.send_registration_email`. **Clients must call the confirmation step.**
+
 ### Fixed
 
 - A wrong `current_password` on `PUT /users/{id}` now writes a `password_change_failed` audit row and counts against a limit of ten wrong guesses an hour per user: after that, password changes for that user answer `429` until the hour is over (a correct password and other profile edits are neither counted nor limited).

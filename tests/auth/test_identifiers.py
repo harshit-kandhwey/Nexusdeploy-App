@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 from alembic.script import ScriptDirectory
-from conftest import reset_schema
+from conftest import complete_registration, reset_schema
 from flask import current_app
 from flask_migrate import upgrade
 from sqlalchemy import text
@@ -123,13 +123,21 @@ def test_email_at_the_column_limit_is_accepted():
 
 
 def _register(client, **overrides):
-    body = {"email": "Alice@Example.com", "username": "Alice", "password": "password123", "full_name": "Alice"}
+    """Step one of a registration: the request that asks for the emailed link."""
+    body = {"email": "Alice@Example.com", "username": "Alice", "full_name": "Alice"}
     body.update(overrides)
     return client.post("/api/v1/auth/register", json=body)
 
 
+def _complete(client, **overrides):
+    """Both steps; the response is that of the confirmation (201 on success)."""
+    fields = {"email": "Alice@Example.com", "username": "Alice", "password": "password123", "full_name": "Alice"}
+    fields.update(overrides)
+    return complete_registration(client, **fields)
+
+
 def test_registration_stores_and_returns_lowercase(app, client):
-    r = _register(client)
+    r = _complete(client)
 
     assert r.status_code == 201
     assert r.json["user"]["username"] == "alice"
@@ -139,17 +147,17 @@ def test_registration_stores_and_returns_lowercase(app, client):
 
 
 def test_a_differently_cased_duplicate_username_is_a_409(client):
-    assert _register(client).status_code == 201
+    assert _complete(client).status_code == 201
 
-    r = _register(client, email="other@example.com", username="ALICE")
+    r = _complete(client, email="other@example.com", username="ALICE")
 
     assert r.status_code == 409 and r.json["error"] == "Email or username is not available"
 
 
 def test_a_differently_cased_duplicate_email_is_a_409(client):
-    assert _register(client).status_code == 201
+    assert _complete(client).status_code == 201
 
-    r = _register(client, email="ALICE@EXAMPLE.COM", username="alice2")
+    r = _complete(client, email="ALICE@EXAMPLE.COM", username="alice2")
 
     assert r.status_code == 409 and r.json["error"] == "Email or username is not available"
 
@@ -167,7 +175,7 @@ def test_bad_identifiers_are_a_400_and_register_nothing(app, client, field, bad)
 
 @pytest.mark.parametrize("attempt", ["alice", "Alice", "ALICE", "  alice  "])
 def test_login_ignores_case_and_surrounding_space(client, attempt):
-    _register(client)
+    _complete(client)
 
     r = client.post("/api/v1/auth/login", json={"username": attempt, "password": "password123"})
 
@@ -196,8 +204,8 @@ def test_registering_against_a_legacy_mixed_case_row_is_a_409(app, client):
         db.session.commit()
 
     # Both answer with the one generic message; the status is the 409 of the application check.
-    by_email = _register(client, email="legacy@x.com", username="other")
-    by_username = _register(client, email="new@x.com", username="legacyuser")
+    by_email = _complete(client, email="legacy@x.com", username="other")
+    by_username = _complete(client, email="new@x.com", username="legacyuser")
 
     assert (by_email.status_code, by_email.json["error"]) == (409, "Email or username is not available")
     assert (by_username.status_code, by_username.json["error"]) == (409, "Email or username is not available")

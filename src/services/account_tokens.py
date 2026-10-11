@@ -8,6 +8,9 @@ it single-use without a database row:
     password reset      bound to a fingerprint of the current password hash, so it stops
                         working the moment the password changes (by this token or any other way)
     email verification  bound to the address it was sent to, and spent once that address is verified
+    registration        carries the address, user name and display name of an account that does not exist yet;
+                        spent once that account exists (the address is then taken). No password: it is chosen
+                        when the link is used, so no credential travels in the email
 
 Each purpose has its own salt, so a token for one cannot be replayed as the other.
 """
@@ -19,6 +22,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 _RESET_SALT = "account-token:password-reset"
 _VERIFY_SALT = "account-token:email-verification"
+_REGISTER_SALT = "account-token:registration"
 
 
 def _serializer(salt):
@@ -35,6 +39,18 @@ def make_password_reset_token(user):
 
 def make_email_verification_token(user):
     return _serializer(_VERIFY_SALT).dumps({"uid": user.id, "email": user.email})
+
+
+def make_registration_token(email, username, full_name):
+    return _serializer(_REGISTER_SALT).dumps({"email": email, "username": username, "full_name": full_name})
+
+
+def registration_from_token(token):
+    """(email, username, full_name) the token was issued for (full_name may be None), or None if invalid or expired."""
+    payload = _load(_REGISTER_SALT, token, current_app.config["EMAIL_VERIFICATION_TTL_SECONDS"])
+    if not payload or not isinstance(payload.get("email"), str) or not isinstance(payload.get("username"), str):
+        return None
+    return payload["email"], payload["username"], payload.get("full_name")
 
 
 def _load(salt, token, max_age):

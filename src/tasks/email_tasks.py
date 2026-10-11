@@ -9,6 +9,7 @@ from ..services.account_tokens import (
     link_for,
     make_email_verification_token,
     make_password_reset_token,
+    make_registration_token,
 )
 from ..services.notifications import notify
 
@@ -146,6 +147,47 @@ def send_password_reset_email(user_id):
         "PASSWORD_RESET_TTL_SECONDS",
     )
     return f"Sent password reset to user_id={user.id}"
+
+
+@celery.task(name="tasks.send_registration_email")
+def send_registration_email(email, username, full_name):
+    """
+    Answer a registration request by email. Registering stores nothing and always gets the same reply, so
+    whether the address or the name is already in use is told only to the owner of the address, here:
+
+      address already has an account   a note saying so, pointing at the password reset
+      user name already in use         a note asking for another name
+      otherwise                        the link that creates the account (with its password) when it is used
+
+    The token is built here, not by the caller: a task's arguments sit in the broker, and a token there would
+    be a credential at rest in Redis.
+    """
+    if User.query.filter(db.func.lower(User.email) == email).first():
+        subject = "You already have an account"
+        lines = [
+            "Someone used this address to register, but it already has an account.",
+            "If that was you and you forgot your password, ask for a password reset instead.",
+            "If it was not you, ignore this email.",
+        ]
+    elif User.query.filter(db.func.lower(User.username) == username).first():
+        subject = "That user name is not available"
+        lines = [
+            f'The user name "{username}" is already taken, so no account was created.',
+            "Register again with another user name.",
+        ]
+    else:
+        token = make_registration_token(email, username, full_name)
+        link = link_for("REGISTRATION_URL", token)
+        ttl_hours = current_app.config["EMAIL_VERIFICATION_TTL_SECONDS"] // 3600
+        subject = "Finish creating your account"
+        lines = ["Use this to choose a password and create your account:", ""]
+        lines.append(link if link else f"Your token: {token}")
+        lines += ["", f"This is valid for {ttl_hours} hours. If you did not ask for it, ignore this email."]
+    try:
+        get_email_backend().send(email, subject, "\n".join(lines))
+    except EmailError:
+        current_app.logger.exception("registration email send failed")
+    return "Answered a registration request"
 
 
 @celery.task(name="tasks.send_verification_email")

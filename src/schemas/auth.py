@@ -4,9 +4,13 @@ from .fields import Email, Password, String, Text, Username
 
 
 class Register(BodySchema):
+    """
+    Starts a registration: nothing is stored. The password is chosen when the emailed link is used (RegisterConfirm),
+    so a `password` sent here is ignored, like any field this endpoint does not know.
+    """
+
     email = Email(required=True)
     username = Username(required=True)
-    password = Password(required=True)
     full_name = Text(FULL_NAME_MAX, non_empty=False, allow_null=True, load_default="")
 
 
@@ -28,3 +32,7 @@ class TokenOnly(BodySchema):
 class PasswordResetConfirm(BodySchema):
     token = String(required=True, message="token must be a string")
     password = Password(required=True)
+
+
+class RegisterConfirm(PasswordResetConfirm):
+    """The token from the registration email and the password the new account will have."""

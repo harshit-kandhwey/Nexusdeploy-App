@@ -22,7 +22,7 @@ def prod(monkeypatch, production_redis):
     return monkeypatch
 
 
-@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"])
+@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"])
 def test_a_query_string_token_is_refused_in_production(prod, setting):
     prod.setattr(ProductionConfig, setting, "https://app.example.test/reset?token={token}")
     with pytest.raises(RuntimeError) as exc:
@@ -30,13 +30,13 @@ def test_a_query_string_token_is_refused_in_production(prod, setting):
     assert f"{setting} must put {{token}} in the URL fragment" in str(exc.value)
 
 
-@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"])
+@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"])
 def test_a_fragment_token_starts_in_production(prod, setting):
     prod.setattr(ProductionConfig, setting, "https://app.example.test/reset#token={token}")
     assert create_app("production").config[setting].endswith("#token={token}")
 
 
-@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"])
+@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"])
 @pytest.mark.parametrize(
     "template",
     [
@@ -52,7 +52,7 @@ def test_a_token_anywhere_before_the_fragment_is_refused_in_production(prod, set
     assert f"{setting} must put {{token}} in the URL fragment" in str(exc.value)
 
 
-@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"])
+@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"])
 @pytest.mark.parametrize(
     "template", ["http://app.example.test/reset#token={token}", "ftp://x/y#{token}", "//x/y#{token}"]
 )
@@ -63,7 +63,7 @@ def test_a_link_to_a_public_host_must_be_https_in_production(prod, setting, temp
     assert f"{setting} must be an https URL" in str(exc.value)
 
 
-@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"])
+@pytest.mark.parametrize("setting", ["PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL", "REGISTRATION_URL"])
 @pytest.mark.parametrize(
     "template",
     [

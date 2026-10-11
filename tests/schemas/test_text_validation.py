@@ -214,7 +214,8 @@ def test_exactly_the_limit_is_accepted(client, world):
         # A different letter per endpoint, so the unique team name does not collide with itself.
         r = _send(client, world, method, path, body(chr(ord("a") + index) * limit))
         accepted[label] = r.status_code
-    assert all(code in (200, 201) for code in accepted.values()), accepted
+    # 202: a registration request is accepted; the account is created when its emailed link is used
+    assert all(code in (200, 201, 202) for code in accepted.values()), accepted
 
 
 def test_stored_titles_and_names_are_trimmed(app, client, world):
@@ -227,8 +228,8 @@ def test_optional_fields_may_be_blank_or_null(client, world):
     for label, method, path, body, field, _, required in _endpoints(world):
         if required:
             continue
-        assert _send(client, world, method, path, body("")).status_code in (200, 201), label
-        assert _send(client, world, method, path, body(None)).status_code in (200, 201, 409), label
+        assert _send(client, world, method, path, body("")).status_code in (200, 201, 202), label
+        assert _send(client, world, method, path, body(None)).status_code in (200, 201, 202, 409), label
 
 
 def test_a_rejected_update_changes_nothing(app, client, world):
