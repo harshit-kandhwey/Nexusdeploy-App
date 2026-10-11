@@ -20,6 +20,11 @@ _EMAIL_PREFERENCE_COLUMN = {
 }
 
 
+def dedup_cache_key(dedup_key):
+    """The Redis key that records a delivered notification."""
+    return f"notify_dedup:{dedup_key}"
+
+
 def _already_delivered(dedup_key):
     """True if dedup_key was marked delivered by an earlier run. Fails open on a Redis outage (a
     duplicate is then possible, which is no worse than having no dedup at all)."""
@@ -27,7 +32,7 @@ def _already_delivered(dedup_key):
     if dedup_key is None or client is None:
         return False
     try:
-        return bool(client.exists(f"notify_dedup:{dedup_key}"))
+        return bool(client.exists(dedup_cache_key(dedup_key)))
     except RedisError:
         current_app.logger.exception("notify: dedup check unavailable, delivering without dedup")
         return False
@@ -38,7 +43,7 @@ def _mark_delivered(dedup_key):
     if dedup_key is None or client is None:
         return
     try:
-        client.set(f"notify_dedup:{dedup_key}", 1, ex=DEDUP_TTL_SECONDS)
+        client.set(dedup_cache_key(dedup_key), 1, ex=DEDUP_TTL_SECONDS)
     except RedisError:
         current_app.logger.exception("notify: could not record delivery for dedup_key=%s", dedup_key)
 

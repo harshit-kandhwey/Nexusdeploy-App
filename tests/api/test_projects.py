@@ -129,6 +129,13 @@ def test_update_project_status(client, manager_headers, project_id):
     assert response.json["status"] == "archived"
 
 
+def test_update_project_with_an_unknown_status_is_400_and_changes_nothing(client, manager_headers, project_id):
+    response = client.put(f"/api/v1/projects/{project_id}", headers=manager_headers, json={"status": "not-a-status"})
+    assert response.status_code == 400
+    assert "status" in response.json["error"]
+    assert client.get(f"/api/v1/projects/{project_id}", headers=manager_headers).json["status"] == "active"
+
+
 def test_update_project_as_developer_forbidden(client, auth_headers, project_id):
     response = client.put(f"/api/v1/projects/{project_id}", headers=auth_headers, json={"name": "Hacked"})
     assert response.status_code == 403

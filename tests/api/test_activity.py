@@ -108,3 +108,26 @@ def test_newest_first(app, client, world):
 
     actions = [e["action"] for e in r.json["activity"]]
     assert actions[0] == "updated"  # the most recently added row comes first
+
+
+def test_feed_entries_carry_no_client_address_and_no_user_agent(app, client, world):
+    """Finding 250: the audit row stores them; the feed any team member reads must not return them."""
+    with app.app_context():
+        db.session.add(
+            AuditLog(
+                action="updated",
+                entity_type="project",
+                entity_id=world["ids"]["project_id"],
+                ip_address="203.0.113.77",
+                user_agent="PrivateBrowser/9.9",
+            )
+        )
+        db.session.commit()
+
+    r = client.get(f"/api/v1/projects/{world['ids']['project_id']}/activity", headers=world["dev"])
+
+    assert r.status_code == 200
+    body = r.get_data(as_text=True)
+    assert "203.0.113.77" not in body and "PrivateBrowser" not in body
+    for entry in r.json["activity"]:
+        assert set(entry) == {"id", "user", "action", "entity_type", "entity_id", "changes", "created_at"}

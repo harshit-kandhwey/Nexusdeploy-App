@@ -78,3 +78,13 @@ def test_creating_a_comment_writes_an_audit_log_entry(app, client, auth_headers,
         entry = AuditLog.query.filter_by(entity_type="comment", entity_id=comment_id).first()
 
     assert entry is not None and entry.action == "created" and entry.changes["task_id"] == task_id
+
+
+def test_a_comment_author_is_returned_without_an_email_address(client, auth_headers, task_id):
+    """Finding 465: every reader of a task's comments sees the author; the address is not part of that."""
+    client.post(f"/api/v1/tasks/{task_id}/comments", headers=auth_headers, json={"content": "hello"})
+
+    posted = client.get(f"/api/v1/tasks/{task_id}/comments", headers=auth_headers).json["comments"][0]
+
+    assert posted["author"]["username"] == "testuser"
+    assert "email" not in posted["author"]

@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────
 # Worker entrypoint — runs init_db before starting Celery. Idempotent,
 # safe on every startup. Python, not bash: no shell in the distroless
-# image. See docs/design-decisions.md#distroless-runtime-images.
+# image. See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
 # ─────────────────────────────────────────────────────────────────
 import os
 import subprocess
@@ -65,7 +65,7 @@ def main() -> None:
         sys.exit(1)
     # Run as a module (no console-script binary exists here) via execv, not
     # subprocess.run, so celery replaces this process (PID 1) and gets
-    # SIGTERM directly. See docs/design-decisions.md#distroless-runtime-images.
+    # SIGTERM directly. See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
     os.execv(sys.executable, [sys.executable, "-m"] + argv)
 
 

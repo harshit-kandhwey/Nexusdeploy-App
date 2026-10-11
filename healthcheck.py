@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Container health check probe — replaces curl, absent from the
-distroless runtime image. See docs/design-decisions.md#distroless-runtime-images.
+distroless runtime image. See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
 """
 
 import sys

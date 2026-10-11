@@ -12,17 +12,19 @@ import pytest
 from src.extensions import db
 from src.models.project import Project
 from src.models.task import Task
+from src.models.user import User
 
 
 @pytest.fixture
 def task_id(client, auth_headers):
     """A task owned by the test user's team."""
     with client.application.app_context():
-        project = Project(name="Validation Project", team_id=1)
+        user = User.query.filter_by(username="testuser").first()
+        project = Project(name="Validation Project", team_id=user.team_id)
         db.session.add(project)
         db.session.commit()
 
-        task = Task(title="Existing task", project_id=project.id, creator_id=1)
+        task = Task(title="Existing task", project_id=project.id, creator_id=user.id)
         db.session.add(task)
         db.session.commit()
         return task.id
@@ -189,9 +191,11 @@ def test_register_valid_password_accepted(client):
     assert response.status_code == 201
 
 
-def test_password_update_enforces_policy(client, auth_headers):
+def test_password_update_enforces_policy(app, client, auth_headers):
     """The policy must hold on the update path too, or it is trivially bypassed."""
-    response = client.put("/api/v1/users/1", json={"password": "short"}, headers=auth_headers)
+    with app.app_context():
+        user_id = User.query.filter_by(username="testuser").first().id
+    response = client.put(f"/api/v1/users/{user_id}", json={"password": "short"}, headers=auth_headers)
     assert response.status_code == 400
     assert "Password" in response.json["error"]
 

@@ -27,6 +27,21 @@ def reset_schema():
     db.session.remove()
 
 
+def pytest_sessionstart(session):
+    """
+    CI sets REQUIRE_POSTGRES_TESTS=1. The tests that need row locks or other PostgreSQL behaviour skip themselves
+    without a PostgreSQL TEST_DATABASE_URL, so a CI job that lost its database URL would still be green while
+    running none of them. With the variable set, that is a refusal to start instead.
+    """
+    if os.environ.get("REQUIRE_POSTGRES_TESTS", "").strip().lower() not in ("1", "true"):
+        return
+    if not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"):
+        raise pytest.UsageError(
+            "REQUIRE_POSTGRES_TESTS is set but TEST_DATABASE_URL is not a PostgreSQL URL: the tests that need "
+            "PostgreSQL would be skipped, not run"
+        )
+
+
 @pytest.fixture(autouse=True)
 def fresh_digest_dedup():
     """

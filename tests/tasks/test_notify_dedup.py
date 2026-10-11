@@ -9,7 +9,7 @@ from src.extensions import db
 from src.models.notification import Notification
 from src.models.team import Team
 from src.models.user import User
-from src.services.notifications import notify
+from src.services.notifications import dedup_cache_key, notify
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def recipient(app):
             yield user_id
         finally:
             if extensions.redis_client is not None:
-                extensions.redis_client.delete("notify_dedup:req-1", "notify_dedup:req-2")
+                extensions.redis_client.delete(dedup_cache_key("req-1"), dedup_cache_key("req-2"))
 
 
 def _count(user_id):

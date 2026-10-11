@@ -1,5 +1,7 @@
 """G1: search across tasks (title, description) and projects (name), scoped like the list endpoints."""
 
+import os
+
 import pytest
 
 from src.extensions import db
@@ -84,3 +86,38 @@ def test_no_match_returns_empty_lists(client, world):
     r = client.get("/api/v1/search?q=nonexistentxyz", headers=world["dev"])
 
     assert r.status_code == 200 and r.json == {"tasks": [], "projects": []}
+
+
+# ── wildcards in the term ────────────────────────────────────────────────────
+
+ON_POSTGRES = os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql")
+
+
+@pytest.fixture
+def wildcard_tasks(app, world):
+    with app.app_context():
+        project = Project.query.filter_by(name="Rocket Launch").first()
+        admin = User.query.filter_by(username="admin").first()
+        db.session.add_all(
+            [
+                Task(title="Growth 5% target", project_id=project.id, creator_id=admin.id),
+                Task(title="Growth 5x target", project_id=project.id, creator_id=admin.id),
+                Task(title="snake_case rename", project_id=project.id, creator_id=admin.id),
+                Task(title="snakeXcase rename", project_id=project.id, creator_id=admin.id),
+            ]
+        )
+        db.session.commit()
+
+
+@pytest.mark.skipif(ON_POSTGRES, reason="PostgreSQL searches with full-text search, which has no LIKE wildcards")
+def test_a_percent_sign_in_the_term_matches_a_percent_sign_only(client, world, wildcard_tasks):
+    r = client.get("/api/v1/search?q=5%25", headers=world["dev"])
+
+    assert [t["title"] for t in r.json["tasks"]] == ["Growth 5% target"]
+
+
+@pytest.mark.skipif(ON_POSTGRES, reason="PostgreSQL searches with full-text search, which has no LIKE wildcards")
+def test_an_underscore_in_the_term_matches_an_underscore_only(client, world, wildcard_tasks):
+    r = client.get("/api/v1/search?q=e_c", headers=world["dev"])
+
+    assert [t["title"] for t in r.json["tasks"]] == ["snake_case rename"]

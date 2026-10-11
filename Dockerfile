@@ -1,7 +1,7 @@
 # ── Stage 1: builder ─────────────────────────────────────────────────────────
 # Compilers live here and nowhere else — gcc/build headers never reach the
 # shipped image. --target=/opt/deps, not a venv: a venv breaks across base
-# images. See docs/design-decisions.md#distroless-runtime-images.
+# images. See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
 FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
 # Distroless, not python:3.13-slim: no shell, no package manager, no curl.
-# See docs/design-decisions.md#distroless-runtime-images.
+# See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
 FROM gcr.io/distroless/python3-debian13:nonroot@sha256:83aa8d4f74a4d7f7cf2d472054139bef71a927b76c680c0f2e1021d6b1d6d732
 
 COPY --from=builder /opt/deps /opt/deps
@@ -45,7 +45,7 @@ EXPOSE 5000
 
 # ── Entry point explanation ───────────────────────────────────────────────────
 # No ENTRYPOINT override — the distroless base's own python3 is kept, and
-# CMD below is its arguments. See docs/design-decisions.md#distroless-runtime-images.
+# CMD below is its arguments. See Ephemeral-Deploy's docs/design-decisions.md#distroless-runtime-images.
 #
 # --chdir src        → Gunicorn changes into /app/src before starting.
 #                      This makes 'wsgi' resolve to /app/src/wsgi.py correctly,

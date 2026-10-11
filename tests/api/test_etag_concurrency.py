@@ -1,6 +1,11 @@
 """G6: ETag on GET /tasks/{id} and GET /projects/{id}, If-Match on their PUT — optimistic
 concurrency, so a client's update cannot silently clobber a change it never saw."""
 
+import os
+import threading
+import time
+from unittest.mock import patch
+
 import pytest
 
 from src.extensions import db
@@ -72,3 +77,44 @@ def test_get_project_returns_an_etag_and_put_honours_if_match(client, manager_he
         headers={**manager_headers, "If-Match": etag},  # the same, now-stale etag reused
     )
     assert conflict.status_code == 412
+
+
+@pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"), reason="row locks need PostgreSQL"
+)
+def test_two_concurrent_puts_with_the_same_etag_one_wins_and_the_other_is_412(app, client, auth_headers, task_id):
+    """
+    The task row is locked before If-Match is compared: without it both requests pass the same check.
+
+    The check is slowed down so the request that holds the lock is still open when the second one arrives; with
+    the lock the second waits and then fails the check, without it the second passes the check at once.
+    """
+    from src.api.v1 import tasks as tasks_module
+
+    real_check = tasks_module.if_match_mismatch
+
+    def slow_check(*args, **kwargs):
+        result = real_check(*args, **kwargs)
+        time.sleep(0.6)  # the first request keeps its transaction open here
+        return result
+
+    etag = client.get(f"/api/v1/tasks/{task_id}", headers=auth_headers).headers["ETag"]
+    results = []
+    start = threading.Barrier(2)
+
+    def put(title):
+        with app.test_client() as own_client:
+            start.wait()
+            response = own_client.put(
+                f"/api/v1/tasks/{task_id}", headers={**auth_headers, "If-Match": etag}, json={"title": title}
+            )
+            results.append(response.status_code)
+
+    with patch.object(tasks_module, "if_match_mismatch", slow_check):
+        threads = [threading.Thread(target=put, args=(name,)) for name in ("first", "second")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+    assert sorted(results) == [200, 412], results

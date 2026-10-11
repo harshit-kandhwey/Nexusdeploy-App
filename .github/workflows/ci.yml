@@ -136,6 +136,8 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexusdeploy_test
           REDIS_URL: redis://localhost:6379/15
           ENV: testing
+          # The tests that need PostgreSQL row locks skip themselves without it: refuse to start instead.
+          REQUIRE_POSTGRES_TESTS: "1"
           AWS_ACCESS_KEY_ID: ${{ env.MINIO_ROOT_USER }}
           AWS_SECRET_ACCESS_KEY: ${{ env.MINIO_ROOT_PASSWORD }}
           STORAGE_S3_TEST_ENDPOINT: http://localhost:9000

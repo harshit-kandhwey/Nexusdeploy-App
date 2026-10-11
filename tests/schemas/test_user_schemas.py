@@ -121,7 +121,8 @@ def test_a_non_admin_cannot_change_role_status_or_team_and_those_fields_are_igno
     assert user.team_id is not None
 
 
-def test_a_user_cannot_update_someone_else_whatever_the_body(client, me, admin_headers, app):
+@pytest.mark.usefixtures("admin_headers")  # creates the admin account this test updates; no request uses it
+def test_a_user_cannot_update_someone_else_whatever_the_body(client, me, app):
     other_id = _user(app, "adminuser").id
 
     assert client.put(f"/api/v1/users/{other_id}", json={"full_name": 5}, headers=me["h"]).status_code == 403

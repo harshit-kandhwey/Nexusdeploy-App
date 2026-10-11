@@ -279,6 +279,20 @@ def test_export_own_data(client, auth_headers, dev_user_id, dev_user_content):
     assert r.json["created_tasks"][0]["id"] == dev_user_content["task_id"]
 
 
+def test_export_lists_the_tasks_the_user_watches(app, client, auth_headers, dev_user_id, dev_user_content):
+    from src.models.task import Task
+
+    with app.app_context():
+        user = db.session.get(User, dev_user_id)
+        task = db.session.get(Task, dev_user_content["task_id"])
+        user.watched_tasks.append(task)
+        db.session.commit()
+
+    r = client.get(f"/api/v1/users/{dev_user_id}/export", headers=auth_headers)
+
+    assert [t["id"] for t in r.json["watched_tasks"]] == [dev_user_content["task_id"]]
+
+
 def test_export_someone_elses_data_as_developer_is_forbidden(client, auth_headers, admin_user_id):
     r = client.get(f"/api/v1/users/{admin_user_id}/export", headers=auth_headers)
     assert r.status_code == 404

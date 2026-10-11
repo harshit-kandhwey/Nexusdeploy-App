@@ -356,7 +356,7 @@ def create_app(config_name):
     jwt.init_app(app)
     limiter.init_app(app)
 
-    # See docs/design-decisions.md#rate-limiter-storage-diagnostic-is-instrumentation-for-an-open-bug
+    # See Ephemeral-Deploy's docs/design-decisions.md#rate-limiter-storage-diagnostic-is-instrumentation-for-an-open-bug
     try:
         storage_backend = type(limiter.storage).__name__
     except Exception:
@@ -506,7 +506,7 @@ def create_app(config_name):
             ).inc()
         return response
 
-    # See docs/design-decisions.md#health-vs-ready
+    # See Ephemeral-Deploy's docs/design-decisions.md#health-vs-ready
     app.add_url_rule("/health", "health", health)
 
     # Process-only liveness: no dependency is touched, so a database or Redis

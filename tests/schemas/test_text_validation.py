@@ -229,7 +229,11 @@ def test_optional_fields_may_be_blank_or_null(client, world):
         if required:
             continue
         assert _send(client, world, method, path, body("")).status_code in (200, 201, 202), label
-        assert _send(client, world, method, path, body(None)).status_code in (200, 201, 202, 409), label
+        allowed = (200, 201, 202)
+        if label == "team create description":
+            # The one repeat that conflicts: the call with "" above already created the team named "Zed".
+            allowed += (409,)
+        assert _send(client, world, method, path, body(None)).status_code in allowed, label
 
 
 def test_a_rejected_update_changes_nothing(app, client, world):

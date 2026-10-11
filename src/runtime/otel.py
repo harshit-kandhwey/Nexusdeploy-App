@@ -1,7 +1,7 @@
 """OpenTelemetry tracing — opt-in via OTEL_EXPORTER_OTLP_ENDPOINT. Empty or
 unset disables all of it (no exporter, no auto-instrumentation): local dev
 and tests never set it, so tracing is a pure no-op there. See
-docs/design-decisions.md#self-hosted-tracing-otel-collector--jaeger-not-x-ray.
+Ephemeral-Deploy's docs/design-decisions.md#self-hosted-tracing-otel-collector--jaeger-not-x-ray.
 """
 
 import logging

@@ -185,7 +185,7 @@ def init_celery(app):
         # so this one setting routes every producer AND consumer (a worker
         # with no -Q flag consumes exactly its own task_default_queue) —
         # no call-site changes needed. See
-        # docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
+        # Ephemeral-Deploy's docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
         task_default_queue=app.config["CELERY_TASK_QUEUE"],
         # The API imports its tasks lazily inside view functions, so nothing in a worker
         # process would ever register them and every message would be discarded as an

@@ -392,7 +392,7 @@ def _seed_sample_data(app):
 
         print("🌱 Seeding sample data...")
 
-        # See docs/design-decisions.md#seeding-fails-closed-outside-local-development
+        # See Ephemeral-Deploy's docs/design-decisions.md#seeding-fails-closed-outside-local-development
         seed_env_keys = ("SEED_ADMIN_PASSWORD", "SEED_MANAGER_PASSWORD", "SEED_DEV_PASSWORD")
         if env != "development":
             missing = [k for k in seed_env_keys if not os.environ.get(k)]

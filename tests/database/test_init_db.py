@@ -152,6 +152,21 @@ def test_seed_raises_naming_only_the_missing_key(app, monkeypatch):
     assert "SEED_MANAGER_PASSWORD" not in str(excinfo.value)
 
 
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_an_unset_or_blank_env_is_production_and_seeds_nothing(app, monkeypatch, capsys, value):
+    """The documented default: a deploy that forgot ENV must not seed default credentials."""
+    _clear_seed_env(monkeypatch)
+    if value is None:
+        monkeypatch.delenv("ENV", raising=False)
+    else:
+        monkeypatch.setenv("ENV", value)
+
+    with app.app_context():
+        seed_sample_data(app)
+        assert User.query.count() == 0
+    assert "ENV=production" in capsys.readouterr().out
+
+
 def test_seed_succeeds_in_development_without_seed_passwords(app, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     _clear_seed_env(monkeypatch)

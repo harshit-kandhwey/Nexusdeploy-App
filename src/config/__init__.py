@@ -100,7 +100,7 @@ class Config:
     # this to a name that already carries the slot suffix, e.g. "tasks-blue")
     # — "celery" is Celery's own built-in default, used everywhere this isn't
     # set (local dev, tests, dev environment). See
-    # docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
+    # Ephemeral-Deploy's docs/design-decisions.md#per-slot-celery-queues-close-the-worker-version-skew-gap.
     CELERY_TASK_QUEUE = os.environ.get("CELERY_TASK_QUEUE") or "celery"
 
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY")

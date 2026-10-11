@@ -5,8 +5,8 @@ Run as a one-off task (worker image, command override) inside the private
 network, against the newly promoted slot's private address — a deployment
 that keeps the public entry point disabled during promotion means that
 address isn't reachable from a CI runner directly. See
-docs/design-decisions.md#post-promotion-smoke-test (Ephemeral-Deploy's own
-record of why this check exists there).
+Ephemeral-Deploy's docs/design-decisions.md#post-promotion-smoke-test (its own record of why
+this check exists there).
 
 Goes beyond `/health` (DB/Redis connectivity only): exercises the real
 login route end-to-end — password verification, JWT signing, blueprint and

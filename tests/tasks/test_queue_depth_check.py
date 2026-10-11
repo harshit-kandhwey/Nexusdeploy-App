@@ -2,13 +2,20 @@ from unittest.mock import MagicMock, patch
 
 from src.cli import queue_depth_check
 
-_SLOT1_QUEUES = {"worker@host": [{"name": "tasks-staging-slot1"}]}
+_DEFAULT = object()
 
 
-def _mock_inspect(active=None, reserved=None, queues=_SLOT1_QUEUES):
+def _slot1_queues():
+    """A fresh reply each call: a test that changes it cannot leak into another."""
+    return {"worker@host": [{"name": "tasks-staging-slot1"}]}
+
+
+def _mock_inspect(active=None, reserved=None, queues=_DEFAULT):
     """Build a mock whose .control.inspect(...) returns an object with the
     given .active_queues()/.active()/.reserved() replies, matching Celery's
     real API shape. queues defaults to one worker consuming slot1's queue."""
+    if queues is _DEFAULT:
+        queues = _slot1_queues()
     insp = MagicMock()
     insp.active_queues.return_value = queues
     insp.active.return_value = active
@@ -186,7 +193,7 @@ def test_in_flight_count_queries_reserved_before_active():
     """reserved -> active is one-way, so reserved must be read first."""
     order = []
     insp = MagicMock()
-    insp.active_queues.return_value = _SLOT1_QUEUES
+    insp.active_queues.return_value = _slot1_queues()
     insp.reserved.side_effect = lambda: order.append("reserved") or {"worker@host": []}
     insp.active.side_effect = lambda: order.append("active") or {"worker@host": []}
     celery_app = MagicMock()
