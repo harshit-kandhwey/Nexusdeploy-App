@@ -8,6 +8,7 @@ changed when it moved.
 
 import atexit
 import os
+import secrets
 import shutil
 import tempfile
 from datetime import timedelta
@@ -22,7 +23,7 @@ from .auth import (
 )
 from .cache import _get_ratelimit_redis_url
 from .celery import parse_celery_options
-from .db import is_disposable_test_database, parse_engine_options, resolve_sslmode
+from .db import is_disposable_test_database, parse_engine_options, resolve_app_sslmode, resolve_sslmode
 from .env import ENV_DEFAULTS, parse_env_settings
 from .obs import _get_cors_origins, parse_metrics_port, parse_trusted_proxy_count, redact_url
 from .secret_files import resolve_file_secrets
@@ -40,6 +41,7 @@ __all__ = [
     "parse_celery_options",
     "is_disposable_test_database",
     "parse_engine_options",
+    "resolve_app_sslmode",
     "resolve_sslmode",
     "resolve_file_secrets",
     "parse_metrics_port",
@@ -179,6 +181,9 @@ class Config:
     # its answer is reused for a few seconds (0 turns the reuse off). Probes poll every few seconds at most.
     HEALTH_RATE_LIMIT = "60 per minute"
     HEALTH_CACHE_SECONDS = ENV_DEFAULTS["HEALTH_CACHE_SECONDS"]
+    # /ready runs the same checks plus the migration revision, also for any caller: its answer, a failing one
+    # included, is reused for this many seconds per process (0 turns the reuse off). /live touches nothing.
+    READY_CACHE_SECONDS = ENV_DEFAULTS["READY_CACHE_SECONDS"]
 
     ATTACHMENT_QUOTA_BYTES = ENV_DEFAULTS["ATTACHMENT_QUOTA_BYTES"]
     ATTACHMENT_UPLOADS_PER_HOUR = ENV_DEFAULTS["ATTACHMENT_UPLOADS_PER_HOUR"]
@@ -231,7 +236,7 @@ class DevelopmentConfig(Config):
     """
     Development configuration.
     Safe fallback values so the app starts without any environment setup.
-    These values are intentionally obvious — they must never reach production.
+    The signing keys fall back to a random per-process value, not a literal.
 
     DEBUG and SQLALCHEMY_ECHO are off unless FLASK_DEBUG or SQLALCHEMY_ECHO is set: a
     *deployed* dev environment also loads this config (an orchestrator can set
@@ -241,10 +246,11 @@ class DevelopmentConfig(Config):
 
     DEBUG = _env_flag("FLASK_DEBUG", default=False)
     SQLALCHEMY_ECHO = _env_flag("SQLALCHEMY_ECHO", default=False)
-    SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-secret-key-DO-NOT-USE-IN-PROD-32b"
-    JWT_SECRET_KEY = (
-        os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY") or "dev-secret-key-DO-NOT-USE-IN-PROD-32b"
-    )
+    # Random per process when unset, never a literal: a value written in the repository would let anyone forge a
+    # token against a development instance that is reachable from a network. The cost is that every process draws
+    # its own, so a development server with several worker processes must set JWT_SECRET_KEY (and SECRET_KEY).
+    SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 
 class ProductionConfig(Config):

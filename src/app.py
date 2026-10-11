@@ -20,6 +20,7 @@ from .config import (
     parse_security_options,
     parse_trusted_proxy_count,
     redact_url,
+    resolve_app_sslmode,
     resolve_sslmode,
     secret_problems,
 )
@@ -30,7 +31,7 @@ from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
 from .services.idempotency import IdempotencyConflict, IdempotencyInProgress
-from .utils.network import plain_http_allowed
+from .utils.network import host_is_private, plain_http_allowed, plaintext_redis_to_public_host
 from .utils.validation import ValidationError
 
 # Defined at module level so they survive across requests; exposed at /metrics.
@@ -130,6 +131,9 @@ def create_app(config_name):
             "starts or ends with 'test' (e.g. nexusdeploy_test)."
         )
 
+    # The TLS mode production validated for the app's own PostgreSQL connection; handed to the engine below.
+    app_sslmode = None
+
     # Collects every problem before raising, so a fresh deploy reports all
     # of them at once instead of one restart-fix-restart cycle per variable.
     if config_name == "production":
@@ -162,6 +166,19 @@ def create_app(config_name):
             if not app.config.get(var):
                 problems.append(var)
 
+        # redis:// is clear text: the JWT blocklist, lockout counters and Celery messages would cross the network
+        # unencrypted. A private address or service name is allowed; anything else needs rediss://.
+        for var, url in (
+            ("REDIS_URL", app.config.get("REDIS_URL")),
+            ("CELERY_BROKER_URL", app.config.get("CELERY_BROKER_URL")),
+            ("CELERY_RESULT_BACKEND", app.config.get("CELERY_RESULT_BACKEND")),
+            ("RATELIMIT_REDIS_URL", app.config.get("RATELIMIT_STORAGE_URI")),
+        ):
+            if plaintext_redis_to_public_host(url):
+                problems.append(
+                    f"{var} uses redis:// to a host that is not private: use rediss:// (TLS), or a private address"
+                )
+
         # The privileged init_db connection reads DB_SSLMODE; the app's own connection reads DATABASE_URL.
         # Neither may turn TLS off.
         _mode, sslmode_error = resolve_sslmode(os.environ, None, production=True)
@@ -170,6 +187,12 @@ def create_app(config_name):
         _mode, url_error = resolve_sslmode({}, app.config.get("SQLALCHEMY_DATABASE_URI"), production=True)
         if url_error:
             problems.append(url_error)
+        # Not disabled is not enough: with no sslmode, or ``prefer``, libpq falls back to a clear connection when
+        # TLS is refused or stripped. The engine is given the mode below, so it enforces what was checked here.
+        database_uri = str(app.config.get("SQLALCHEMY_DATABASE_URI") or "")
+        if database_uri.startswith("postgres") and not (sslmode_error or url_error):
+            app_sslmode, app_ssl_errors = resolve_app_sslmode(os.environ, database_uri)
+            problems.extend(app_ssl_errors)
 
         if problems:
             for var in problems:
@@ -293,10 +316,28 @@ def create_app(config_name):
         # /metrics on the public port exposes queue names and endpoint counts to anyone who can reach it.
         if not app.config["METRICS_PORT"]:
             adapter_errors.append("METRICS_PORT is required in production: /metrics must not be on the public port")
-    # The SMTP login would send the password in clear without TLS.
-    if config_name == "production" and app.config["EMAIL_BACKEND"] == "smtp":
-        if app.config["SMTP_USER"] and not app.config["SMTP_USE_TLS"]:
+        # The port is unauthenticated: an unset address would mean every interface, so it must be chosen.
+        elif not (os.environ.get("METRICS_BIND") or "").strip():
+            adapter_errors.append(
+                "METRICS_BIND is required in production when METRICS_PORT is set: "
+                "name the address the internal metrics port listens on (the pod or task address, or 127.0.0.1)"
+            )
+        # clamd has no TLS and no authentication: the files it scans would cross the network in clear.
+        if app.config["SCAN_BACKEND"] == "clamav" and not host_is_private(app.config.get("CLAMAV_HOST")):
+            adapter_errors.append(
+                "CLAMAV_HOST must be a private address or service name in production: clamd has no TLS or "
+                "authentication"
+            )
+    if config_name == "production" and app.config["EMAIL_BACKEND"] == "smtp" and not app.config["SMTP_USE_TLS"]:
+        # The SMTP login would send the password in clear without TLS.
+        if app.config["SMTP_USER"]:
             adapter_errors.append("SMTP_USER is set but SMTP_USE_TLS is off: the password would be sent in clear")
+        # Without a login the mail itself (reset and registration links) would still cross a public network in clear.
+        elif not host_is_private(app.config.get("SMTP_HOST")):
+            adapter_errors.append(
+                "SMTP_USE_TLS is off and SMTP_HOST is not a private host: reset and registration links would "
+                "cross the network in clear"
+            )
     if adapter_errors:
         for error in adapter_errors:
             app.logger.critical("STARTUP FAILED: %s", error)
@@ -333,6 +374,10 @@ def create_app(config_name):
                 app.logger.critical("STARTUP FAILED: %s", error)
             raise RuntimeError("Startup failed:\n" + "\n".join(f"  - {e}" for e in pool_errors))
         app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {**engine_options, **app.config.get("SQLALCHEMY_ENGINE_OPTIONS", {})}
+        if app_sslmode:
+            # The driver is told the mode, so the connection cannot fall back to libpq's default (prefer).
+            connect_args = {**app.config["SQLALCHEMY_ENGINE_OPTIONS"].get("connect_args", {}), "sslmode": app_sslmode}
+            app.config["SQLALCHEMY_ENGINE_OPTIONS"]["connect_args"] = connect_args
 
     # Before db.init_app(): SQLAlchemy instrumentation patches engine
     # creation itself, so it must run before Flask-SQLAlchemy creates one.
@@ -530,8 +575,18 @@ def create_app(config_name):
         from .extensions import redis_client
         from .runtime.readiness import check_ready
 
+        # Unauthenticated and exempt from the limiter, and each check runs two statements and a Redis ping: the
+        # answer is reused per process for READY_CACHE_SECONDS, a failing one too (as /health does).
+        ttl = app.config["READY_CACHE_SECONDS"]
+        cached = app.extensions.get("ready_cache")
+        now = time.monotonic()
+        if ttl > 0 and cached and now - cached[0] < ttl:
+            return jsonify(cached[1]), cached[2]
         is_ready, details = check_ready(redis_client)
-        return jsonify({"ready": is_ready, **details}), (200 if is_ready else 503)
+        body = {"ready": is_ready, **details}
+        status = 200 if is_ready else 503
+        app.extensions["ready_cache"] = (now, body, status)
+        return jsonify(body), status
 
     # A separate registry, not the process-wide one: the queue gauges are read from Redis at scrape time, so they
     # must not be written into (or duplicated by) the multiprocess metric files.

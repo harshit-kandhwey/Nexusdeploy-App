@@ -18,6 +18,9 @@ CONF = REPO_ROOT / "gunicorn.conf.py"
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
     monkeypatch.delenv("METRICS_PORT", raising=False)
+    # An unset ENV is production, where gunicorn.conf.py requires METRICS_BIND (see test_metrics_bind_required.py);
+    # these tests are about the port, so they run as development.
+    monkeypatch.setenv("ENV", "development")
     # setenv-then-delenv: gunicorn.conf.py defaults the variable at import, and
     # monkeypatch must remove it again at teardown so it cannot leak.
     monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", "unused")

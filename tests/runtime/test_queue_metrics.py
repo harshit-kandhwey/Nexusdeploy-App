@@ -133,6 +133,7 @@ def _master_scrape(monkeypatch, tmp_path):
     """What the master serves on METRICS_PORT, without opening a port."""
     monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
     monkeypatch.setenv("METRICS_PORT", "9100")
+    monkeypatch.setenv("METRICS_BIND", "127.0.0.1")
     with patch("prometheus_client.start_http_server") as start:
         _load_conf().when_ready(server=None)
     return generate_latest(start.call_args.kwargs["registry"]).decode()

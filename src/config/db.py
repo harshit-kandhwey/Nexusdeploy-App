@@ -99,3 +99,36 @@ def resolve_sslmode(environ, database_url, production=False):
     if production and raw in ("disable", "allow"):
         return None, f"{source} must not be disable or allow in production"
     return raw, None
+
+
+# The modes that make the engine itself refuse a clear connection. ``prefer`` falls back to clear text when TLS is
+# refused or stripped, so it is not a transport guarantee.
+ENFORCED_SSL_MODES = ("require", "verify-ca", "verify-full")
+
+
+def resolve_app_sslmode(environ, database_url):
+    """
+    Production only, for a PostgreSQL URL: the TLS mode the application's own connection must use, and every
+    reason it has none. The ``sslmode`` parameter of DATABASE_URL wins, then DB_SSLMODE; with neither there is no
+    guarantee (libpq would pick ``prefer``), so that is an error. Every value that is given must be enforcing.
+    Returns (mode, errors). Run after resolve_sslmode, which already names a ``disable`` or ``allow`` value.
+    """
+    sources = []
+    from_url = parse_qs(urlparse(database_url or "").query).get("sslmode")
+    if from_url:
+        sources.append(("the sslmode parameter of DATABASE_URL", from_url[0].strip().lower()))
+    from_env = (environ.get("DB_SSLMODE") or "").strip().lower()
+    if from_env:
+        sources.append(("DB_SSLMODE", from_env))
+    if not sources:
+        return None, [
+            "the sslmode parameter of DATABASE_URL is required in production "
+            f"(sslmode=require or stronger; or set DB_SSLMODE to one of {', '.join(ENFORCED_SSL_MODES)})"
+        ]
+    allowed = f"{', '.join(ENFORCED_SSL_MODES[:-1])} or {ENFORCED_SSL_MODES[-1]}"
+    errors = [
+        f"{source} must be {allowed} in production, got {raw!r}"
+        for source, raw in sources
+        if raw not in ENFORCED_SSL_MODES
+    ]
+    return (None if errors else sources[0][1]), errors

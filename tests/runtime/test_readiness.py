@@ -24,6 +24,8 @@ def migrated_app():
 
 
 def _ready(app, redis_ok=True):
+    # These tests are about what each probe reports; the reuse window has its own tests (test_ready_cache.py).
+    app.extensions.pop("ready_cache", None)
     with patch("src.extensions.redis_client") as mock_redis:
         if not redis_ok:
             mock_redis.ping.side_effect = Exception("connection refused")

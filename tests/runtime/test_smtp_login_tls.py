@@ -20,6 +20,7 @@ def prod(monkeypatch, production_redis):
     monkeypatch.setattr(ProductionConfig, "SMTP_PASSWORD", "mail-secret")
     monkeypatch.setattr(ProductionConfig, "SCAN_BACKEND", "clamav")
     monkeypatch.setenv("METRICS_PORT", "9100")
+    monkeypatch.setenv("METRICS_BIND", "127.0.0.1")
     return monkeypatch
 
 

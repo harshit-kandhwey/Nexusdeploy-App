@@ -13,6 +13,7 @@ from pathlib import Path
 SECRET_VARIABLES = (
     "SECRET_KEY",
     "JWT_SECRET_KEY",
+    "JWT_RETIRED_SIGNING_KEYS",
     "DATABASE_URL",
     "REDIS_URL",
     "RATELIMIT_REDIS_URL",

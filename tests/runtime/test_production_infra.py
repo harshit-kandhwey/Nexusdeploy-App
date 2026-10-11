@@ -30,6 +30,7 @@ def prod(monkeypatch):
     monkeypatch.setattr(ProductionConfig, "CELERY_BROKER_URL", "redis://:pw@redis.internal:6379/0")
     monkeypatch.setattr(ProductionConfig, "CELERY_RESULT_BACKEND", "redis://:pw@redis.internal:6379/0")
     monkeypatch.setenv("METRICS_PORT", "9100")
+    monkeypatch.setenv("METRICS_BIND", "127.0.0.1")
     monkeypatch.delenv("DB_SSLMODE", raising=False)
     return monkeypatch
 

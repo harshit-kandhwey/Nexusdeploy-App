@@ -13,6 +13,8 @@ Every invalid value is reported at once and stops the boot.
     LOG_FORMAT                 text or json, for gunicorn's own logs too (default text)
     METRICS_PORT               serve /metrics on this internal port from the
                                gunicorn master (default: off, /metrics stays on 5000)
+    METRICS_BIND               address that port listens on (default 0.0.0.0;
+                               required in production when METRICS_PORT is set)
 
 Prometheus runs in multiprocess mode: each worker writes its counters to files
 under PROMETHEUS_MULTIPROC_DIR and a scrape aggregates them. Without this every
@@ -116,12 +118,21 @@ def read_metrics_bind(environ):
     """
     Return (address, error): the address the internal metrics port listens on.
 
-    The default is every interface, because the scraper reaches the port over the pod's or the task's network and
-    the metrics are unauthenticated: the port must never be published, forwarded or exposed by a load balancer.
-    METRICS_BIND narrows it (for example to the pod address, or 127.0.0.1 when the scraper shares the namespace).
+    Outside production the default is every interface, because the scraper reaches the port over the pod's or the
+    task's network and the metrics are unauthenticated: the port must never be published, forwarded or exposed by
+    a load balancer. METRICS_BIND narrows it (for example to the pod address, or 127.0.0.1 when the scraper shares
+    the namespace). In production, with METRICS_PORT set, it must be given: src/app.py's create_app makes the same
+    check, and tests/runtime/test_metrics_bind_required.py keeps the two in agreement. Production is what
+    src/config's environment_name() says: ENV unset or blank counts as production.
     """
     raw = (environ.get("METRICS_BIND") or "").strip()
     if not raw:
+        production = ((environ.get("ENV") or "").strip() or "production") == "production"
+        if production and (environ.get("METRICS_PORT") or "").strip():
+            return None, (
+                "METRICS_BIND is required in production when METRICS_PORT is set: name the address the internal "
+                "metrics port listens on (the pod or task address, or 127.0.0.1)"
+            )
         return "0.0.0.0", None  # nosec B104: see above, the port is internal by deployment, not by address
     try:
         ipaddress.ip_address(raw)
