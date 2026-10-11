@@ -12,7 +12,6 @@ from src.utils.pagination import decode_cursor, encode_cursor
 # ── parse_pagination: the one place the query string is read ─────────────────
 
 
-
 PARSE_CASES = [
     ({}, (1, 20)),
     ({"page": "3", "per_page": "7"}, (3, 7)),
