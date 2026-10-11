@@ -87,7 +87,9 @@ def test_create_refuses_a_bad_value_and_saves_nothing(app, client, world, field,
 
 def test_create_refuses_an_unknown_project_or_assignee(client, world):
     assert _create(client, world, project_id=99999).json == {"error": "project_id 99999 does not exist"}
-    assert _create(client, world, assignee_id=99999).json == {"error": "assignee_id 99999 does not exist"}
+    assert _create(client, world, assignee_id=99999).json == {
+        "error": "assignee_id must be an active member of the project's team"
+    }
 
 
 def test_create_applies_the_defaults(client, world):
@@ -181,7 +183,9 @@ def test_a_bad_field_late_in_the_body_leaves_the_task_untouched(app, client, wor
 
 
 def test_update_refuses_an_unknown_assignee(client, world):
-    assert _update(client, world, assignee_id=99999).json == {"error": "assignee_id 99999 does not exist"}
+    assert _update(client, world, assignee_id=99999).json == {
+        "error": "assignee_id must be an active member of the project's team"
+    }
 
 
 def test_update_sets_the_due_date_and_the_assignee(app, client, world):

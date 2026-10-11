@@ -3,6 +3,7 @@ from flask import jsonify, request
 from ...models.preload import projects_to_dicts, tasks_to_dicts
 from ...services.search import search_tasks_and_projects
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
+from ...utils.validation import has_control_characters
 from . import api_v1
 
 MIN_QUERY_LENGTH = 2
@@ -37,6 +38,9 @@ def search():
         return error_response
 
     q = (request.args.get("q") or "").strip()
+    # A control character (a NUL above all) is refused by the PostgreSQL driver as a 500.
+    if has_control_characters(q):
+        return jsonify({"error": "q must not contain control characters"}), 400
     if len(q) < MIN_QUERY_LENGTH:
         return jsonify({"error": f"q must be at least {MIN_QUERY_LENGTH} characters"}), 400
     if len(q) > MAX_QUERY_LENGTH:

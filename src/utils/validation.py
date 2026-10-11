@@ -115,6 +115,20 @@ class ValidationError(Exception):
         self.errors = errors
 
 
+def read_json(request):
+    """
+    The parsed JSON body, or None when there is none or it cannot be parsed.
+
+    get_json(silent=True) turns a ValueError into None, but the JSON decoder raises RecursionError for a body
+    nested past the interpreter's limit (a few hundred kilobytes of "[" is enough), and that is a 500 on a route
+    anyone can reach. Such a body is treated as malformed, like any other.
+    """
+    try:
+        return request.get_json(silent=True)
+    except RecursionError:
+        return None
+
+
 def get_json_body(request, required=False):
     """
     Return the parsed JSON body as a dict.
@@ -123,7 +137,7 @@ def get_json_body(request, required=False):
     is not a dict — and `"key" in data` then raises TypeError, producing a 500.
     silent=True keeps a malformed body from raising before we can check it.
     """
-    data = request.get_json(silent=True)
+    data = read_json(request)
 
     if data is None:
         if required:
@@ -164,6 +178,11 @@ TIME_ENTRY_MINUTES_MAX = 1440
 _CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
+def has_control_characters(text):
+    """True when `text` holds a C0 control character other than tab, newline and carriage return, or DEL."""
+    return bool(_CONTROL_CHARACTERS.search(text))
+
+
 def validate_text(value, field, max_length, required=True, allow_null=False, strip=True):
     """
     Validate a free-text field and return the value to store.
@@ -177,7 +196,7 @@ def validate_text(value, field, max_length, required=True, allow_null=False, str
         return None
     if not isinstance(value, str):
         raise ValidationError(f"{field} must be a string")
-    if _CONTROL_CHARACTERS.search(value):
+    if has_control_characters(value):
         # NUL makes PostgreSQL refuse the whole statement (a 500); the other control characters are
         # never typed text. Tab, newline and carriage return stay, so multi-line text is fine.
         raise ValidationError(f"{field} must not contain control characters")
@@ -192,10 +211,18 @@ def validate_text(value, field, max_length, required=True, allow_null=False, str
 EMAIL_MAX = 120  # users.email
 USERNAME_MIN = 3
 USERNAME_MAX = 50  # the column is 80; registration is stricter
+LOGIN_NAME_MAX = 80  # the column: a longer name cannot belong to an account
+LOGIN_PASSWORD_MAX = 1024  # far past bcrypt's 72 bytes; stops a megabyte string being encoded for nothing
 # ASCII only: a Cyrillic "а" or a zero-width character would otherwise register as an
 # account that looks identical to an existing one.
 _USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+
+
+# What erasing a user writes in place of their name and address (api/v1/users.py). Nobody may register them: a
+# registration holding "erased-user-7" would make erasing user 7 a unique-index violation.
+ERASED_EMAIL_DOMAIN = "erased.invalid"
+_ERASED_USERNAME = re.compile(r"^erased-user-[0-9]+$")
 
 
 def validate_username(value):
@@ -207,13 +234,22 @@ def validate_username(value):
         raise ValidationError(
             "username may only contain letters, digits, '.', '_' and '-', and must start with a letter or digit"
         )
+    if _ERASED_USERNAME.match(username.lower()):
+        raise ValidationError("username is reserved")
     return username.lower()
+
+
+def looks_like_username(value):
+    """True when `value` has the shape of a user name (letters, digits, '.', '_', '-'), whatever its length."""
+    return isinstance(value, str) and bool(_USERNAME.match(value.strip()))
 
 
 def validate_email(value):
     """Return the lowercased email address, or raise."""
     email = validate_text(value, "email", EMAIL_MAX)
     if not _EMAIL.match(email) or ".." in email:
+        raise ValidationError("email must be a valid address such as name@example.com")
+    if email.lower().endswith("@" + ERASED_EMAIL_DOMAIN):
         raise ValidationError("email must be a valid address such as name@example.com")
     return email.lower()
 

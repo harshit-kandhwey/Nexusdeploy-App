@@ -25,6 +25,7 @@ from ...models.user import User
 from ...schemas.tasks import TaskCreate
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required
 from . import api_v1
+from .tasks import ASSIGNEE_REFUSED
 
 EXPORT_FIELDS = [
     "id",
@@ -192,7 +193,11 @@ def import_tasks():
     except UnicodeDecodeError:
         return jsonify({"error": "file must be UTF-8 text"}), 400
 
-    rows = list(csv.DictReader(io.StringIO(text)))
+    try:
+        rows = list(csv.DictReader(io.StringIO(text)))
+    except csv.Error as exc:
+        # A cell past the parser's field size limit (131072 characters) or a malformed quote.
+        return jsonify({"error": f"file is not valid CSV: {exc}"}), 400
     if len(rows) > MAX_IMPORT_ROWS:
         return jsonify({"error": f"at most {MAX_IMPORT_ROWS} rows per import, got {len(rows)}"}), 400
 
@@ -222,11 +227,8 @@ def import_tasks():
         assignee_id = None
         if data.get("assignee_id") is not None:
             assignee = db.session.get(User, data["assignee_id"])
-            if assignee is None or assignee.team_id != project.team_id:
-                errors.append({"row": line_number, "error": "assignee_id must belong to the project's team"})
-                continue
-            if not assignee.is_active:
-                errors.append({"row": line_number, "error": "assignee_id must be an active user"})
+            if assignee is None or assignee.team_id != project.team_id or not assignee.is_active:
+                errors.append({"row": line_number, "error": ASSIGNEE_REFUSED})
                 continue
             assignee_id = assignee.id
 

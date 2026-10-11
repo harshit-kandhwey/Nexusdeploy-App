@@ -37,6 +37,10 @@ from .utils.validation import ValidationError
 REQUEST_COUNT = Counter("app_requests_total", "Total HTTP requests", ["method", "endpoint", "status"])
 REQUEST_LATENCY = Histogram("app_request_latency_seconds", "HTTP request latency in seconds", ["endpoint"])
 
+# The method is a label, and a client chooses it (the server accepts any token of 3 to 20 letters): every other
+# method is counted as OTHER, so the number of series stays fixed.
+COUNTED_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
 MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "migrations")
 
 
@@ -500,7 +504,7 @@ def create_app(config_name):
             latency = time.time() - request.start_time
             REQUEST_LATENCY.labels(endpoint=request.endpoint or "unknown").observe(latency)
             REQUEST_COUNT.labels(
-                method=request.method,
+                method=request.method if request.method in COUNTED_METHODS else "OTHER",
                 endpoint=request.endpoint or "unknown",
                 status=response.status_code,
             ).inc()

@@ -2,6 +2,7 @@ import secrets
 
 from flask import g, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
+from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db, limiter
 from ...models.audit_log import AuditLog
@@ -14,9 +15,9 @@ from ...schemas import load_body
 from ...schemas.users import AdminUserUpdate, UserUpdate
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
+from ...utils.validation import ERASED_EMAIL_DOMAIN, read_json
 from . import api_v1
 
-ERASED_EMAIL_DOMAIN = "erased.invalid"
 # What a profile update records in the audit log: who a user is and what they may do, never the password.
 # Personal data that erasure removes from the user. The audit row says the field changed, never its value, or the
 # trail would keep what the erasure took out.
@@ -184,7 +185,7 @@ def get_user(user_id):
 
 def _is_not_a_password_change():
     """The limit below is for password changes only; any other profile edit is exempt from it."""
-    body = request.get_json(silent=True)
+    body = read_json(request)
     return not (isinstance(body, dict) and "password" in body)
 
 
@@ -203,11 +204,12 @@ def update_user(user_id):
     if error_response:
         return error_response
     current_user_id = current_user.id
-    user = db.get_or_404(User, user_id)
 
-    # Users can only update themselves; admins can update anyone
+    # Users can only update themselves; admins can update anyone. Decided on the ids alone, before the row is
+    # looked up, so another user's id answers the same 403 whether or not that user exists.
     if current_user_id != user_id and current_user.role != "admin":
         return jsonify({"error": "Insufficient permissions"}), 403
+    user = db.get_or_404(User, user_id)
 
     # Password changes here bypass /auth/register, so the schema applies the same policy. Only an
     # admin's body is checked for role, is_active and team_id; for anyone else they are ignored.
@@ -450,6 +452,12 @@ def erase_user(user_id):
 
     user.email = placeholder_email
     user.username = f"erased-user-{user.id}"
+    try:
+        db.session.flush()
+    except IntegrityError:
+        # Only a row written before these names were reserved can hold the placeholder; nothing was changed.
+        db.session.rollback()
+        return jsonify({"error": "The account could not be erased because its placeholder name is taken"}), 409
     user.full_name = None
     user.email_verified_at = None
     # An unusable password: a hash of a random secret nobody holds. Bumped explicitly because

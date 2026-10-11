@@ -398,3 +398,15 @@ def test_the_default_reset_lifetime_is_thirty_minutes():
     from src.config import Config
 
     assert Config.PASSWORD_RESET_TTL_SECONDS == 1800
+
+
+def test_a_second_reset_request_for_one_address_queues_no_second_mail(client, account_email_queue):
+    """Per address and interval, whoever asks: many clients cannot fill one mailbox, one client cannot either."""
+    for _ in range(3):
+        assert (
+            client.post("/api/v1/auth/password-reset/request", json={"email": "someone@example.com"}).status_code == 202
+        )
+    assert account_email_queue["reset"].call_count == 1
+    other = client.post("/api/v1/auth/password-reset/request", json={"email": "another@example.com"})
+    assert other.status_code == 202
+    assert account_email_queue["reset"].call_count == 2

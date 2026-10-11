@@ -6,6 +6,8 @@ checks rejected, with the same message, and the rule is defined once. A `null` i
 validator (not refused by marshmallow) so it reports the same "must be a string" it always did.
 """
 
+import re
+
 from flask import current_app
 from marshmallow import ValidationError as SchemaValidationError
 from marshmallow import fields
@@ -24,6 +26,7 @@ from ..utils.validation import (
 )
 
 MISSING = "Missing required field"
+_ANY_CONTROL = re.compile("[\x00-\x1f\x7f]")
 
 
 class _Field(fields.Field):
@@ -71,6 +74,27 @@ class String(_Field):
         if not isinstance(value, str):
             raise ValidationError(self.message or f"{attr} must be a string")
         return value
+
+
+class LoginText(_Field):
+    """
+    A credential typed at login: text without control characters, at most `max_length` characters, unchanged
+    (not stripped). A value that cannot belong to an account is a 400 rather than a wrong credential, so it
+    never reaches the database driver, a Redis key name or the audit log.
+    """
+
+    def __init__(self, max_length, **kwargs):
+        super().__init__(**kwargs)
+        self.max_length = max_length
+
+    def _check(self, value, attr):
+        if not isinstance(value, str):
+            raise ValidationError("username and password must be strings")
+        # Stricter than validate_text, which lets tab, newline and carriage return through for multi-line text:
+        # no account has a name or a password with a line break in it, so a typed one is a mistake or a probe.
+        if _ANY_CONTROL.search(value):
+            raise ValidationError(f"{attr} must not contain control characters")
+        return validate_text(value, attr, self.max_length, required=False, strip=False)
 
 
 class Choice(_Field):

@@ -1,6 +1,6 @@
-from ..utils.validation import FULL_NAME_MAX
+from ..utils.validation import FULL_NAME_MAX, LOGIN_NAME_MAX, LOGIN_PASSWORD_MAX
 from . import BodySchema
-from .fields import Email, Password, String, Text, Username
+from .fields import Email, LoginText, Password, String, Text, Username
 
 
 class Register(BodySchema):
@@ -15,10 +15,14 @@ class Register(BodySchema):
 
 
 class Login(BodySchema):
-    """Any strings: a password that fails the registration policy is a wrong credential (401), not a 400."""
+    """
+    Strings of a sane size: a password that fails the registration policy is a wrong credential (401), not a
+    400. Only a value that no account can have (control characters, beyond the column or a thousand characters)
+    is refused outright.
+    """
 
-    username = String(required=True, message="username and password must be strings")
-    password = String(required=True, message="username and password must be strings")
+    username = LoginText(LOGIN_NAME_MAX, required=True)
+    password = LoginText(LOGIN_PASSWORD_MAX, required=True)
 
 
 class EmailOnly(BodySchema):

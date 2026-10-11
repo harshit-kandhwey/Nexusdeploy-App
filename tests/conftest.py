@@ -72,13 +72,17 @@ def fresh_digest_dedup():
 
 @pytest.fixture(autouse=True)
 def fresh_register_throttle():
-    """One registration email per address per ten minutes lives in the shared Redis; every test starts without it."""
+    """A registration or reset email per address per ten minutes lives in the shared Redis; each test starts clean."""
     from src import extensions
 
     def clear():
         if extensions.redis_client is not None:
             try:
-                keys = list(extensions.redis_client.scan_iter("register_email:*"))
+                keys = [
+                    key
+                    for pattern in ("register_email:*", "reset_email:*")
+                    for key in extensions.redis_client.scan_iter(pattern)
+                ]
                 if keys:
                     extensions.redis_client.delete(*keys)
             except Exception:

@@ -58,6 +58,11 @@ def main() -> None:
     else:
         print("Skipping init_db (DB_MASTER_USER not set — local dev mode)")
 
+    # The worker serves tasks for the rest of its life and needs only DATABASE_URL: the privileged credentials
+    # were for init_db above, so they are not handed on to the process that handles user data. execv passes
+    # the environment as it is now.
+    for name in ("DB_MASTER_USER", "DB_MASTER_PASSWORD", "DB_MASTER_PASSWORD_FILE", "DB_MASTER_USER_FILE"):
+        os.environ.pop(name, None)
     print("Starting Celery worker...")
     argv = sys.argv[1:]
     if not argv:

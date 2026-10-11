@@ -12,7 +12,7 @@ from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
-from ...utils.validation import resolve_entity
+from ...utils.validation import read_json, resolve_entity
 from . import api_v1
 
 
@@ -154,7 +154,7 @@ def create_project():
     user_id = user.id
 
     idempotency_key = request.headers.get("Idempotency-Key")
-    raw_body = request.get_json(silent=True) or {}
+    raw_body = read_json(request) or {}
     if idempotency_key:
         cached_status, cached_body = idempotency.begin(user_id, "POST /projects", idempotency_key, raw_body)
         if cached_status is not None:

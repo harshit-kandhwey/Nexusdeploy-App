@@ -102,6 +102,10 @@ def create_attachment(task_id):
         raise ValidationError("file is required")
     # The name is stored as sent (String(255)); NUL or a longer name would fail at the database.
     filename = validate_text(file.filename, "filename", 255, strip=False)
+    # validate_text lets tab, CR and LF through for multi-line text; in a file name they only break the
+    # Content-Disposition header of the download (a 500 for everyone who then asks for the file).
+    if any(ord(character) < 32 or ord(character) == 127 for character in filename):
+        raise ValidationError("filename must not contain control characters")
 
     content_type = file.content_type or "application/octet-stream"
     if content_type not in ATTACHMENT_ALLOWED_MIME_TYPES:

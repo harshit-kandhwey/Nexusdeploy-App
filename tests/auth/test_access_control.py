@@ -486,7 +486,7 @@ def test_a_task_can_be_assigned_to_a_member_of_the_projects_team(client, world):
 
 @pytest.mark.parametrize("assignee", ["developer_b", "manager_b", "loner"])
 def test_a_task_cannot_be_assigned_to_someone_outside_the_projects_team(app, client, world, assignee):
-    expected = {"error": "assignee_id must belong to the project's team"}
+    expected = {"error": "assignee_id must be an active member of the project's team"}
 
     create = client.post("/api/v1/tasks", json=_task_body(world, assignee), headers=world["auth"]["developer"])
     update = client.put(

@@ -100,3 +100,51 @@ def test_another_teams_record_looks_exactly_like_a_missing_one(client, world, me
     assert missing.status_code == 404
     assert foreign.status_code == 404, foreign.get_json()
     assert foreign.get_json() == missing.get_json()
+
+
+def test_updating_another_user_is_the_same_403_for_a_missing_id(client, world):
+    """A non-admin is refused before the row is looked up, so the status does not say whether the id exists."""
+    ids = world["ids"]
+    foreign = _call(client, world["h"], "PUT", "/users/{user}", {"full_name": "x"}, ids)
+    missing = _call(client, world["h"], "PUT", "/users/{user}", {"full_name": "x"}, {"user": MISSING})
+    assert foreign.status_code == 403
+    assert missing.status_code == 403
+    assert foreign.get_json() == missing.get_json()
+
+
+def test_an_assignee_on_another_team_reads_like_one_that_does_not_exist(client, world):
+    with client.application.app_context():
+        mgr = User.query.filter_by(username="mgr").first()
+        project = Project(name="Alpha project", team_id=mgr.team_id)
+        db.session.add(project)
+        db.session.commit()
+        project_id = project.id
+    foreign = client.post(
+        "/api/v1/tasks",
+        headers=world["h"],
+        json={"title": "t", "project_id": project_id, "assignee_id": world["ids"]["user"]},
+    )
+    missing = client.post(
+        "/api/v1/tasks", headers=world["h"], json={"title": "t", "project_id": project_id, "assignee_id": MISSING}
+    )
+    assert foreign.status_code == missing.status_code == 400
+    assert foreign.get_json() == missing.get_json()
+
+
+def test_a_parent_in_another_project_reads_like_one_that_does_not_exist(client, world):
+    with client.application.app_context():
+        mgr = User.query.filter_by(username="mgr").first()
+        project = Project(name="Alpha project", team_id=mgr.team_id)
+        db.session.add(project)
+        db.session.commit()
+        project_id = project.id
+    foreign = client.post(
+        "/api/v1/tasks",
+        headers=world["h"],
+        json={"title": "t", "project_id": project_id, "parent_task_id": world["ids"]["task"]},
+    )
+    missing = client.post(
+        "/api/v1/tasks", headers=world["h"], json={"title": "t", "project_id": project_id, "parent_task_id": MISSING}
+    )
+    assert foreign.status_code == missing.status_code == 400
+    assert foreign.get_json() == missing.get_json()

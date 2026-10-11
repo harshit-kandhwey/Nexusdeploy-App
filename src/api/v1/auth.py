@@ -22,6 +22,7 @@ from ...schemas import load_body
 from ...schemas.auth import EmailOnly, Login, PasswordResetConfirm, Register, RegisterConfirm, TokenOnly
 from ...services import account_tokens, lockout, sessions
 from ...utils.decorators import get_current_user_or_401
+from ...utils.validation import looks_like_username, read_json
 from . import api_v1
 
 REGISTER_UNAVAILABLE = "Email or username is not available"
@@ -57,6 +58,23 @@ def _queue_account_email(task_name, user_id):
         current_app.logger.exception("Could not queue %s for user %s", task_name, user_id)
 
 
+def _first_in_interval(kind, email):
+    """
+    True when no email of this kind went to this address in the last REGISTER_EMAIL_INTERVAL_SECONDS (and marks
+    the interval started). The key holds a hash of the address, never the address. Redis trouble means no limit,
+    as for every other counter, so a failure here never stops the request.
+    """
+    try:
+        client = extensions.redis_client
+        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+        if client is None:
+            return True
+        return bool(client.set(f"{kind}:{fingerprint}", "1", nx=True, ex=REGISTER_EMAIL_INTERVAL_SECONDS))
+    except Exception:
+        current_app.logger.warning("%s throttle unavailable; sending without it", kind)
+        return True
+
+
 def _queue_registration_email(email, username, full_name):
     """
     Queue the reply to a registration request. Nothing here looks the address up (the worker does, and tells
@@ -65,16 +83,9 @@ def _queue_registration_email(email, username, full_name):
     """
     from ...tasks import email_tasks
 
-    try:
-        # One email per address per interval; Redis trouble just means no limit, as for every other counter.
-        client = extensions.redis_client
-        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
-        if client is not None and not client.set(
-            f"register_email:{fingerprint}", "1", nx=True, ex=REGISTER_EMAIL_INTERVAL_SECONDS
-        ):
-            return
-    except Exception:
-        current_app.logger.warning("registration email throttle unavailable; sending without it")
+    # One email per address per interval.
+    if not _first_in_interval("register_email", email):
+        return
     try:
         email_tasks.send_registration_email.delay(email, username, full_name)
     except Exception:
@@ -240,6 +251,9 @@ def login():
     password_ok = user.check_password(data["password"]) if user else User.burn_password_check(data["password"])
 
     if not password_ok:
+        # What was typed is kept only when it has the shape of a user name: the field is where a person who
+        # pasted their password in the wrong box (spaces, punctuation) would otherwise leave it in the audit log.
+        typed_name = data["username"] if looks_like_username(data["username"]) else "(not a user name)"
         # Audit failed attempts too — a trail that only records successes cannot
         # evidence a brute-force attempt. user_id is nullable, but entity_id is
         # NOT NULL, so an unknown username uses 0 as the "no such user" sentinel
@@ -250,7 +264,7 @@ def login():
             action="login_failed",
             entity_type="auth",
             entity_id=user.id if user else 0,
-            changes={"username": data["username"]},
+            changes={"username": typed_name},
             ip_address=request.remote_addr,
             user_agent=request.user_agent.string,
         )
@@ -270,7 +284,7 @@ def login():
                     action="login_locked",
                     entity_type="auth",
                     entity_id=user.id if user else 0,
-                    changes={"username": data["username"], "locked_seconds": newly_locked},
+                    changes={"username": typed_name, "locked_seconds": newly_locked},
                     ip_address=request.remote_addr,
                     user_agent=request.user_agent.string,
                 )
@@ -391,7 +405,7 @@ def logout():
     """
     # get_json returns the parsed value as-is for valid non-object JSON (e.g.
     # [] or "token"), so guard the type before calling .get() to avoid a 500.
-    body = request.get_json(silent=True) or {}
+    body = read_json(request) or {}
     if not isinstance(body, dict):
         return jsonify({"error": "Request body must be a JSON object"}), 400
     refresh_token = body.get("refresh_token")
@@ -492,8 +506,11 @@ def request_password_reset():
     data = load_body(EmailOnly)
     user = User.query.filter(db.func.lower(User.email) == data["email"]).first()
     # One task per request whatever the address, so the work does not differ between a registered
-    # address and any other. Id 0 is never a real user and the task does nothing for it.
-    _queue_account_email("send_password_reset_email", user.id if user and user.is_active else NO_ACCOUNT_ID)
+    # address and any other. Id 0 is never a real user and the task does nothing for it. Per address and
+    # interval the mail goes out once, known or not (the throttle keys on what was typed, so it reveals nothing):
+    # the per-client limit alone lets many clients fill one mailbox.
+    if _first_in_interval("reset_email", data["email"]):
+        _queue_account_email("send_password_reset_email", user.id if user and user.is_active else NO_ACCOUNT_ID)
     return jsonify({"message": "If that address has an account, a reset email is on its way"}), 202
 
 

@@ -71,3 +71,34 @@ def test_without_an_application_it_stops_with_a_message(tmp_path):
 
     assert result.returncode == 1
     assert "was not found" in result.stderr
+
+
+def test_the_master_database_credentials_do_not_reach_the_worker(tmp_path):
+    root = _application(tmp_path)
+    (root / "probe_env.py").write_text(
+        "import os\nprint('LEFT=' + ','.join(sorted(k for k in os.environ if k.startswith('DB_MASTER'))))\n"
+        "print('KEEP=' + os.environ.get('DATABASE_URL', ''))\n"
+    )
+    secret_file = tmp_path / "master-password"
+    secret_file.write_text("master-secret-value")
+    env = {
+        **os.environ,
+        "SKIP_INIT_DB": "true",
+        "ENV": "development",
+        "DB_MASTER_USER": "postgres",
+        "DB_MASTER_PASSWORD": "master-secret-value",
+        "DB_MASTER_PASSWORD_FILE": str(secret_file),
+        "DATABASE_URL": "postgresql://app@db/app",
+    }
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, str(root / "entrypoint_worker.py"), "probe_env"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "LEFT=\n" in result.stdout
+    assert "master-secret-value" not in result.stdout + result.stderr
+    assert "KEEP=postgresql://app@db/app" in result.stdout

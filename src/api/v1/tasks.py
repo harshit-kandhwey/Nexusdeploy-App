@@ -1,5 +1,6 @@
 from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
+from sqlalchemy import false
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
@@ -15,29 +16,50 @@ from ...services.storage_cleanup import remove_objects
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
-from ...utils.validation import ValidationError, resolve_entity, validate_status_transition
+from ...utils.validation import (
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    ValidationError,
+    parse_int,
+    read_json,
+    resolve_entity,
+    validate_status_transition,
+)
 from . import api_v1
 
+# One answer for an assignee that does not exist, is on another team, or is inactive: the caller learns nothing
+# about which user ids exist elsewhere.
+ASSIGNEE_REFUSED = "assignee_id must be an active member of the project's team"
+PARENT_REFUSED = "parent_task_id must be a task of the same project"
 
-def _check_assignee_team(assignee, project):
-    """A task can only be assigned to a member of its project's team: anyone else could not see it."""
-    if assignee.team_id is None or assignee.team_id != project.team_id:
-        raise ValidationError("assignee_id must belong to the project's team")
-    if not assignee.is_active:
-        raise ValidationError("assignee_id must be an active user")
+
+def _assignee_for(value, project):
+    """The user a task may be assigned to: an active member of its project's team (anyone else could not see it)."""
+    assignee = db.session.get(User, parse_int(value, "assignee_id"))
+    if assignee is None or assignee.team_id is None or assignee.team_id != project.team_id or not assignee.is_active:
+        raise ValidationError(ASSIGNEE_REFUSED)
+    return assignee
+
+
+def _parent_for(value, project):
+    """The task a subtask hangs under: one of the same project. A missing id and another project's read alike."""
+    parent = db.session.get(Task, parse_int(value, "parent_task_id"))
+    if parent is None or parent.project_id != project.id:
+        raise ValidationError(PARENT_REFUSED)
+    return parent
 
 
 def _check_parent_task(parent, task, project):
     """
     G4 subtasks are single-level by design: no nesting past one, so a parent-of-a-parent
     chain (and the cycle detection it would need) is out of scope. Also enforced: the parent
-    must be in the same project (mirrors _check_assignee_team's team-boundary reasoning), and
+    must be in the same project (mirrors _assignee_for's team-boundary reasoning), and
     a task cannot be its own parent.
     """
     if task is not None and parent.id == task.id:
         raise ValidationError("parent_task_id cannot be the task itself")
     if parent.project_id != project.id:
-        raise ValidationError("parent_task_id must belong to the same project")
+        raise ValidationError(PARENT_REFUSED)
     if parent.parent_task_id is not None:
         raise ValidationError("parent_task_id cannot itself be a subtask")
     if task is not None and task.subtasks:
@@ -134,11 +156,15 @@ def get_tasks():
     # The id filters are coerced with type=int: passing the raw string through
     # to the query sends a non-numeric value to an integer column, which
     # Postgres rejects with a DataError — a 500 for what is really a bad request.
-    if request.args.get("status"):
-        query = query.filter_by(status=request.args.get("status"))
+    # A value that is not one of the allowed ones matches nothing (an empty page, as before) without being sent
+    # to the database: a NUL byte in it is a driver error there.
+    status = request.args.get("status")
+    if status:
+        query = query.filter_by(status=status) if status in TASK_STATUSES else query.filter(false())
 
-    if request.args.get("priority"):
-        query = query.filter_by(priority=request.args.get("priority"))
+    priority = request.args.get("priority")
+    if priority:
+        query = query.filter_by(priority=priority) if priority in TASK_PRIORITIES else query.filter(false())
 
     if request.args.get("project_id"):
         project_id = request.args.get("project_id", type=int)
@@ -324,7 +350,7 @@ def create_task():
     user_id = user.id
 
     idempotency_key = request.headers.get("Idempotency-Key")
-    raw_body = request.get_json(silent=True) or {}
+    raw_body = read_json(request) or {}
     if idempotency_key:
         cached_status, cached_body = idempotency.begin(user_id, "POST /tasks", idempotency_key, raw_body)
         if cached_status is not None:
@@ -361,13 +387,12 @@ def _create_task(user, user_id):
 
     assignee_id = None
     if data.get("assignee_id") is not None:
-        assignee = resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
-        _check_assignee_team(assignee, project)
+        assignee = _assignee_for(data["assignee_id"], project)
         assignee_id = assignee.id
 
     parent_task_id = None
     if data.get("parent_task_id") is not None:
-        parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        parent = _parent_for(data["parent_task_id"], project)
         # Locked and re-read, as update_task does: a concurrent PUT that is turning this parent into a subtask
         # either finishes first (and the check below refuses) or waits for this commit. Unlocked, both pass and
         # the result is two levels of nesting.
@@ -480,12 +505,11 @@ def update_task(task_id):
     # cannot leave it half-updated.
     data = load_body(TaskUpdate, partial=True)
     if data.get("assignee_id") is not None:
-        assignee = resolve_entity(db.session, User, data["assignee_id"], "assignee_id")
-        _check_assignee_team(assignee, task.project)
+        assignee = _assignee_for(data["assignee_id"], task.project)
         data["assignee_id"] = assignee.id
 
     if data.get("parent_task_id") is not None:
-        parent = resolve_entity(db.session, Task, data["parent_task_id"], "parent_task_id")
+        parent = _parent_for(data["parent_task_id"], task.project)
         # Lock the parent and re-read it, so its parent_task_id is the committed value. Two requests
         # that make each other the parent then serialise (one waits, or the database aborts one), and
         # the single-level subtask rule holds rather than being checked against stale rows.
