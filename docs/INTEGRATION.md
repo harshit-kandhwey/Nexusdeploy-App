@@ -110,7 +110,8 @@ Numeric settings (`SMTP_PORT`, `CLAMAV_PORT`, the circuit-breaker, digest, reten
 | `GUNICORN_TIMEOUT` | No | `120` | api only: seconds a worker may spend on one request before it is killed. |
 | `GUNICORN_GRACEFUL_TIMEOUT` | No | `30` | api only: seconds workers get to finish in-flight requests after `SIGTERM`. Keep the orchestrator's termination grace period longer. |
 | `METRICS_PORT` | No | _(unset)_ | api only: serve `/metrics` on this internal port (1024 to 65535, not 5000) from the gunicorn master, and return `404` for `/metrics` on port 5000. Required in production: startup fails without it, so `/metrics` is never on the public port. |
-| `PROMETHEUS_MULTIPROC_DIR` | No | `<tmp>/nexusdeploy-prometheus` | api only: where gunicorn workers keep their metric files. Must be writable; wiped at gunicorn start. |
+| `METRICS_BIND` | No | `0.0.0.0` | api only: the address the internal `METRICS_PORT` listens on (an IP address; an invalid value stops startup). The default is every interface because a scraper reaches the port over the pod or task network. The metrics are unauthenticated: never publish, forward or route this port outside that network. Set it to the pod address, or `127.0.0.1` when the scraper shares the network namespace. |
+| `PROMETHEUS_MULTIPROC_DIR` | No | `<tmp>/nexusdeploy-prometheus` | api only: where gunicorn workers keep their metric files. Must be writable; only metric files are removed at gunicorn start. |
 | `ENABLE_SWAGGER` | No | `false` in production | Exposes `/apidocs` |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. An invalid value stops startup. |
 | `LOG_FORMAT` | No | `text` | `text` or `json`. With `json` every log record the api, worker and beat write, and gunicorn's own access and error lines, is one JSON object. Output that is not a log record stays plain text: the worker entrypoint's start-up messages, `init_db`'s progress banner and Celery's start-up banner, each printed once at start. An invalid value stops startup. |
@@ -168,7 +169,7 @@ The privileged connection defaults to `sslmode=require`, as it always did. A dat
 
 Secrets are read from environment variables, or from files: for each variable below, `<NAME>_FILE` may name a file whose contents are the value (Kubernetes Secret volume, Docker secret, Vault agent, a cloud secret sidecar). The file is read once at startup by every entrypoint (api, worker, beat, `init_db`, the one-shot tasks). Only trailing newlines are stripped. A missing, unreadable, empty or non-UTF-8 file stops startup, all problems reported at once and no value echoed; setting `<NAME>` and `<NAME>_FILE` to different values is also an error rather than a precedence rule (the same value is fine, because child processes inherit both).
 
-Resolved names: `SECRET_KEY`, `JWT_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `RATELIMIT_REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `DB_MASTER_PASSWORD`, `DB_APP_PASSWORD`, `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD`, `SMTP_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `WEBHOOK_SECRET`. No other `*_FILE` variable has any effect. Injecting them as plain environment variables still works everywhere.
+Resolved names: `SECRET_KEY`, `JWT_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `RATELIMIT_REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `DB_MASTER_PASSWORD`, `DB_APP_PASSWORD`, `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD`, `SMOKE_PASSWORD`, `SMTP_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `WEBHOOK_SECRET`. No other `*_FILE` variable has any effect. Injecting them as plain environment variables still works everywhere.
 
 ## 4. HTTP surface
 

@@ -190,6 +190,7 @@ def test_conf_serves_metrics_on_the_internal_port_from_the_master(monkeypatch, t
         _load_conf().when_ready(server=None)
 
     assert start.call_args.args == (9100,)
+    assert start.call_args.kwargs["addr"] == "0.0.0.0"  # the default: the scraper uses the pod network
 
 
 def test_conf_serves_nothing_extra_without_an_internal_port(monkeypatch, tmp_path):
@@ -208,3 +209,36 @@ def test_conf_rejects_an_invalid_internal_port(monkeypatch, tmp_path, raw):
 
     with pytest.raises(RuntimeError, match="METRICS_PORT"):
         _load_conf()
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.1.2.3", "::1"])
+def test_conf_binds_the_internal_port_to_the_configured_address(monkeypatch, tmp_path, address):
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
+    monkeypatch.setenv("METRICS_PORT", "9100")
+    monkeypatch.setenv("METRICS_BIND", address)
+
+    with patch("prometheus_client.start_http_server") as start:
+        _load_conf().when_ready(server=None)
+
+    assert start.call_args.kwargs["addr"] == address
+
+
+@pytest.mark.parametrize("raw", ["localhost", "10.1.2", "not-an-address", "0.0.0.0/0"])
+def test_conf_rejects_an_address_that_is_not_an_ip(monkeypatch, tmp_path, raw):
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
+    monkeypatch.setenv("METRICS_PORT", "9100")
+    monkeypatch.setenv("METRICS_BIND", raw)
+
+    with pytest.raises(RuntimeError, match="METRICS_BIND must be an IP address"):
+        _load_conf()
+
+
+def test_conf_reports_a_bad_port_and_a_bad_address_together(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
+    monkeypatch.setenv("METRICS_PORT", "80")
+    monkeypatch.setenv("METRICS_BIND", "nope")
+
+    with pytest.raises(RuntimeError) as raised:
+        _load_conf()
+
+    assert "METRICS_PORT" in str(raised.value) and "METRICS_BIND" in str(raised.value)

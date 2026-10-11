@@ -20,6 +20,7 @@ scrape would see one arbitrary worker's counters.
 """
 
 import importlib.util
+import ipaddress
 import os
 import re
 import sys
@@ -111,9 +112,29 @@ def read_metrics_port(environ):
     return port, None
 
 
+def read_metrics_bind(environ):
+    """
+    Return (address, error): the address the internal metrics port listens on.
+
+    The default is every interface, because the scraper reaches the port over the pod's or the task's network and
+    the metrics are unauthenticated: the port must never be published, forwarded or exposed by a load balancer.
+    METRICS_BIND narrows it (for example to the pod address, or 127.0.0.1 when the scraper shares the namespace).
+    """
+    raw = (environ.get("METRICS_BIND") or "").strip()
+    if not raw:
+        return "0.0.0.0", None  # nosec B104: see above, the port is internal by deployment, not by address
+    try:
+        ipaddress.ip_address(raw)
+    except ValueError:
+        return None, f"METRICS_BIND must be an IP address, got {raw!r}"
+    return raw, None
+
+
 _metrics_port, _metrics_error = read_metrics_port(os.environ)
-if _metrics_error:
-    raise RuntimeError(f"Invalid gunicorn settings:\n  - {_metrics_error}")
+_metrics_bind, _metrics_bind_error = read_metrics_bind(os.environ)
+_metrics_errors = [message for message in (_metrics_error, _metrics_bind_error) if message]
+if _metrics_errors:
+    raise RuntimeError("Invalid gunicorn settings:\n  - " + "\n  - ".join(_metrics_errors))
 
 
 # The files prometheus_client's multiprocess mode writes: counter_<pid>.db, histogram_<pid>.db,
@@ -181,7 +202,7 @@ def when_ready(server):
     registry = CollectorRegistry()
     multiprocess.MultiProcessCollector(registry)
     registry.register(_queue_collector())
-    start_http_server(_metrics_port, registry=registry)
+    start_http_server(_metrics_port, addr=_metrics_bind, registry=registry)
 
 
 def child_exit(server, worker):

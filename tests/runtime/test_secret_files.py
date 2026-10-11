@@ -147,7 +147,14 @@ def test_every_problem_is_reported_at_once(tmp_path):
 
 
 def test_the_list_names_every_secret_the_contract_documents():
-    for name in ("SECRET_KEY", "JWT_SECRET_KEY", "DATABASE_URL", "DB_MASTER_PASSWORD", "SEED_ADMIN_PASSWORD"):
+    for name in (
+        "SECRET_KEY",
+        "JWT_SECRET_KEY",
+        "DATABASE_URL",
+        "DB_MASTER_PASSWORD",
+        "SEED_ADMIN_PASSWORD",
+        "SMOKE_PASSWORD",
+    ):
         assert name in SECRET_VARIABLES
 
 
