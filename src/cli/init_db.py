@@ -317,11 +317,27 @@ def create_schema(app, migrations_url=None):
 
 
 def _is_local_database(uri):
-    """True for a database on this machine (or a file-based SQLite database)."""
+    """
+    True for a database on this machine: SQLite, a Unix socket, localhost or a loopback address. A URL with no
+    host part can still name a remote server through its query string (postgresql:///db?host=db.example.com), so
+    that host is the one that counts.
+    """
+    import ipaddress
+
     from sqlalchemy.engine import make_url
 
-    host = make_url(uri).host
-    return host in (None, "localhost", "127.0.0.1", "::1")
+    url = make_url(uri)
+    host = url.host or (url.query["host"] if "host" in url.query else None)
+    if isinstance(host, tuple):
+        host = host[0] if host else None
+    if not host:
+        return True
+    if host.startswith("/") or host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def seed_sample_data(app):
@@ -495,27 +511,51 @@ def _seed_sample_data(app):
 
 
 def ensure_probe_account(app):
-    """The smoke test's login account: a developer named by SMOKE_USER, with SMOKE_PASSWORD. Idempotent."""
-    username = (os.environ.get("SMOKE_USER") or "").strip()
+    """
+    The smoke test's login account: a developer named by SMOKE_USER, with SMOKE_PASSWORD. Idempotent.
+
+    Only an account that is the probe is ever touched: one with this username whose email or role is not the
+    probe's (SMOKE_USER=admin would otherwise reset the real admin's password and reactivate it) stops init_db
+    with an error. Looked up and created under the initialiser lock, so two initialisers do not both create it.
+    """
+    username = (os.environ.get("SMOKE_USER") or "").strip().lower()
     password = os.environ.get("SMOKE_PASSWORD") or ""
-    if not username:
+    if not username and not password:
         return
+    if not username:
+        raise RuntimeError("SMOKE_PASSWORD is set but SMOKE_USER is not: the probe account needs both")
     if not password:
         raise RuntimeError("SMOKE_USER is set but SMOKE_PASSWORD is not: the probe account needs both")
+
+    from sqlalchemy.exc import IntegrityError
 
     from ..extensions import db
     from ..models.user import User
 
-    with app.app_context():
+    probe_email = f"{username}@probe.invalid"
+
+    def adopt_or_create():
         probe = User.query.filter_by(username=username).first()
         if probe is None:
-            probe = User(
-                email=f"{username}@probe.invalid", username=username, full_name="Smoke probe", role="developer"
-            )
+            probe = User(email=probe_email, username=username, full_name="Smoke probe", role="developer")
             db.session.add(probe)
+        elif probe.email != probe_email or probe.role != "developer":
+            raise RuntimeError(
+                f'SMOKE_USER "{username}" names an existing account that is not the probe account (the probe is a '
+                f"developer with the email {probe_email}); choose another SMOKE_USER. Nothing was changed."
+            )
         probe.is_active = True
         probe.set_password(password)
         db.session.commit()
+
+    with app.app_context():
+        with _init_lock(db):
+            try:
+                adopt_or_create()
+            except IntegrityError:
+                # Defence in depth, as in seed_sample_data: another process created it first; take it over.
+                db.session.rollback()
+                adopt_or_create()
 
 
 def init_database():

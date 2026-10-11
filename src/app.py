@@ -271,10 +271,19 @@ def create_app(config_name):
         # A token in a query string is kept in browser history and proxy logs; a fragment is not sent to servers.
         for setting in ("PASSWORD_RESET_URL", "EMAIL_VERIFICATION_URL"):
             template = app.config.get(setting) or ""
-            if "{token}" in template and "#" not in template:
-                adapter_errors.append(
-                    f"{setting} must put {{token}} in the URL fragment (after #), not the query string"
-                )
+            if not template:
+                continue
+            if "{token}" in template:
+                before_fragment, has_fragment, _ = template.partition("#")
+                if not has_fragment or "{token}" in before_fragment:
+                    adapter_errors.append(
+                        f"{setting} must put {{token}} in the URL fragment (after #), not the path or query string"
+                    )
+            # The link carries a credential: https, or plain http only to a private or loopback host.
+            if not template.startswith("https://") and not (
+                template.startswith("http://") and plain_http_allowed(template)
+            ):
+                adapter_errors.append(f"{setting} must be an https URL (http only to a private or loopback host)")
         # An unsigned webhook can be forged by anyone who learns the URL.
         if app.config.get("WEBHOOK_URL") and not app.config.get("WEBHOOK_SECRET"):
             adapter_errors.append("WEBHOOK_SECRET is required in production when WEBHOOK_URL is set")
@@ -576,8 +585,10 @@ def create_app(config_name):
 
     @app.errorhandler(405)
     def method_not_allowed(error):
-        # Routing answers 405 before any view runs; without this the body is Flask's HTML page.
-        return jsonify({"error": "Method not allowed"}), 405
+        # Routing answers 405 before any view runs; without this the body is Flask's HTML page. RFC 9110 requires
+        # the Allow header on a 405, and the default response is the only thing that sets it.
+        allow = {"Allow": ", ".join(sorted(error.valid_methods))} if getattr(error, "valid_methods", None) else {}
+        return jsonify({"error": "Method not allowed"}), 405, allow
 
     @app.errorhandler(500)
     def internal_error(error):

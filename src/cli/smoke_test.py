@@ -77,11 +77,14 @@ def _post_json(target, path, payload):
 
 def main():
     target = os.environ.get("SMOKE_TEST_TARGET_URL")
-    probe_user = os.environ.get("SMOKE_USER") or "smoke-probe"
+    probe_user = (os.environ.get("SMOKE_USER") or "").strip()
     probe_password = os.environ.get("SMOKE_PASSWORD")
 
     if not target:
         print("SMOKE_TEST_TARGET_URL not set — nothing to check")
+        return 1
+    if not probe_user:
+        print("SMOKE_USER not set — the probe account is required (init_db creates it from the same variable)")
         return 1
     if not probe_password:
         print("SMOKE_PASSWORD not set — the probe account is required; the seed admin is never used here")

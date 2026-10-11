@@ -111,6 +111,14 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- An API key with no expiry (made by an instance from before keys expired, during a rolling deploy) now expires `API_KEY_DEFAULT_DAYS` after it was created instead of never; only usable keys count towards the per-user cap (a key a password change already ended no longer blocks a new one); and `expires_in_days` is in the OpenAPI schema of `POST /api-keys`.
+
+- Production now refuses an account-link template (`PASSWORD_RESET_URL`, `EMAIL_VERIFICATION_URL`) that has `{token}` anywhere before the `#` (a template with the token in the query string and any fragment used to pass), and one that is not `https` (plain `http` only to localhost, a loopback or a private address).
+
+- The smoke-test probe account is only ever the probe: `init_db` stops, changing nothing, if `SMOKE_USER` names an existing account that is not the probe (it used to reset the password of, and reactivate, any such account, `admin` included). The account is looked up and created under the initialiser lock, `SMOKE_USER` is required by `init_db` and the smoke test alike (the smoke test no longer guesses `smoke-probe`), and a database URL with no host part but `?host=<remote>` is no longer treated as local for the default-seed rule.
+
+- A `405 Method not allowed` now carries the `Allow` header naming the methods the route accepts (it was dropped when the JSON error body replaced Flask's page).
+
 - A wide set of defects found during the initial full-repo review: trusted-proxy handling, health-check semantics, migrations moved out of worker start, placeholder-secret rejection, request-ID propagation, a last-admin lockout guard, constant-time login, refresh-token rotation, and more.
 
 - A `User-Agent` longer than 255 characters no longer fails a login or registration with a 500 on PostgreSQL (and loses the audit row of a failed attempt): the audit log keeps the first 255 characters.

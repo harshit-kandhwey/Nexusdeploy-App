@@ -102,6 +102,11 @@ class S3StorageBackend(StorageBackend):
         self._call(lambda: self._client.delete_object(Bucket=self._bucket, Key=key))
 
     def exists(self, key):
+        """
+        Whether key has an object. The credentials need s3:ListBucket on the bucket: without it S3 answers a HEAD
+        for a missing key with 403, not 404, and this raises StorageError instead of returning False.
+        """
+
         def head():
             try:
                 self._client.head_object(Bucket=self._bucket, Key=key)

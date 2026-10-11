@@ -9,7 +9,7 @@ import hashlib
 
 
 def compute_etag(entity):
-    """A weak ETag that changes whenever entity's row does (id + updated_at)."""
+    """A strong ETag that changes whenever entity's row does (id + updated_at)."""
     raw = f"{entity.id}:{entity.updated_at.isoformat()}"
     return '"' + hashlib.sha256(raw.encode()).hexdigest()[:16] + '"'
 

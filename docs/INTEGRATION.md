@@ -54,7 +54,7 @@ The app refuses to start and logs every missing variable at once.
 | --- | --- | --- |
 | `ENV` | No | `production` \| `development` \| `testing`. Unset or blank means **production** in every entrypoint (API, worker, `init_db`), so a deploy that forgot it fails closed and never seeds default credentials. Any other value is an error. Local development sets `ENV=development` explicitly. |
 | `DATABASE_URL` | May embed credentials | SQLAlchemy URL, e.g. `postgresql://user:pass@host:5432/db` |
-| `SECRET_KEY` | Secret | Flask secret. At least 32 characters of random data (for example `openssl rand -hex 32`). In production, startup fails if it is unset, shorter than 32 characters, a placeholder (contains `change-me`, `changeme`, `do-not-use`, `not-used-anywhere`, `your-secret` or `example`), or too predictable: fewer than 12 distinct characters, or a shorter block repeated (`aaaa…`, `abcabc…`). |
+| `SECRET_KEY` | Secret | Flask secret. It signs the password-reset and email-verification links, not the JWTs, so changing it only makes links already sent stop working (sessions are untouched; `JWT_SECRET_KEY` signs those). At least 32 characters of random data (for example `openssl rand -hex 32`). In production, startup fails if it is unset, shorter than 32 characters, a placeholder (contains `change-me`, `changeme`, `do-not-use`, `not-used-anywhere`, `your-secret` or `example`), or too predictable: fewer than 12 distinct characters, or a shorter block repeated (`aaaa…`, `abcabc…`). |
 | `JWT_SECRET_KEY` | Secret | JWT signing key, HS256. In production it is **required**, must pass the same checks, and must **differ** from `SECRET_KEY`; there is no fallback to `SECRET_KEY` there (development and test configs still fall back). Every violation is reported in one startup error, naming the variable and never the value. |
 | `JWT_SECRET_KEY_ID` | No (default `primary`) | The `kid` embedded in every token this instance signs. Part of key rotation — see below. |
 | `JWT_RETIRED_SIGNING_KEYS` | Secret, optional | `kid=secret,kid=secret` pairs still accepted to verify an already-issued token, never used to sign a new one. Part of key rotation — see below. |
@@ -70,7 +70,7 @@ Startup also refuses these production settings, all reported together with the m
 - `STORAGE_BACKEND=s3` without an explicit `STORAGE_S3_BUCKET` (or the deprecated `S3_BUCKET`): there is no default bucket name in production.
 - A `SECRET_KEY` or `JWT_SECRET_KEY` that is too predictable (see their rows).
 - `SMTP_USER` set while `SMTP_USE_TLS` is off (the password would be sent in clear).
-- A `PASSWORD_RESET_URL` or `EMAIL_VERIFICATION_URL` template that puts `{token}` before the `#` (the token must be in the URL fragment).
+- A `PASSWORD_RESET_URL` or `EMAIL_VERIFICATION_URL` template that puts `{token}` anywhere before the `#` (the token must be in the URL fragment only), or that is not `https` (plain `http` is accepted only to `localhost`, a loopback or a private address).
 
 ### Common
 
@@ -125,7 +125,7 @@ Numeric settings (`SMTP_PORT`, `CLAMAV_PORT`, the circuit-breaker, digest, reten
 | `HEALTH_RATE_LIMIT`, `HEALTH_CACHE_SECONDS` | No | `60 per minute`, `5` | api only: `/health` is limited per client address (a limiter string such as `120 per minute`; over it is `429`) and its answer is reused for this many seconds per process (`0` turns the reuse off). A probe or monitor polling every few seconds is far below both; `/live`, `/ready` and `/metrics` are not limited. |
 | `ATTACHMENT_QUOTA_BYTES`, `ATTACHMENT_UPLOADS_PER_HOUR` | No | `1073741824` (1 GiB), `60` | api only: the most storage one user's attachments may add up to (the next upload is `413`; deleting an attachment frees the space, and uploads in flight at the same moment can overshoot it slightly), and how many uploads one user may make an hour (`429`). |
 | `STORAGE_S3_SSE`, `STORAGE_S3_KMS_KEY_ID` | No | _(unset)_ | `s3` backend only: send a server-side-encryption header on every upload (`AES256`, `aws:kms` or `aws:kms:dsse`; any other value stops startup), and the KMS key id for the `aws:kms` modes. Leave unset for an S3-compatible service that refuses the header; AWS encrypts new objects by default anyway. |
-| `STORAGE_S3_REGION`, `STORAGE_S3_BUCKET` | No (the bucket is required in production) | `us-east-1`, `nexusdeploy-attachments` outside production; no bucket default in production | `s3` backend only. **Deprecated aliases** `AWS_REGION`, `S3_BUCKET` are read as a fallback when the `STORAGE_S3_*` name is unset, kept for one release; the `STORAGE_S3_*` name wins when both are set. |
+| `STORAGE_S3_REGION`, `STORAGE_S3_BUCKET` | No (the bucket is required in production) | `us-east-1`, `nexusdeploy-attachments` outside production; no bucket default in production | `s3` backend only. **Deprecated aliases** `AWS_REGION`, `S3_BUCKET` are read as a fallback when the `STORAGE_S3_*` name is unset, kept for one release; the `STORAGE_S3_*` name wins when both are set. The credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket; without `ListBucket` S3 answers a request for a missing key with `403`, so the existence check fails instead of returning false. |
 | `EMAIL_BACKEND` | No | `console` | Selects the email adapter (`src/adapters/email/`): `console` (logs instead of sending) or `smtp`. Validated at startup; an unknown value fails fast. Used by the notification service (F2) for task-assignment and comment emails. In production `console` is refused at startup (it logs email content). |
 | `EMAIL_FROM_ADDR` | No | `no-reply@nexusdeploy.local` | `smtp` backend only: the `From` address. |
 | `SMTP_HOST`, `SMTP_PORT` | No | `localhost`, `25` | `smtp` backend only. |
@@ -159,7 +159,7 @@ The storage, email and scan adapters (X2, F1, F2) are startup-validated and cove
 | `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_DEV_PASSWORD` | Secret | **Required** to seed any non-`development` environment. Seeding fails closed without them. Without them, `ENV=development` uses public defaults only on a local database (localhost, 127.0.0.1, ::1, SQLite) or when `ALLOW_DEFAULT_SEED=true`. |
 | `SKIP_INIT_DB` | No | `true` makes the worker entrypoint skip initialisation. |
 | `ALLOW_DEFAULT_SEED` | No | `true` allows the public default seed passwords on a non-local database in `ENV=development` (throwaway environments only). |
-| `SMOKE_USER`, `SMOKE_PASSWORD` | No, Secret | The smoke-test probe account. `init_db` creates or updates it as a developer when set; both are needed together. |
+| `SMOKE_USER`, `SMOKE_PASSWORD` | No, Secret | The smoke-test probe account. `init_db` creates or updates it as a developer (email `<SMOKE_USER>@probe.invalid`, user name lowercased) when set; both are needed together, on the `init_db` task and on the smoke test. If an account with that user name exists and is not the probe (another email or role, for example `admin`), `init_db` stops and changes nothing. |
 | `SEED_DEMO_PASSWORD` | Secret | Shared password for `seed_demo` (`--password` also works, but a flag can land in shell history). |
 
 The privileged connection defaults to `sslmode=require`, as it always did. A database without TLS (typical local development) needs `DB_SSLMODE=disable` with `ENV=development`: without it `init_db` stops with `server does not support SSL, but SSL was required`. With `ENV=production` (or `ENV` unset) `disable` and `allow` are refused outright: give the database TLS. This setting only affects that connection; the app's own connection uses whatever `DATABASE_URL` says.
@@ -327,8 +327,8 @@ Run to completion, then exit. Override the container command:
 **`-m src.smoke_test`**
 
 - Inputs: `SMOKE_TEST_TARGET_URL` (base URL of the API to check; `https` unless the host is loopback or private), and `SMOKE_USER` and `SMOKE_PASSWORD` for a dedicated probe account. The seed admin is never used. Redirects are not followed, so the password is never re-sent to another host. `init_db` creates or updates the probe account (a developer) from the same two variables, so set them on the `init_db` task too.
-- Checks, in order, with a 5 s timeout per request: `GET /health` must return 200; `POST /api/v1/auth/login` as `admin` must return 200 with an `access_token`.
-- Exit `0` if both pass. Exit `1` if either input is unset, `/health` is not 200, the login fails, or the request errors or times out.
+- Checks, in order, with a 5 s timeout per request: `GET /health` must return 200; `POST /api/v1/auth/login` as `SMOKE_USER` (with `SMOKE_PASSWORD`) must return 200 with an `access_token`.
+- Exit `0` if both pass. Exit `1` if `SMOKE_TEST_TARGET_URL`, `SMOKE_USER` or `SMOKE_PASSWORD` is unset, `/health` is not 200, the login fails, or the request errors or times out.
 - Side effect: each successful login writes one `login` row to `audit_logs`, even though the module's own docstring calls the login read-only.
 
 **`-m src.queue_depth_check`**
@@ -416,12 +416,12 @@ Every token this app issues carries a `kid` header naming the key that signed it
 
 ## 8. Security expectations of the platform
 
-- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `SECRET_KEY` invalidates all sessions; rotating `JWT_SECRET_KEY` does not have to — see "JWT signing-key rotation" above (§7).
+- Provide `SECRET_KEY`/`JWT_SECRET_KEY` from a secret store, unique per environment. Rotating `JWT_SECRET_KEY` signs out every session unless the old key is kept in `JWT_RETIRED_SIGNING_KEYS` for the rotation window — see "JWT signing-key rotation" above (§7).
 - Give the app the **least-privilege** DB role (`DB_APP_USER`); keep master credentials out of long-running pods.
 - Restrict network access: only the ingress reaches `api:5000`; only app pods reach Postgres and Redis. Redis must require AUTH/TLS outside a trusted network (use `rediss://`).
 - **Keep `/metrics` off the public internet.** It is unauthenticated. Either restrict it with a network policy or proxy rule on port 5000, or set `METRICS_PORT` (for example `9100`): the gunicorn master then serves the aggregated metrics on that port only, and `/metrics` on port 5000 returns `404`. The port must be 1024 to 65535 and not 5000, and must be exposed and scraped by your monitoring. Default unset, so existing scrapers of port 5000 keep working.
 - Leave `ENABLE_SWAGGER` off in production unless deliberately exposed.
-- A holder revokes their own API keys (`DELETE /api-keys/{id}`) when a key is no longer needed. A key expires after `API_KEY_DEFAULT_DAYS` (default 90; ask for less with `expires_in_days`, at most `API_KEY_MAX_DAYS`, default 365) and stops working when its owner changes their password or is deactivated. A user may hold `API_KEY_MAX_ACTIVE` (default 10) active keys at once. `last_used_at` is refreshed at most once every 5 minutes, so it can be up to 5 minutes behind. Nothing rotates a key for you: issue a new one before the old one expires.
+- A holder revokes their own API keys (`DELETE /api-keys/{id}`) when a key is no longer needed. A key expires after `API_KEY_DEFAULT_DAYS` (default 90; ask for less with `expires_in_days`, at most `API_KEY_MAX_DAYS`, default 365) and stops working when its owner changes their password or is deactivated. A user may hold `API_KEY_MAX_ACTIVE` (default 10) usable keys at once (a revoked key, an expired one, and one a password change or deactivation has already ended do not count). A key written before keys expired, with no expiry, lives `API_KEY_DEFAULT_DAYS` from its creation. `last_used_at` is refreshed at most once every 5 minutes, so it can be up to 5 minutes behind. Nothing rotates a key for you: issue a new one before the old one expires.
 
 ## 9. Compatibility and change policy
 

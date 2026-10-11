@@ -33,9 +33,19 @@ def hash_key(plaintext):
     return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
+def _expiry(key):
+    """
+    When the key stops working. A key with no expiry was written by an instance from before keys expired; it
+    gets the default life counted from its creation, so it does not live forever.
+    """
+    if key.expires_at is not None:
+        return key.expires_at
+    return key.created_at + timedelta(days=current_app.config["API_KEY_DEFAULT_DAYS"])
+
+
 def _usable(key):
     """Not expired, and made since the owner's token_version last moved (a password change or deactivation)."""
-    if key.expires_at is not None and key.expires_at <= utcnow():
+    if _expiry(key) <= utcnow():
         return False
     return key.user is not None and key.owner_token_version == key.user.token_version
 
@@ -68,9 +78,6 @@ def _stamp_is_due(key):
 
 
 def active_key_count(user_id):
-    """Keys the user could still authenticate with: not revoked and not expired (no expiry counts as live)."""
-    return (
-        ApiKey.query.filter(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None))
-        .filter(db.or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > utcnow()))
-        .count()
-    )
+    """Keys the user could still authenticate with: the ones resolve_api_key would accept (see _usable)."""
+    keys = ApiKey.query.filter(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None)).all()
+    return sum(1 for key in keys if _usable(key))

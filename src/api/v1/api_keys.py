@@ -41,9 +41,14 @@ def create_api_key():
             scope:
               type: string
               enum: [read]
+            expires_in_days:
+              type: integer
+              description: Days the key lives, 1 to API_KEY_MAX_DAYS (365); the default is API_KEY_DEFAULT_DAYS (90).
     responses:
       201:
         description: The key was created; "key" is shown only in this response
+      400:
+        description: expires_in_days is out of range
       409:
         description: The caller already holds the maximum number of active keys
     """

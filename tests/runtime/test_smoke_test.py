@@ -107,3 +107,13 @@ def test_redirects_are_not_followed():
     handler = smoke_test._NoRedirect()
     request = urllib.request.Request("http://10.0.0.1:5000/api/v1/auth/login", data=b"{}")
     assert handler.redirect_request(request, None, 307, "Temporary Redirect", {}, "http://evil.example/") is None
+
+
+def test_main_fails_without_a_probe_user_instead_of_guessing_one(monkeypatch):
+    """It used to default to "smoke-probe" while init_db created nothing unless SMOKE_USER was set."""
+    monkeypatch.setenv("SMOKE_TEST_TARGET_URL", "http://10.0.0.1:5000")
+    monkeypatch.delenv("SMOKE_USER", raising=False)
+    monkeypatch.setenv("SMOKE_PASSWORD", "probe-password")
+    with patch.object(smoke_test, "_OPENER") as opener:
+        assert smoke_test.main() == 1
+    opener.open.assert_not_called()

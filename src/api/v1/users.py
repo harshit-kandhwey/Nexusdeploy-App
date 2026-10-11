@@ -333,10 +333,8 @@ def export_user_data(user_id):
     responses:
       200:
         description: The user's own data across every resource that references them
-      403:
-        description: Not this user and not an admin
       404:
-        description: User not found
+        description: User not found, or not this user and not an admin (the same answer, so ids cannot be probed)
     """
     current_user, error_response = get_current_user_or_401()
     if error_response:
@@ -388,10 +386,8 @@ def erase_user(user_id):
     responses:
       200:
         description: User erased (or already was)
-      403:
-        description: Not this user and not an admin
       404:
-        description: User not found
+        description: User not found, or not this user and not an admin (the same answer, so ids cannot be probed)
       409:
         description: Erasing would leave no active admin
     """
