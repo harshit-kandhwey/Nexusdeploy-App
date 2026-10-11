@@ -1,0 +1,13 @@
+# INPUT for requirements-dev.txt (the hash-locked lock for tests and CI; never installed in an image).
+# -c keeps every shared package at the version the runtime lock chose.
+# Regenerate: see CONTRIBUTING.md, "Dependencies".
+-c requirements.txt
+-r requirements.in
+
+# Testing
+pytest==9.1.1
+pytest-cov==7.1.0
+
+# CI-only contract fuzzing (G7): fuzzes the live app against its own Flasgger-generated
+# OpenAPI spec. Never imported by the app itself.
+schemathesis==4.28.0

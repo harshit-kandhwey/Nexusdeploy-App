@@ -50,3 +50,17 @@ Dockerfile.*
 .github/
 .claude/
 CLAUDE.md
+
+# Documentation, helper scripts, load tests and any local audit or planning folders are not
+# runtime files; a local build would otherwise copy the git-ignored ones (docs/TODO.md,
+# security-audit/) into the image. The image needs only src/, migrations/, gunicorn.conf.py,
+# entrypoint_worker.py, healthcheck.py and requirements.txt (the lock the builder installs).
+docs/
+scripts/
+loadtest/
+security-audit/
+*.md
+
+# Dependency inputs and the dev lock: the builder installs requirements.txt only.
+requirements*.in
+requirements-dev.txt

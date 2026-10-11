@@ -9,9 +9,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# requirements.txt is the hash-locked lock generated from requirements.in (see CONTRIBUTING.md):
+# --require-hashes refuses any package or file that is not in it.
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir --target=/opt/deps -r requirements.txt
+    && pip install --no-cache-dir --require-hashes --target=/opt/deps -r requirements.txt
 
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────

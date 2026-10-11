@@ -128,7 +128,7 @@ Infra repos consume this repo only as container images and the documented contra
 Requires Python 3.13 (the version the images and CI use), PostgreSQL (or SQLite for a quick look) and Redis.
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 
 # Redis on localhost:6379 is required (rate limiting, JWT revocation, cache, Celery).
 export ENV=development

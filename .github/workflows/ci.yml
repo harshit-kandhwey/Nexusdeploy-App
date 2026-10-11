@@ -47,7 +47,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-      - run: pip install flake8 black isort bandit pip-audit
+      - run: pip install flake8==7.3.0 black==26.3.1 isort==8.0.1 bandit==1.9.4 pip-audit==2.10.1
       - run: black --check .
       - run: isort --check .
       - run: flake8 . --max-line-length=120 --exclude=migrations/
@@ -128,7 +128,7 @@ jobs:
           done
           echo "MinIO did not become healthy in time" >&2
           exit 1
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
       - name: Run tests with coverage
         env:
           # TEST_DATABASE_URL, not DATABASE_URL: TestingConfig ignores DATABASE_URL by design,
@@ -187,7 +187,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
       - name: Generate this run's test credentials
         # Random per job, masked in the log and kept in the job's environment only; nothing secret is committed.
         # (The Postgres service keeps a literal password: a `services:` entry starts before any step can
