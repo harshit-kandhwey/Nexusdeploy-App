@@ -1,6 +1,7 @@
 from flask import current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 from sqlalchemy import false
+from sqlalchemy.exc import InvalidRequestError
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
@@ -491,11 +492,18 @@ def update_task(task_id):
         return error_response
 
     user_id = user.id
-    # Row lock before the If-Match check: a concurrent PUT cannot pass the same check and then
-    # overwrite this one's write. Released at commit.
-    task = db.first_or_404(db.select(Task).where(Task.id == task_id).with_for_update())
+    # Read without a lock first and answer an outsider before locking anything: a caller outside the
+    # team must not hold the row for the length of their request while a team member's PUT waits.
+    task = db.get_or_404(Task, task_id)
 
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
+        return not_found()
+
+    # Row lock before the If-Match check, re-reading the row so the check sees the committed state: a
+    # concurrent PUT cannot pass the same check and then overwrite this one's write. Released at commit.
+    try:
+        db.session.refresh(task, with_for_update=True)
+    except InvalidRequestError:  # deleted since the read above
         return not_found()
 
     if if_match_mismatch(request, task):

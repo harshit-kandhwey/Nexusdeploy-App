@@ -54,18 +54,17 @@ def _run(app, jobs):
 def test_two_tasks_made_each_others_parent_at_once_leave_one_winner_and_one_409(app, two_tasks, auth_headers):
     _, first, second = two_tasks
     meet = threading.Barrier(2)
-    original = tasks_module.resolve_entity
+    original = tasks_module._parent_for
 
     def meet_once_the_own_row_is_locked(*args, **kwargs):
         found = original(*args, **kwargs)
-        if args[1] is Task:
-            try:
-                meet.wait(timeout=5)  # both hold their own task's lock; each now wants the other's
-            except threading.BrokenBarrierError:
-                pass
+        try:
+            meet.wait(timeout=5)  # both hold their own task's lock; each now wants the other's
+        except threading.BrokenBarrierError:
+            pass
         return found
 
-    with patch.object(tasks_module, "resolve_entity", meet_once_the_own_row_is_locked):
+    with patch.object(tasks_module, "_parent_for", meet_once_the_own_row_is_locked):
         results = _run(
             app,
             [
@@ -88,11 +87,11 @@ def test_a_subtask_cannot_be_created_under_a_task_that_is_becoming_a_subtask(app
     project_id, first, second = two_tasks
     holding = threading.Event()
     release = threading.Event()
-    original = tasks_module.resolve_entity
+    original = tasks_module._parent_for
 
     def hold_after_locking_own_row(*args, **kwargs):
         found = original(*args, **kwargs)
-        if args[1] is Task and not holding.is_set():
+        if not holding.is_set():
             holding.set()
             release.wait(timeout=10)  # A holds the lock on `first` until B has reached its own check
         return found
@@ -115,7 +114,7 @@ def test_a_subtask_cannot_be_created_under_a_task_that_is_becoming_a_subtask(app
         release.set()
         return response
 
-    with patch.object(tasks_module, "resolve_entity", hold_after_locking_own_row):
+    with patch.object(tasks_module, "_parent_for", hold_after_locking_own_row):
         outcome = _run(app, [("a", a), ("b", b)])
 
     assert outcome["a"].status_code == 200, outcome["a"].get_json()

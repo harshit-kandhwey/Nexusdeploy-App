@@ -1,5 +1,6 @@
 from flask import jsonify, request
 from flask_jwt_extended import jwt_required
+from sqlalchemy.exc import InvalidRequestError
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
@@ -256,12 +257,20 @@ def update_project(project_id):
     if error_response:
         return error_response
 
-    # Row lock taken before the If-Match check, so a concurrent PUT cannot pass the same check
-    # and then overwrite this one's write (lost update). Released at commit.
-    project = db.first_or_404(db.select(Project).where(Project.id == project_id).with_for_update())
+    # Read without a lock first and answer an outsider before locking anything: a caller outside the
+    # team must not hold the row for the length of their request while a team member's PUT waits.
+    project = db.get_or_404(Project, project_id)
 
     # Admins can update any project; managers only their team's projects
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
+        return not_found()
+
+    # Row lock taken before the If-Match check, re-reading the row so the check sees the committed
+    # state: a concurrent PUT cannot pass the same check and then overwrite this one's write (lost
+    # update). Released at commit.
+    try:
+        db.session.refresh(project, with_for_update=True)
+    except InvalidRequestError:  # deleted since the read above
         return not_found()
 
     if if_match_mismatch(request, project):
