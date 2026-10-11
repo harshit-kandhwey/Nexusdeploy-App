@@ -4,10 +4,11 @@
 
 ```bash
 pip install -r requirements-dev.txt
+cp .env.example .env          # git-ignored; the compose file reads its secrets from it
 docker compose up -d          # postgres + redis + api + worker + beat + redis-commander
 ```
 
-API: http://localhost:5000, Swagger UI: http://localhost:5000/apidocs. Copy `.env.example` to `.env` for running outside Docker.
+API: http://localhost:5000, Swagger UI: http://localhost:5000/apidocs. The stack's ports are bound to `127.0.0.1` only. The same `.env` serves running outside Docker.
 
 ## Pre-commit hooks
 

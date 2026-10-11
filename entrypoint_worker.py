@@ -8,9 +8,24 @@ import os
 import subprocess
 import sys
 
+
 # Run as a script (/entrypoint_worker.py), Python puts the script's directory first on sys.path, not the
-# working directory (/app), so `src` would not be found.
-sys.path.insert(0, os.getcwd())
+# working directory (/app), so `src` would not be found. The application directory is resolved here, from the
+# script's own location and the image's /app, never from the working directory: a `src` package planted in
+# whatever directory the process happens to start in must not shadow the real one.
+def _application_directory():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for candidate in (here, "/app"):
+        if os.path.isfile(os.path.join(candidate, "src", "__init__.py")):
+            return candidate
+    print(f"The application (src/) was not found beside {here} or in /app", file=sys.stderr)
+    sys.exit(1)
+
+
+APP_DIR = _application_directory()
+sys.path.insert(0, APP_DIR)
+# Every later `python -m ...` (init_db, celery) puts the working directory first on its path as well.
+os.chdir(APP_DIR)
 
 from src.config import environment_name  # noqa: E402
 

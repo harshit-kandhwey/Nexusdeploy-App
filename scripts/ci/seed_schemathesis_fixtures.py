@@ -7,11 +7,15 @@ CI database. This mirrors what tests/conftest.py's own `app` fixture already doe
 pytest suite (create_app("testing") + db.create_all()) against the same TEST_DATABASE_URL, not
 a second schema-creation path.
 
-Never imported by the app or the test suite; run only from .github/workflows/ci.yml.
+Never imported by the app or the test suite; run only from .github/workflows/ci.yml. ``--remove`` deletes the user again
+(the job runs it at the end, so the credential has no life beyond the run).
 """
 
 import os
+import secrets
 import sys
+
+from sqlalchemy.exc import IntegrityError
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -24,10 +28,34 @@ USERNAME = "schemathesis-fuzzer"
 EMAIL = "schemathesis-fuzzer@example.com"
 
 
-def main():
-    password = os.environ["SCHEMATHESIS_FUZZ_PASSWORD"]
+def remove(app):
+    with app.app_context():
+        user = User.query.filter_by(username=USERNAME).first()
+        if user is None:
+            print("no fuzz user to remove")
+            return
+        try:
+            db.session.delete(user)
+            db.session.commit()
+            print(f"removed {USERNAME}")
+        except IntegrityError:
+            # The fuzzer's own requests left rows that refer to the user. Disable it and replace its password with
+            # one nobody knows, which ends the credential's life just the same.
+            db.session.rollback()
+            user = User.query.filter_by(username=USERNAME).first()
+            user.is_active = False
+            user.set_password(secrets.token_hex(32))
+            db.session.commit()
+            print(f"{USERNAME} is referenced by other rows: disabled it and replaced its password")
 
+
+def main(argv):
     app = create_app("testing")
+    if "--remove" in argv:
+        remove(app)
+        return
+
+    password = os.environ["SCHEMATHESIS_FUZZ_PASSWORD"]
     with app.app_context():
         db.create_all()
 
@@ -47,4 +75,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

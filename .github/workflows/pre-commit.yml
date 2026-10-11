@@ -78,7 +78,8 @@ jobs:
           for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
             git log -1 --format=%B "$sha" > "$RUNNER_TEMP/msg.txt"
             if ! pre-commit run conventional-pre-commit --hook-stage commit-msg --commit-msg-filename "$RUNNER_TEMP/msg.txt"; then
-              echo "::error::Commit $sha does not follow Conventional Commits: $(git log -1 --format=%s "$sha")"
+              # The sha only: a subject is author-controlled and could carry a workflow command ("::...").
+              echo "::error::Commit $sha does not follow Conventional Commits"
               status=1
             fi
           done

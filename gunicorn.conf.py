@@ -21,6 +21,8 @@ scrape would see one arbitrary worker's counters.
 
 import importlib.util
 import os
+import re
+import sys
 import tempfile
 
 _SETTINGS = (
@@ -114,12 +116,38 @@ if _metrics_error:
     raise RuntimeError(f"Invalid gunicorn settings:\n  - {_metrics_error}")
 
 
+# The files prometheus_client's multiprocess mode writes: counter_<pid>.db, histogram_<pid>.db,
+# summary_<pid>.db and gauge_<mode>_<pid>.db. Nothing else is ever deleted.
+_METRIC_FILE = re.compile(r"^(counter|histogram|summary|gauge_[a-z]+)_\d+\.db$")
+
+
+def stale_metric_files(directory):
+    """The files in ``directory`` that are metric files left by an earlier run."""
+    return [name for name in os.listdir(directory) if _METRIC_FILE.match(name)]
+
+
 def on_starting(server):
-    """Start with an empty metrics directory: files left by a previous run in this container are stale."""
+    """
+    Start with no metric files: the ones left by a previous run in this container are stale.
+
+    Only files with the names the metrics library writes are removed, so a PROMETHEUS_MULTIPROC_DIR that points at a
+    directory holding anything else (a home directory, /app, a shared volume) loses nothing; what is not ours is
+    reported and left alone.
+    """
     directory = os.environ["PROMETHEUS_MULTIPROC_DIR"]
     os.makedirs(directory, exist_ok=True)
-    for name in os.listdir(directory):
+    stale = stale_metric_files(directory)
+    for name in stale:
         os.remove(os.path.join(directory, name))
+    others = sorted(set(os.listdir(directory)) - set(stale))
+    if others:
+        print(
+            f"PROMETHEUS_MULTIPROC_DIR {directory} holds files that are not metric files and were left alone: "
+            + ", ".join(others[:10])
+            + (" ..." if len(others) > 10 else "")
+            + ". Use a dedicated directory.",
+            file=sys.stderr,
+        )
 
 
 def _load_by_path(name, relative_path):

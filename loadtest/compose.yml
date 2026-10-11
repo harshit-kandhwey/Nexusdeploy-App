@@ -2,9 +2,12 @@
 #   docker compose -f docker-compose.yml -f loadtest/compose.yml up -d --build
 # Each simulated user has its own client address, as behind an ingress, so the api must trust one proxy hop; and the
 # per-user and anonymous budgets are set far above what the test sends. Do not use these values anywhere else.
+# It refuses to start unless LOADTEST is set (`LOADTEST=1 docker compose -f ... up`), so a stack that has no
+# rate limiting and trusts a client-chosen address cannot be started by including this file by accident.
 services:
   api:
     environment:
+      - LOADTEST=${LOADTEST:?Set LOADTEST=1 to use the load-test override: it turns rate limiting off}
       - TRUSTED_PROXY_COUNT=1
       - RATELIMIT_PER_USER=1000000 per hour
       - RATELIMIT_DEFAULT=1000000 per hour

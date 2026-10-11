@@ -139,6 +139,30 @@ def test_master_start_clears_stale_metric_files(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_master_start_removes_only_the_files_the_metrics_library_writes(monkeypatch, tmp_path, capsys):
+    metric_files = ["counter_1.db", "histogram_22.db", "summary_3.db", "gauge_livesum_4.db", "gauge_all_5.db"]
+    others = ["notes.txt", "app.db", "counter.db", "counter_x.db", "counter_1.db.bak", "gauge_1.db"]
+    for name in metric_files + others:
+        (tmp_path / name).write_text("x")
+    (tmp_path / "subdir").mkdir()
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
+
+    _load_conf().on_starting(server=None)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(others + ["subdir"])
+    warning = capsys.readouterr().err
+    assert "not metric files" in warning and "notes.txt" in warning and "dedicated directory" in warning
+
+
+def test_master_start_is_quiet_when_the_directory_holds_only_metric_files(monkeypatch, tmp_path, capsys):
+    (tmp_path / "counter_9.db").write_text("x")
+    monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(tmp_path))
+
+    _load_conf().on_starting(server=None)
+
+    assert capsys.readouterr().err == ""
+
+
 def test_master_start_creates_a_missing_directory(monkeypatch, tmp_path):
     target = tmp_path / "does" / "not" / "exist"
     monkeypatch.setenv("PROMETHEUS_MULTIPROC_DIR", str(target))

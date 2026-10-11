@@ -15,3 +15,9 @@ instance/
 Thumbs.db
 docs/RESTRUCTURE-PLAN.md
 docs/TODO.md
+
+# Local object storage (attachments), and keys or secrets written by local runs
+var/
+*.pem
+*.key
+secrets/

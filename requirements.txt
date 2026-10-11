@@ -17,7 +17,7 @@ redis==8.1.0
 # Needed by redis-py's asyncio module on the distroless runtime's older
 # Python patch — pip's build-time marker for this misjudges it. See
 # docs/design-decisions.md#distroless-runtime-images.
-async-timeout>=4.0.3
+async-timeout==5.0.1
 celery==5.6.3
 
 # Tracing — opt-in via OTEL_EXPORTER_OTLP_ENDPOINT, see src/otel.py

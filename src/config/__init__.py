@@ -6,7 +6,9 @@ import X` — this file re-exports them — so nothing outside this package
 changed when it moved.
 """
 
+import atexit
 import os
+import shutil
 import tempfile
 from datetime import timedelta
 
@@ -61,6 +63,23 @@ def _env_flag(name, default=False):
     if raw is None or raw == "":
         return default
     return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+class _PrivateTempDirectory:
+    """
+    A class attribute whose value is a fresh private directory, made on first read and removed when the process
+    exits. Lazy, so importing the configuration (a production process does) creates nothing.
+    """
+
+    def __init__(self, prefix):
+        self._prefix = prefix
+        self._path = None
+
+    def __get__(self, instance, owner=None):
+        if self._path is None:
+            self._path = tempfile.mkdtemp(prefix=self._prefix)
+            atexit.register(shutil.rmtree, self._path, ignore_errors=True)
+        return self._path
 
 
 class Config:
@@ -290,9 +309,11 @@ class TestingConfig(Config):
     REDIS_URL = "redis://localhost:6379/15"
 
     # The local storage backend's default root is a repo-relative directory
-    # (./var/storage); tests instead write to the OS temp dir, so a run never
-    # leaves files behind in the working tree.
-    STORAGE_LOCAL_ROOT = os.path.join(tempfile.gettempdir(), "nexusdeploy-test-storage")
+    # (./var/storage); tests instead write to a private directory made with
+    # mkdtemp (mode 0700, a name nobody can guess or plant files in ahead of
+    # time), so a run never leaves files behind in the working tree and another
+    # user of the machine cannot pre-create the path.
+    STORAGE_LOCAL_ROOT = _PrivateTempDirectory("nexusdeploy-test-storage-")
 
     # Fixed test-only keys. Without these the suite cannot run unless the caller
     # happens to export SECRET_KEY/JWT_SECRET_KEY — CI does, a developer running

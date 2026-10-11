@@ -380,7 +380,7 @@ This repo ships images only; the chart and cluster configuration are owned by [K
 
 ### docker-compose / VM / on-prem
 
-Run `api`, `worker`, `beat`, Postgres and Redis. The repo's root `docker-compose.yml` is a development file (dev secrets, no bind mount). It runs `-m src.init_db` in a one-shot `init` service that the api, worker and beat wait for, and sets `SKIP_INIT_DB=true` on the worker and beat. It also brings up MinIO (`STORAGE_BACKEND=s3`) and MailHog (`EMAIL_BACKEND=smtp`), so the storage and email adapters run against real S3-compatible and SMTP services locally instead of the `local`/`console` defaults; `api` and `worker` wait on both, `beat` does not (it neither stores files nor sends email). Hardened production compose definitions are the consumer's to supply; this repo keeps only the development file.
+Run `api`, `worker`, `beat`, Postgres and Redis. The repo's root `docker-compose.yml` is a development file (secrets read from a git-ignored `.env`, started from `.env.example`; every published port bound to `127.0.0.1`; no bind mount). It runs `-m src.init_db` in a one-shot `init` service that the api, worker and beat wait for, and sets `SKIP_INIT_DB=true` on the worker and beat. It also brings up MinIO (`STORAGE_BACKEND=s3`) and MailHog (`EMAIL_BACKEND=smtp`), so the storage and email adapters run against real S3-compatible and SMTP services locally instead of the `local`/`console` defaults; `api` and `worker` wait on both, `beat` does not (it neither stores files nor sends email). Hardened production compose definitions are the consumer's to supply; this repo keeps only the development file.
 
 ### Task retries and dead letters
 

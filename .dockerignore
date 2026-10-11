@@ -22,6 +22,11 @@ htmlcov/
 .env.*
 venv/
 .venv/
+# Local object storage (STORAGE_LOCAL_ROOT=./var/storage holds uploaded attachments) and key material
+var/
+*.pem
+*.key
+secrets/
 
 # Local database files
 *.db

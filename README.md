@@ -155,7 +155,7 @@ To run a worker locally:
 celery -A src.celery_worker:celery worker --loglevel=info
 ```
 
-`docker compose up` brings up the whole stack from `docker-compose.yml` (Postgres, Redis, MinIO, MailHog, init, api, worker, beat, redis-commander): a one-shot `init` service creates the schema and seeds the demo users, and the api, worker and beat wait for it and for MinIO/MailHog. The source is not mounted, so rebuild after a code change (`docker compose up --build`). See [loadtest/README.md](loadtest/README.md) for seeding a realistic dataset and running a load test against the stack.
+Copy `.env.example` to `.env` first (it is git-ignored): the compose file reads its secrets from it (`POSTGRES_PASSWORD`, `SECRET_KEY`, `JWT_SECRET_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` and the three `SEED_*_PASSWORD` of the demo users; sign in as `admin` with `SEED_ADMIN_PASSWORD`) and stops with a message when one is missing, and every published port is bound to `127.0.0.1`. `docker compose up` then brings up the whole stack from `docker-compose.yml` (Postgres, Redis, MinIO, MailHog, init, api, worker, beat, redis-commander): a one-shot `init` service creates the schema and seeds the demo users, and the api, worker and beat wait for it and for MinIO/MailHog. The source is not mounted, so rebuild after a code change (`docker compose up --build`). See [loadtest/README.md](loadtest/README.md) for seeding a realistic dataset and running a load test against the stack.
 
 ## Configuration
 

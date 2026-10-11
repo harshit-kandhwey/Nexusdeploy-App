@@ -2,7 +2,7 @@
 # Identical to the API builder — same requirements.txt (shared layer cache)
 # and same --target=/opt/deps, not a venv, reasoning. See
 # docs/design-decisions.md#distroless-runtime-images.
-FROM python:3.13-slim AS builder
+FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 # Distroless, not python:3.13-slim — no curl, no shell (an orchestrator's
 # exec-into-container feature drops into a python3 REPL instead, once one
 # exists). See docs/design-decisions.md#distroless-runtime-images.
-FROM gcr.io/distroless/python3-debian13:nonroot
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:83aa8d4f74a4d7f7cf2d472054139bef71a927b76c680c0f2e1021d6b1d6d732
 
 COPY --from=builder /opt/deps /opt/deps
 ENV PYTHONPATH=/opt/deps \

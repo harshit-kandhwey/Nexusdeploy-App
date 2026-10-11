@@ -2,7 +2,7 @@
 # Compilers live here and nowhere else — gcc/build headers never reach the
 # shipped image. --target=/opt/deps, not a venv: a venv breaks across base
 # images. See docs/design-decisions.md#distroless-runtime-images.
-FROM python:3.13-slim AS builder
+FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
 # Distroless, not python:3.13-slim: no shell, no package manager, no curl.
 # See docs/design-decisions.md#distroless-runtime-images.
-FROM gcr.io/distroless/python3-debian13:nonroot
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:83aa8d4f74a4d7f7cf2d472054139bef71a927b76c680c0f2e1021d6b1d6d732
 
 COPY --from=builder /opt/deps /opt/deps
 ENV PYTHONPATH=/opt/deps \

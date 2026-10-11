@@ -6,7 +6,8 @@ Each simulated user signs in as one of the seeded accounts and only touches its 
 would. The mix is read-heavy; the weights on the tasks below are the only tuning.
 
 Settings, from the environment:
-    LOAD_PASSWORD         the shared password of the seeded users (default: seed_demo's default)
+    LOAD_PASSWORD         the shared password of the seeded users (required: the SEED_DEMO_PASSWORD the
+                          database was seeded with; there is no built-in default)
     LOAD_TEAMS            how many seeded teams to spread users over (default 5)
     LOAD_USERS_PER_TEAM   accounts per team (default 10)
 """
@@ -18,7 +19,9 @@ import time
 
 from locust import HttpUser, between, task
 
-PASSWORD = os.environ.get("LOAD_PASSWORD", "LoadTest-Passw0rd!")
+PASSWORD = os.environ.get("LOAD_PASSWORD")
+if not PASSWORD:
+    raise SystemExit("LOAD_PASSWORD is required: the password the database was seeded with (SEED_DEMO_PASSWORD)")
 TEAMS = int(os.environ.get("LOAD_TEAMS", "5"))
 USERS_PER_TEAM = int(os.environ.get("LOAD_USERS_PER_TEAM", "10"))
 

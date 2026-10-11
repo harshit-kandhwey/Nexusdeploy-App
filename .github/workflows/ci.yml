@@ -67,7 +67,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81
         env:
           POSTGRES_DB: nexusdeploy_test
           POSTGRES_USER: postgres
@@ -76,14 +76,14 @@ jobs:
           - 5432:5432
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
         ports:
           - 6379:6379
         options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 3s --health-retries 5
       # Adapter contract tests (tests/adapters/) run for real against these, and
       # skip themselves when the endpoint isn't set — as it isn't for a local run.
       mailhog:
-        image: mailhog/mailhog:latest
+        image: mailhog/mailhog@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea
         ports:
           - 1025:1025
           - 8025:8025
@@ -91,7 +91,7 @@ jobs:
       # (clamdcheck.sh), which GitHub Actions waits on before starting the job's
       # steps — signature-database load takes it a while to report healthy.
       clamav:
-        image: clamav/clamav:stable
+        image: clamav/clamav:stable@sha256:ebec5bc138401b36ae987caa1a3fa3c3b2a21ed3d51f0bfa5852825e663e67b0
         ports:
           - 3310:3310
     steps:
@@ -100,15 +100,27 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
+      - name: Generate this run's test credentials
+        # Random per job, masked in the log and kept in the job's environment only; nothing secret is committed.
+        # (The Postgres service keeps a literal password: a `services:` entry starts before any step can
+        # generate one, and its database is a disposable one on the runner that nothing outside it can reach.)
+        run: |
+          for name in SECRET_KEY JWT_SECRET_KEY MINIO_ROOT_USER MINIO_ROOT_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
       # Not a `services:` entry: MinIO's image needs a `server /data` command,
       # and the services schema has no way to pass one (image + env + ports +
-      # docker-create options only) — minio/minio was removed from Docker Hub
-      # in 2024, and quay.io/minio/minio has no default CMD to fall back on.
+      # docker-create options only). minio/minio was removed from Docker Hub in
+      # 2024 and quay.io/minio/minio no longer answers an unauthenticated pull,
+      # so this is Chainguard's image, the one the dev compose stack uses,
+      # pinned by digest (it only publishes `latest`).
       - name: Start MinIO
         run: |
           docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            quay.io/minio/minio server /data
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            cgr.dev/chainguard/minio@sha256:7df55d002b698e4494a131b848dd553361bbe58b7e19f62d9623c29af1ba9ccf server /data
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:9000/minio/health/live || true)
             [ "$code" = "200" ] && exit 0
@@ -123,11 +135,9 @@ jobs:
           # so the suite runs on the Postgres service below and never on a real database.
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexusdeploy_test
           REDIS_URL: redis://localhost:6379/15
-          SECRET_KEY: test-secret-key
-          JWT_SECRET_KEY: test-jwt-secret-key-minimum-32-bytes!!
           ENV: testing
-          AWS_ACCESS_KEY_ID: minioadmin
-          AWS_SECRET_ACCESS_KEY: minioadmin
+          AWS_ACCESS_KEY_ID: ${{ env.MINIO_ROOT_USER }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.MINIO_ROOT_PASSWORD }}
           STORAGE_S3_TEST_ENDPOINT: http://localhost:9000
           STORAGE_S3_TEST_BUCKET: nexusdeploy-test
           SMTP_TEST_HOST: localhost
@@ -151,7 +161,7 @@ jobs:
     continue-on-error: true
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81
         env:
           POSTGRES_DB: nexusdeploy_test
           POSTGRES_USER: postgres
@@ -160,7 +170,7 @@ jobs:
           - 5432:5432
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
         ports:
           - 6379:6379
         options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 3s --health-retries 5
@@ -168,10 +178,7 @@ jobs:
       ENV: testing
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexusdeploy_test
       REDIS_URL: redis://localhost:6379/15
-      SECRET_KEY: test-secret-key
-      JWT_SECRET_KEY: test-jwt-secret-key-minimum-32-bytes!!
       ENABLE_SWAGGER: "true"
-      SCHEMATHESIS_FUZZ_PASSWORD: ${{ github.run_id }}-fuzz-pw
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -179,11 +186,27 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
       - run: pip install -r requirements-dev.txt
+      - name: Generate this run's test credentials
+        # Random per job, masked in the log and kept in the job's environment only; nothing secret is committed.
+        # (The Postgres service keeps a literal password: a `services:` entry starts before any step can
+        # generate one, and its database is a disposable one on the runner that nothing outside it can reach.)
+        run: |
+          for name in SECRET_KEY JWT_SECRET_KEY; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
       - name: Seed one admin user for the fuzzer to authenticate as
-        run: python scripts/ci/seed_schemathesis_fixtures.py
+        # A fresh random password per run, masked in the log and kept in this job's environment only. It cannot be
+        # derived from the run id, which is public.
+        run: |
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "SCHEMATHESIS_FUZZ_PASSWORD=$password" >> "$GITHUB_ENV"
+          SCHEMATHESIS_FUZZ_PASSWORD="$password" python scripts/ci/seed_schemathesis_fixtures.py
       - name: Start the app
         run: |
-          nohup python -m flask --app "src.app:create_app('testing')" run --host 0.0.0.0 --port 8000 \
+          nohup python -m flask --app "src.app:create_app('testing')" run --host 127.0.0.1 --port 8000 \
             > flask.log 2>&1 &
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/live || true)
@@ -204,6 +227,10 @@ jobs:
             --url http://localhost:8000 \
             --max-examples 20 \
             --continue-on-failure
+      - name: Remove the fuzz user
+        # So the credential has no life beyond the run, even if the fuzz step failed.
+        if: always()
+        run: python scripts/ci/seed_schemathesis_fixtures.py --remove
 
   docker-build:
     name: Build ${{ matrix.image }} image
@@ -242,6 +269,10 @@ jobs:
     needs: [changes, lint, test, docker-build, schemathesis]
     steps:
       - name: Fail if any required job failed
+        # Both values go through the environment, so nothing from the expression is spliced into the script text.
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          ANY_FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "true" ]]; then exit 1; fi
+          echo "$NEEDS_JSON"
+          if [[ "$ANY_FAILED" == "true" ]]; then exit 1; fi
