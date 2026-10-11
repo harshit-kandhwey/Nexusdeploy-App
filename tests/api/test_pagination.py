@@ -325,3 +325,31 @@ def test_offset_mode_on_other_endpoints_also_carries_a_next_cursor(client, six_o
     r = client.get(f"{path}?per_page=2", headers=six_of_everything)
     assert r.status_code == 200
     assert r.json["next_cursor"] is not None
+
+
+@pytest.mark.parametrize("stamp", ["2026-01-01T00:00:00", "2026-01-01 00:00:00", "2026-01-01"])
+def test_a_cursor_timestamp_without_a_time_zone_is_refused(app, stamp):
+    """CodeRabbit 26: encode_cursor always writes an offset, so one without it was not produced here."""
+    import base64
+
+    from src.models.team import Team
+    from src.utils.pagination import cursor_paginate
+
+    token = base64.urlsafe_b64encode(f"{stamp}|1".encode()).decode()
+    with app.app_context():
+        items, next_cursor, error = cursor_paginate(Team.query, Team, token, per_page=5)
+
+    assert (items, next_cursor, error) == (None, None, "cursor is invalid")
+
+
+def test_a_cursor_this_app_produced_is_still_accepted(app):
+    from datetime import datetime, timezone
+
+    from src.models.team import Team
+    from src.utils.pagination import cursor_paginate
+
+    token = encode_cursor(datetime(2026, 1, 1, tzinfo=timezone.utc), 1)
+    with app.app_context():
+        items, _, error = cursor_paginate(Team.query, Team, token, per_page=5)
+
+    assert error is None and items == []

@@ -94,6 +94,10 @@ class User(db.Model):
             return False
         return bcrypt.checkpw(encoded, self.password_hash.encode("utf-8"))
 
+    def to_public_dict(self):
+        """What anyone who can read something this user wrote may see: who they are, nothing about them."""
+        return {"id": self.id, "username": self.username, "full_name": self.full_name}
+
     def to_dict(self, include_email=False):
         data = {
             "id": self.id,

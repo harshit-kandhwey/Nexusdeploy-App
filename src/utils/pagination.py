@@ -82,6 +82,10 @@ def cursor_paginate(query, model, cursor_token, per_page):
         cursor_created_at = datetime.fromisoformat(cursor_created_at_iso)
     except ValueError:
         return None, None, "cursor is invalid"
+    if cursor_created_at.tzinfo is None:
+        # encode_cursor always writes an offset, so a timestamp without one was not produced here. It is refused
+        # rather than read as UTC: the column is timezone-aware and a guess would compare a different instant.
+        return None, None, "cursor is invalid"
 
     # Resume strictly after the cursor's sort position: every row that sorted after it, whether
     # by an earlier created_at or a tied created_at with a lower id. Fetch one extra row to know

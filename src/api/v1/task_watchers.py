@@ -74,6 +74,8 @@ def watch_task(task_id):
         description: Access denied (not your team)
       404:
         description: Task not found
+      409:
+        description: The watch could not be recorded; try again
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -88,8 +90,15 @@ def watch_task(task_id):
         try:
             db.session.commit()
         except IntegrityError:
-            # A concurrent request from this user inserted the same watch first: the watch exists, so this is success.
+            # Usually a concurrent request from this user inserted the same watch first. The rollback discarded
+            # this request's own insert and expired everything loaded, so the answer is read from the database
+            # again: success only if the watch row exists, whatever else made the insert fail.
             db.session.rollback()
+            task = db.session.get(Task, task_id)
+            if task is None:
+                return not_found()  # deleted while this request ran
+            if user not in task.watchers:
+                return jsonify({"error": "The watch could not be recorded; try again"}), 409
 
     return jsonify({"watching": True, "watcher_count": len(task.watchers)}), 200
 

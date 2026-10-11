@@ -99,12 +99,58 @@ def test_a_comments_own_author_is_never_notified_even_if_watching(client, world)
     mock_delay.assert_not_called()
 
 
-def test_a_concurrent_duplicate_watch_is_success_not_an_error(client, world):
-    # A second request from the same user inserted the watch first: the commit loses the race.
-    # The watch exists afterwards, so the answer is still success, and the session is usable.
+def _lose_the_race(task_id, user_id, competitor_inserts=True, delete_task=False):
+    """A commit that fails the way a lost race does: after the competing request's own change went in."""
+    from sqlalchemy import text
     from sqlalchemy.exc import IntegrityError
 
-    with patch.object(db.session, "commit", side_effect=IntegrityError("INSERT", {}, Exception("unique"))):
-        r = client.post(f"/api/v1/tasks/{world['ids']['task_id']}/watch", headers=world["dev"])
+    real_commit = db.session.commit
 
-    assert r.status_code == 200 and r.json["watching"] is True
+    def commit():
+        db.session.rollback()  # this request's own insert is discarded, as a failed commit discards it
+        if competitor_inserts:
+            db.session.execute(
+                text("INSERT INTO task_watchers (task_id, user_id) VALUES (:t, :u)"), {"t": task_id, "u": user_id}
+            )
+        if delete_task:
+            db.session.execute(text("DELETE FROM task_watchers WHERE task_id = :t"), {"t": task_id})
+            db.session.execute(text("DELETE FROM tasks WHERE id = :t"), {"t": task_id})
+        real_commit()
+        raise IntegrityError("INSERT", {}, Exception("unique"))
+
+    return commit
+
+
+def _dev_id(app):
+    with app.app_context():
+        return User.query.filter_by(username="dev").first().id
+
+
+def test_a_concurrent_duplicate_watch_is_success_and_the_watch_exists(app, client, world):
+    task_id = world["ids"]["task_id"]
+    with patch.object(db.session, "commit", _lose_the_race(task_id, _dev_id(app))):
+        r = client.post(f"/api/v1/tasks/{task_id}/watch", headers=world["dev"])
+
+    assert r.status_code == 200 and r.json == {"watching": True, "watcher_count": 1}
+    listed = client.get(f"/api/v1/tasks/{task_id}/watchers", headers=world["dev"])
+    assert [w["username"] for w in listed.json["watchers"]] == ["dev"]
+
+
+def test_a_failed_insert_that_left_no_watch_is_not_reported_as_watching(app, client, world):
+    """CodeRabbit 25: the old answer was 'watching: true' for any IntegrityError, whatever its cause."""
+    task_id = world["ids"]["task_id"]
+    with patch.object(db.session, "commit", _lose_the_race(task_id, _dev_id(app), competitor_inserts=False)):
+        r = client.post(f"/api/v1/tasks/{task_id}/watch", headers=world["dev"])
+
+    assert r.status_code == 409 and "watching" not in r.json
+    assert client.get(f"/api/v1/tasks/{task_id}/watchers", headers=world["dev"]).json["watchers"] == []
+
+
+def test_a_task_deleted_while_the_watch_was_recorded_is_404(app, client, world):
+    task_id = world["ids"]["task_id"]
+    with patch.object(
+        db.session, "commit", _lose_the_race(task_id, _dev_id(app), competitor_inserts=False, delete_task=True)
+    ):
+        r = client.post(f"/api/v1/tasks/{task_id}/watch", headers=world["dev"])
+
+    assert r.status_code == 404

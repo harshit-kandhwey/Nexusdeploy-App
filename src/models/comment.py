@@ -21,7 +21,7 @@ class Comment(db.Model):
             "id": self.id,
             "content": self.content,
             "task_id": self.task_id,
-            "author": self.author.to_dict() if self.author else None,
+            "author": self.author.to_public_dict() if self.author else None,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }
