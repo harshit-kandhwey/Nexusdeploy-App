@@ -116,3 +116,24 @@ def test_ready_does_not_depend_on_the_working_directory(migrated_app, monkeypatc
 
     assert response.status_code == 200
     assert response.json["migrations"] == "at_head"
+
+
+def test_the_ahead_warning_is_logged_once_per_revision_not_on_every_probe(migrated_app, caplog, monkeypatch):
+    from src.runtime import readiness
+
+    monkeypatch.setattr(readiness, "_ahead_warned", set())
+    db.session.execute(text("UPDATE alembic_version SET version_num = 'ffffffffffff'"))
+    db.session.commit()
+
+    with caplog.at_level("WARNING"):
+        for _ in range(4):
+            assert _ready(migrated_app).json["migrations"] == "ahead"
+    assert caplog.text.count("which this build does not ship") == 1
+
+    # A different unknown revision (another rollback) is news again.
+    db.session.execute(text("UPDATE alembic_version SET version_num = 'eeeeeeeeeeee'"))
+    db.session.commit()
+    with caplog.at_level("WARNING"):
+        _ready(migrated_app)
+        _ready(migrated_app)
+    assert caplog.text.count("which this build does not ship") == 2

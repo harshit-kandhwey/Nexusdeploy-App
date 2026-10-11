@@ -81,3 +81,39 @@ def test_empty_or_nul_text_is_refused(content):
 
 def test_content_matches_type_rejects_an_unknown_declared_type():
     assert content_matches_type("application/x-msdownload", b"MZ\x90\x00") is False
+
+
+# ── a container format needs its own marker, and text may only be cut off, never wrong ───────────────────
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        b"RIFF\x24\x00\x00\x00WAVEfmt ",  # a WAV
+        b"RIFF\x24\x00\x00\x00AVI LIST",  # an AVI
+        b"RIFF\x00\x00\x00\x00",  # RIFF and nothing after
+        b"RIFF",
+    ],
+)
+def test_a_riff_file_that_is_not_webp_is_refused_as_image_webp(head):
+    assert content_matches_type("image/webp", head) is False
+
+
+def test_a_real_webp_is_accepted():
+    assert content_matches_type("image/webp", b"RIFF\x24\x00\x00\x00WEBPVP8 rest") is True
+
+
+@pytest.mark.parametrize("content", [b"\xff", b"abc\xff", b"\xfe\xff", b"ok \xc3\x28", b"\x80text", b"\xe2\x82\x28"])
+def test_text_with_an_invalid_byte_is_refused_wherever_it_sits(content):
+    """A lone 0xFF at the end used to pass, because anything in the last three bytes was waved through."""
+    assert content_matches_type("text/plain", content) is False
+
+
+@pytest.mark.parametrize("content", [b"caf\xc3", b"price \xe2\x82", b"\xf0\x9f\x98", b"euro \xe2"])
+def test_text_cut_in_the_middle_of_a_character_is_accepted(content):
+    """The sample is the first 8192 bytes of the file, so it can end half way through a character."""
+    assert content_matches_type("text/plain", content) is True
+
+
+def test_complete_unicode_text_is_accepted():
+    assert content_matches_type("text/csv", "naïve,€,😀\n".encode("utf-8")) is True

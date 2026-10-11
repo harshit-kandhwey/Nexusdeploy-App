@@ -61,7 +61,14 @@ def _start_init_db(url):
 def test_two_simultaneous_initialisers_both_succeed_and_seed_once(race_database):
     """A worker's start-up init and a pipeline's one-off init_db can run together on an empty database."""
     first, second = _start_init_db(race_database), _start_init_db(race_database)
-    outputs = [p.communicate(timeout=120)[0] for p in (first, second)]
+    try:
+        outputs = [p.communicate(timeout=120)[0] for p in (first, second)]
+    finally:
+        # A timeout must not leave two initialisers running against the database the fixture is about to drop.
+        for process in (first, second):
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
     assert [first.returncode, second.returncode] == [0, 0], "\n\n".join(outputs)
 

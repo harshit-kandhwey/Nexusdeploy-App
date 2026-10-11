@@ -112,7 +112,9 @@ def test_upload_requires_a_file(client, world):
 
 
 def test_upload_is_denied_for_a_user_outside_the_task_team(client, world):
-    r = _upload(client, world, headers=world["outsider_h"])
+    with patch(DELAY) as mock_delay:
+        r = _upload(client, world, headers=world["outsider_h"])
+    mock_delay.assert_not_called()
 
     assert r.status_code == 404
 

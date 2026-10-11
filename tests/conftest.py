@@ -39,12 +39,14 @@ def fresh_digest_dedup():
     from src import extensions
 
     today = datetime.now(timezone.utc).date().isoformat()
-    keys = [f"notify_dedup:digest:{kind}:{uid}:{today}" for kind in ("due_soon", "overdue") for uid in range(1, 11)]
 
     def clear():
         if extensions.redis_client is not None:
             try:
-                extensions.redis_client.delete(*keys)
+                # Every user id, not a fixed range: a test that creates many users must not leak keys either.
+                keys = list(extensions.redis_client.scan_iter(f"notify_dedup:digest:*:*:{today}"))
+                if keys:
+                    extensions.redis_client.delete(*keys)
             except Exception:
                 pass  # no Redis: nothing was recorded either
 

@@ -23,8 +23,11 @@ def recipient(app):
         db.session.add(user)
         db.session.commit()
         user_id = user.id
-        yield user_id
-        extensions.redis_client.delete("notify_dedup:req-1", "notify_dedup:req-2")
+        try:
+            yield user_id
+        finally:
+            if extensions.redis_client is not None:
+                extensions.redis_client.delete("notify_dedup:req-1", "notify_dedup:req-2")
 
 
 def _count(user_id):

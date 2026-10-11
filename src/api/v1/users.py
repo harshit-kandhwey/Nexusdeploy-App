@@ -18,6 +18,10 @@ from . import api_v1
 
 ERASED_EMAIL_DOMAIN = "erased.invalid"
 # What a profile update records in the audit log: who a user is and what they may do, never the password.
+# Personal data that erasure removes from the user. The audit row says the field changed, never its value, or the
+# trail would keep what the erasure took out.
+PERSONAL_FIELDS = ("full_name",)
+
 AUDITED_PROFILE_FIELDS = (
     "full_name",
     "role",
@@ -252,6 +256,10 @@ def update_user(user_id):
         if "is_active" in data:
             new_active = data["is_active"]
 
+        # A team that does not exist is refused before the admin rows are locked below.
+        if data.get("team_id") is not None and not db.session.get(Team, data["team_id"]):
+            return jsonify({"error": f"Team with id {data['team_id']} does not exist"}), 400
+
         conflict = _last_admin_conflict(user, new_role, new_active)
         if conflict:
             return conflict
@@ -261,18 +269,15 @@ def update_user(user_id):
 
         if "team_id" in data:
             team_id = data["team_id"]
-            if team_id is not None:
-                team = db.session.get(Team, team_id)
-                if not team:
-                    return (
-                        jsonify({"error": f"Team with id {team_id} does not exist"}),
-                        400,
-                    )
             if team_id != user.team_id:
                 _detach_from_tasks(user)
             user.team_id = team_id
 
-    changes = {f: {"old": old, "new": getattr(user, f)} for f, old in before.items() if getattr(user, f) != old}
+    changes = {
+        f: ({"changed": True} if f in PERSONAL_FIELDS else {"old": old, "new": getattr(user, f)})
+        for f, old in before.items()
+        if getattr(user, f) != old
+    }
     if changes:
         db.session.add(
             AuditLog(
@@ -286,6 +291,16 @@ def update_user(user_id):
         )
     db.session.commit()
     return jsonify(user.to_dict(include_email=True)), 200
+
+
+def _scrub_personal_values_from_audit(user):
+    """Profile-update rows written before personal values stopped being recorded may still hold the old name."""
+    rows = AuditLog.query.filter_by(entity_type="user", entity_id=user.id, action="updated").all()
+    for row in rows:
+        if row.changes and any(field in row.changes for field in PERSONAL_FIELDS):
+            row.changes = {
+                key: ({"changed": True} if key in PERSONAL_FIELDS else value) for key, value in row.changes.items()
+            }
 
 
 @api_v1.route("/users/<int:user_id>", methods=["DELETE"])
@@ -417,6 +432,8 @@ def erase_user(user_id):
     user.set_password(secrets.token_urlsafe(32))
     user.token_version += 1
     _set_active(user, False)
+
+    _scrub_personal_values_from_audit(user)
 
     db.session.add(
         AuditLog(

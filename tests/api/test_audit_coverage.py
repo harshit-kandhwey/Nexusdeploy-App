@@ -83,7 +83,9 @@ def test_a_profile_update_records_old_and_new_values(app, client, world):
     rows = _rows(app, entity_type="user", entity_id=world["dev_id"], action="updated")
     assert len(rows) == 1
     changes = rows[0][1]
-    assert changes["full_name"] == {"old": "Dev", "new": "New Name"}
+    # The name is personal data that erasure removes from the user; the audit row says it changed, not what it was.
+    assert changes["full_name"] == {"changed": True}
+    assert "Dev" not in str(changes.get("full_name")) and "New Name" not in str(rows)
     assert changes["role"] == {"old": "developer", "new": "manager"}
     assert changes["team_id"] == {"old": world["team_id"], "new": None}
 
@@ -116,3 +118,28 @@ def test_changing_a_due_date_is_audited(app, client, world):
     rows = _rows(app, entity_type="task", entity_id=world["task_id"], action="updated")
     assert rows[0][1]["due_date"] == {"old": None, "new": "2026-12-01T00:00:00+00:00"}
     assert rows[1][1]["due_date"] == {"old": "2026-12-01T00:00:00+00:00", "new": None}
+
+
+def test_erasing_a_user_removes_the_names_older_audit_rows_still_hold(app, client, world):
+    """Rows written before the name stopped being recorded may hold it; erasure scrubs them."""
+    from src.extensions import db
+    from src.models.audit_log import AuditLog
+
+    with app.app_context():
+        db.session.add(
+            AuditLog(
+                user_id=User.query.filter_by(username="adminuser").one().id,
+                action="updated",
+                entity_type="user",
+                entity_id=world["dev_id"],
+                changes={"full_name": {"old": "Old Secret Name", "new": "Newer Secret Name"}, "role": {"old": "a"}},
+            )
+        )
+        db.session.commit()
+
+    assert client.post(f"/api/v1/users/{world['dev_id']}/erase", headers=world["admin"]).status_code == 200
+
+    with app.app_context():
+        rows = AuditLog.query.filter_by(entity_type="user", entity_id=world["dev_id"], action="updated").all()
+        assert rows and all("Secret Name" not in str(r.changes) for r in rows)
+        assert rows[0].changes["full_name"] == {"changed": True} and rows[0].changes["role"] == {"old": "a"}

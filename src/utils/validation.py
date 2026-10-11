@@ -7,6 +7,7 @@ returns the parsed value or raises ValidationError, which the API layer converts
 into a clean JSON error response.
 """
 
+import codecs
 import re
 from datetime import datetime, timezone
 
@@ -53,6 +54,7 @@ _ATTACHMENT_SIGNATURES = {
     "image/png": (b"\x89PNG\r\n\x1a\n",),
     "image/jpeg": (b"\xff\xd8\xff",),
     "image/gif": (b"GIF87a", b"GIF89a"),
+    # RIFF is shared with WAV and AVI; a WebP has WEBP at bytes 8 to 12 (checked in content_matches_type).
     "image/webp": (b"RIFF",),
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (b"PK\x03\x04",),
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (b"PK\x03\x04",),
@@ -70,15 +72,20 @@ def content_matches_type(declared_type, head):
         if b"\x00" in head:
             return False
         try:
-            head.decode("utf-8")
-        except UnicodeDecodeError as e:
-            # A sample cut in the middle of a character is still text: only an error before the cut is not.
-            return e.start >= len(head) - 3
+            # An incremental decoder tolerates a character cut off at the end of the sample (it is the first 8192
+            # bytes of a file) and still raises on an invalid byte anywhere, the last three bytes included.
+            codecs.getincrementaldecoder("utf-8")().decode(head, final=False)
+        except UnicodeDecodeError:
+            return False
         return True
     signatures = _ATTACHMENT_SIGNATURES.get(declared_type)
     if signatures is None:
         return False
-    return any(head.startswith(sig) for sig in signatures)
+    if not any(head.startswith(sig) for sig in signatures):
+        return False
+    if declared_type == "image/webp":
+        return head[8:12] == b"WEBP"
+    return True
 
 
 ATTACHMENT_ALLOWED_MIME_TYPES = (

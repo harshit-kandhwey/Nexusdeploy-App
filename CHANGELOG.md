@@ -111,6 +111,12 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- Small fixes: the readiness probe logs "database is ahead of this build" once per revision per process instead of on every probe; an admin's user update that names a team that does not exist is refused before the admin rows are locked; the worker log restyling ignores a signal without a logger; `migrations/env.py` checks for logging handlers without reading `app.logger`; the load-test login records its own last rate-limited response as the failure; and tests clean up after themselves when an assertion fails.
+
+- Upload content checks are tighter: `image/webp` needs `WEBP` at bytes 8 to 12 (a WAV or AVI, which also start with `RIFF`, is refused), and `text/plain` and `text/csv` accept an invalid UTF-8 byte nowhere, only a character cut off at the end of the 8 KiB sample (a lone `0xFF` used to pass).
+
+- Personal data and secrets are kept out of two records: a profile update's audit row says `full_name` changed instead of storing the old and new name (and erasing a user strips the name from earlier rows), and a dead letter and the `failed permanently` log line carry only the exception class, not the first 200 characters of its message (which could hold a connection string).
+
 - An API key with no expiry (made by an instance from before keys expired, during a rolling deploy) now expires `API_KEY_DEFAULT_DAYS` after it was created instead of never; only usable keys count towards the per-user cap (a key a password change already ended no longer blocks a new one); and `expires_in_days` is in the OpenAPI schema of `POST /api-keys`.
 
 - Production now refuses an account-link template (`PASSWORD_RESET_URL`, `EMAIL_VERIFICATION_URL`) that has `{token}` anywhere before the `#` (a template with the token in the query string and any fragment used to pass), and one that is not `https` (plain `http` only to localhost, a loopback or a private address).

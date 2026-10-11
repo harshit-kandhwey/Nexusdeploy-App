@@ -109,13 +109,15 @@ def test_unknown_and_known_usernames_take_comparable_time(monkeypatch):
         db.session.add(Team(name="T"))
         db.session.commit()
     client = app.test_client()
-    _register(client)
+    try:
+        _register(client)
 
-    known = _median_seconds(lambda: _login(client, "realuser", "wrong-password"))
-    unknown = _median_seconds(lambda: _login(client, "nobody", "wrong-password"))
+        known = _median_seconds(lambda: _login(client, "realuser", "wrong-password"))
+        unknown = _median_seconds(lambda: _login(client, "nobody", "wrong-password"))
 
-    assert known > 0.02, "the known-user path should include a real bcrypt round"
-    assert unknown == pytest.approx(known, rel=0.5), f"known {known:.3f}s vs unknown {unknown:.3f}s"
-    with app.app_context():
-        db.drop_all()
-        db.engine.dispose()
+        assert known > 0.02, "the known-user path should include a real bcrypt round"
+        assert unknown == pytest.approx(known, rel=0.5), f"known {known:.3f}s vs unknown {unknown:.3f}s"
+    finally:
+        with app.app_context():
+            db.drop_all()
+            db.engine.dispose()

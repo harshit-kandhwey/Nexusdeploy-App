@@ -125,16 +125,17 @@ def test_oversized_body_gets_a_json_413(monkeypatch):
     with app.app_context():
         db.create_all()
     client = app.test_client()
+    try:
+        big = client.post("/api/v1/auth/login", json={"username": "x" * 5000, "password": "y"})
+        small = client.post("/api/v1/auth/login", json={"username": "x", "password": "y"})
 
-    big = client.post("/api/v1/auth/login", json={"username": "x" * 5000, "password": "y"})
-    small = client.post("/api/v1/auth/login", json={"username": "x", "password": "y"})
-
-    assert big.status_code == 413
-    assert big.json == {"error": "Request body too large", "max_bytes": 2048}
-    assert small.status_code == 401
-    with app.app_context():
-        db.drop_all()
-        db.engine.dispose()
+        assert big.status_code == 413
+        assert big.json == {"error": "Request body too large", "max_bytes": 2048}
+        assert small.status_code == 401
+    finally:
+        with app.app_context():
+            db.drop_all()
+            db.engine.dispose()
 
 
 def test_default_limit_is_one_mebibyte(app):
@@ -173,18 +174,20 @@ def test_token_lifetimes_follow_the_settings(monkeypatch):
         db.session.add(user)
         db.session.commit()
 
-    body = app.test_client().post("/api/v1/auth/login", json={"username": "alice", "password": "password123"}).json
+    try:
+        body = app.test_client().post("/api/v1/auth/login", json={"username": "alice", "password": "password123"}).json
 
-    def lifetime(token):
-        claims = pyjwt.decode(token, options={"verify_signature": False})
-        return claims["exp"] - claims["iat"]
+        def lifetime(token):
+            claims = pyjwt.decode(token, options={"verify_signature": False})
+            return claims["exp"] - claims["iat"]
 
-    assert app.config["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(seconds=120)
-    assert lifetime(body["access_token"]) == 120
-    assert lifetime(body["refresh_token"]) == 600
-    with app.app_context():
-        db.drop_all()
-        db.engine.dispose()
+        assert app.config["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(seconds=120)
+        assert lifetime(body["access_token"]) == 120
+        assert lifetime(body["refresh_token"]) == 600
+    finally:
+        with app.app_context():
+            db.drop_all()
+            db.engine.dispose()
 
 
 def test_default_lifetimes(app):

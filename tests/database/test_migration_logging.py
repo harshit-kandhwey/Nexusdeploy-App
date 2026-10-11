@@ -59,3 +59,13 @@ def test_the_migration_did_run(fresh_app):
 
     with fresh_app.app_context():
         assert db.session.execute(db.text("SELECT version_num FROM alembic_version")).scalar()
+
+
+def test_the_migration_never_touches_the_flask_logger(fresh_app):
+    """Reading app.logger creates its default handler as a side effect; env.py checks the logger by name instead."""
+    from unittest.mock import PropertyMock, patch
+
+    from flask import Flask
+
+    with patch.object(Flask, "logger", new_callable=PropertyMock, side_effect=AssertionError("app.logger was read")):
+        create_schema(fresh_app)

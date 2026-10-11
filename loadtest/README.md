@@ -18,6 +18,8 @@ locust -f loadtest/locustfile.py --host http://localhost:5000
 
 `src.cli.seed_demo` refuses to run when `ENV` is production or unset, skips a team that already exists (so a second run adds only what is missing) and prints how to log in. Its arguments set the sizes (`--teams`, `--users-per-team`, `--projects-per-team`, `--tasks-per-project`, `--comments-per-task`); if you change the number of teams or users, give the same numbers to Locust as `LOAD_TEAMS` and `LOAD_USERS_PER_TEAM`. For a run without the web UI, add `--headless -u 50 -r 10 --reset-stats -t 90s`.
 
+**Restore the database before each run you want to compare with another.** The load profile creates tasks and comments, so a second run starts against a larger data set than the first and its response times are not comparable. Take a dump after `seed_demo` and restore it (or recreate the database and seed it again) before every run.
+
 The profile is read-heavy: each simulated user signs in as one seeded account and then lists projects and tasks, opens a task, creates and updates tasks, comments, checks notifications and calls `/health`, staying inside its own team.
 
 ## Baseline

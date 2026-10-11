@@ -145,24 +145,44 @@ def test_jwt_signing_keys_defaults_to_just_the_current_key(app):
     assert app.config["JWT_SIGNING_KEYS"] == {app.config["JWT_SECRET_KEY_ID"]: app.config["JWT_SECRET_KEY"]}
 
 
-def test_a_token_signed_with_a_retired_key_still_verifies(prod):
+def test_a_token_signed_with_a_retired_key_still_verifies(prod, monkeypatch):
+    """The retired key authenticates a real user, and a key that was never configured does not."""
+    from src.extensions import db
+    from src.models.user import User
+
     prod(retired_signing_keys=f"old-key={GOOD_JWT[::-1]}")
+    # The token blocklist needs a Redis that answers; the test one, not the unreachable address `prod` sets.
+    monkeypatch.setattr(ProductionConfig, "REDIS_URL", "redis://localhost:6379/15")
     app = create_app("production")
 
-    with app.app_context():
-        forged = pyjwt.encode(
-            {"sub": "1", "type": "access", "fresh": False, "tv": 0},
-            GOOD_JWT[::-1],
+    def token(secret, kid, user):
+        return pyjwt.encode(
+            {"sub": str(user.id), "type": "access", "fresh": False, "tv": user.token_version},
+            secret,
             algorithm="HS256",
-            headers={"kid": "old-key"},
+            headers={"kid": kid},
         )
 
-    with app.test_client() as client:
-        response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"})
+    with app.app_context():
+        db.create_all()
+        try:
+            user = User(email="rot@x.com", username="rotated", full_name="R")
+            user.set_password("password123")
+            db.session.add(user)
+            db.session.commit()
+            retired = token(GOOD_JWT[::-1], "old-key", user)
+            unknown = token("never-configured-secret-value-123456", "never-configured", user)
 
-    # The retired key must decode the token, so the response is not a signature failure. (It is
-    # rejected later, for a reason unrelated to the key: this empty test db has no such user.)
-    assert "signature" not in response.get_data(as_text=True).lower()
+            with app.test_client() as client:
+                accepted = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {retired}"})
+                refused = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {unknown}"})
+
+            assert accepted.status_code == 200 and accepted.get_json()["username"] == "rotated"
+            assert refused.status_code in (401, 422)
+        finally:
+            db.session.remove()
+            db.drop_all()
+            db.engine.dispose()
 
 
 def test_a_forged_token_with_the_old_public_fallback_key_is_rejected(client, auth_headers):

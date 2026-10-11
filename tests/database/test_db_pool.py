@@ -3,6 +3,7 @@ import os
 import psycopg2
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from src import create_app
 from src.config import TestingConfig, parse_engine_options
@@ -122,7 +123,7 @@ def test_pre_ping_survives_a_server_side_connection_kill(server_app):
         pid = db.session.execute(text("SELECT pg_backend_pid()")).scalar()
         db.session.remove()  # back to the pool, still open
 
-        admin = psycopg2.connect(TEST_URL.replace("+psycopg2", ""))
+        admin = psycopg2.connect(make_url(TEST_URL).set(drivername="postgresql").render_as_string(hide_password=False))
         admin.autocommit = True
         admin.cursor().execute("SELECT pg_terminate_backend(%s)", (pid,))
         admin.close()

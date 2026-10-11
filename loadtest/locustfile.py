@@ -49,7 +49,8 @@ class TeamMember(HttpUser):
         self.task_ids = self._ids("/api/v1/tasks?per_page=100", "tasks")
 
     def _sign_in(self, username):
-        for _ in range(6):
+        attempts = 6
+        for attempt in range(attempts):
             with self.client.post(
                 "/api/v1/auth/login",
                 json={"username": username, "password": PASSWORD},
@@ -57,6 +58,12 @@ class TeamMember(HttpUser):
                 catch_response=True,
             ) as response:
                 if response.status_code == 429:
+                    if attempt == attempts - 1:
+                        # Every attempt was limited: this response is the failed login, so the run cannot look
+                        # healthy while no authenticated workload ran.
+                        response.failure("login rate-limited on every attempt")
+                        self.environment.runner.quit()
+                        return
                     response.success()  # locked or limited: wait as told and try again
                     time.sleep(int(response.headers.get("Retry-After", "5")))
                     continue
@@ -66,17 +73,6 @@ class TeamMember(HttpUser):
                     return
                 self.client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
                 return
-        # Every attempt was limited: report it as a failed login, so the run cannot look healthy
-        # while no authenticated workload ran.
-        self.environment.events.request.fire(
-            request_type="POST",
-            name="/auth/login",
-            response_time=0,
-            response_length=0,
-            exception=RuntimeError("login rate-limited on every attempt"),
-            context={},
-        )
-        self.environment.runner.quit()
 
     def _ids(self, path, key):
         with self.client.get(path, name=path.split("?")[0] + " (setup)", catch_response=True) as response:

@@ -5,6 +5,7 @@ in CI; unset and skipped in an ordinary local run)."""
 
 import io
 import os
+import uuid
 
 import pytest
 
@@ -38,11 +39,55 @@ def _s3_backend():
     return S3StorageBackend(bucket=bucket, region="us-east-1", endpoint_url=endpoint)
 
 
+class _OwnKeys:
+    """
+    A backend whose keys all live under a prefix unique to one test, and which removes what the test stored. The
+    bucket outlives the run (MinIO keeps it between runs), so fixed keys such as "docs/a.txt" would otherwise
+    leave objects behind and let one run see another's.
+    """
+
+    def __init__(self, backend):
+        self._backend = backend
+        self._prefix = f"test-{uuid.uuid4().hex}/"
+        self._stored = set()
+
+    def _key(self, key):
+        return self._prefix + key
+
+    def upload(self, key, fileobj, content_type=None):
+        self._stored.add(key)
+        return self._backend.upload(self._key(key), fileobj, content_type=content_type)
+
+    def open(self, key):
+        return self._backend.open(self._key(key))
+
+    def delete(self, key):
+        return self._backend.delete(self._key(key))
+
+    def exists(self, key):
+        return self._backend.exists(self._key(key))
+
+    def download_url(self, key, *args, **kwargs):
+        return self._backend.download_url(self._key(key), *args, **kwargs)
+
+    def cleanup(self):
+        for key in self._stored:
+            try:
+                self._backend.delete(self._key(key))
+            except Exception:
+                pass  # best effort: a leftover under a unique prefix cannot disturb another test
+
+
 @pytest.fixture(params=["local", "s3"])
 def backend(request, tmp_path):
     if request.param == "local":
-        return _local_backend(tmp_path)
-    return _s3_backend()
+        yield _local_backend(tmp_path)
+        return
+    own = _OwnKeys(_s3_backend())
+    try:
+        yield own
+    finally:
+        own.cleanup()
 
 
 def test_upload_then_open_round_trips_the_content(backend):

@@ -199,3 +199,10 @@ def test_an_audit_row_has_no_trace_when_tracing_is_off(client, auth_headers):
 
     row = AuditLog.query.filter_by(action="login").order_by(AuditLog.id.desc()).first()
     assert row.trace_id is None
+
+
+def test_a_worker_signal_without_a_logger_is_ignored(app, monkeypatch):
+    """Celery can fire the setup signals with logger=None; restyling must not fail on it."""
+    monkeypatch.setattr(logs, "_selected_format", "json")
+
+    after_setup_logger.send(sender=None, logger=None, loglevel=20, logfile=None, format="", colorize=False)

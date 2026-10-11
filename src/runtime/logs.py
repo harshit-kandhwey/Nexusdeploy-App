@@ -131,7 +131,7 @@ def _install_celery_hooks():
     from celery.signals import after_setup_logger, after_setup_task_logger
 
     def restyle(logger=None, **kwargs):
-        if _selected_format != "json":
+        if logger is None or _selected_format != "json":
             return
         for handler in logger.handlers:
             handler.setFormatter(JsonFormatter())

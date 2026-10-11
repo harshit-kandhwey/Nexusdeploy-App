@@ -127,7 +127,7 @@ def test_a_bug_is_not_retried_and_is_dead_lettered(app, dead_letters):
     body = json.loads(entry)
     assert body["task"] == "tasks.send_task_assignment_email"
     assert body["args"] == [1, 1]
-    assert "TypeError: bad" in body["error"]
+    assert body["error"] == "TypeError"
     assert body["id"]
 
 
@@ -181,16 +181,17 @@ def test_a_dead_letter_keeps_ids_but_not_text_or_keyword_arguments():
     assert "Secret launch plan" not in json.dumps(body) and "t0ken" not in json.dumps(body)
 
 
-def test_a_dead_letter_error_is_one_short_line():
+def test_a_dead_letter_error_is_the_exception_class_only():
+    """The message can carry a connection string, a storage key or a task title: none of it is kept."""
     long_message = "postgresql://user:hunter2@db/prod refused\n" + "x" * 500
     body = _recorded([], {}, RuntimeError(long_message))
 
-    assert body["error"].startswith("RuntimeError: postgresql://")
-    assert "\n" not in body["error"] and len(body["error"]) < 230 and body["error"].endswith("...")
+    assert body["error"] == "RuntimeError"
+    assert "hunter2" not in json.dumps(body) and "postgresql" not in json.dumps(body)
 
 
 def test_the_failure_log_line_is_the_same_short_description(caplog):
     with patch("src.extensions.redis_client"):
         record_dead_letter("t", "id-1", [], {}, RuntimeError("y" * 500))
 
-    assert "y" * 300 not in caplog.text and "failed permanently: RuntimeError: " in caplog.text
+    assert "yyyy" not in caplog.text and "failed permanently: RuntimeError" in caplog.text

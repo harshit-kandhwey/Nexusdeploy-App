@@ -4,6 +4,9 @@ clear message, and the environment the app reports is the config it actually loa
 """
 
 import importlib
+import os
+import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -65,15 +68,26 @@ def test_seeding_is_skipped_when_env_is_unset(app, monkeypatch, capsys):
     assert "ENV=production" in capsys.readouterr().out
 
 
+@pytest.fixture
+def entrypoints_restored():
+    """Reloading an entrypoint rebuilds its module-level app (and a refused start-up leaves it half built);
+    put both back as an ordinary testing start-up leaves them, so the next test sees a normal module."""
+    yield
+    with patch.dict(os.environ, {"ENV": "testing"}):
+        for name in ("src.wsgi", "src.celery_worker"):
+            if name in sys.modules:
+                importlib.reload(sys.modules[name])
+
+
 @pytest.mark.parametrize("name", ["src.wsgi", "src.celery_worker"])
-def test_entrypoints_use_the_env_variable(monkeypatch, name):
+def test_entrypoints_use_the_env_variable(monkeypatch, name, entrypoints_restored):
     monkeypatch.setenv("ENV", "testing")
 
     assert importlib.reload(importlib.import_module(name)).app.config["ENV"] == "testing"
 
 
 @pytest.mark.parametrize("name", ["src.wsgi", "src.celery_worker"])
-def test_entrypoints_start_as_production_when_env_is_unset(monkeypatch, name):
+def test_entrypoints_start_as_production_when_env_is_unset(monkeypatch, name, entrypoints_restored):
     """Production validation runs, so a deploy with nothing configured fails instead of running dev settings."""
     module = importlib.import_module(name)
     for var in ("ENV", "SECRET_KEY", "JWT_SECRET_KEY", "DATABASE_URL"):

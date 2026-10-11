@@ -94,19 +94,13 @@ def dead_letter_key():
     return queue_metrics.dead_letter_key(celery.conf.task_default_queue or "celery")
 
 
-DEAD_LETTER_ERROR_CHARS = 200
-
-
 def describe_error(exc):
     """
-    The exception class and the start of its message, on one line. A message can carry a connection string,
-    a storage key or a task title, and a dead-letter list or a log line is read by more people than the
-    request was, so only the first DEAD_LETTER_ERROR_CHARS characters are kept.
+    The exception class, nothing else. A message can carry a connection string, a storage key or a task title,
+    and a dead-letter list or a log line is read by more people than the request was; Celery logs the
+    traceback of a failed task, which is where whoever debugs it looks.
     """
-    message = " ".join(str(exc).split())
-    if len(message) > DEAD_LETTER_ERROR_CHARS:
-        message = message[:DEAD_LETTER_ERROR_CHARS] + "..."
-    return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+    return type(exc).__name__
 
 
 def _ids_only(args):

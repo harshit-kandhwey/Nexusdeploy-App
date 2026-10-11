@@ -17,7 +17,7 @@ config = context.config
 # so that is only done when nothing has (and never at the cost of loggers that exist).
 # fileConfig closes handlers it replaces, so it must not run once the app has attached any (the root
 # logger or the app's own logger).
-if not logging.getLogger().handlers and not current_app.logger.handlers:
+if not logging.getLogger().handlers and not logging.getLogger(current_app.name).handlers:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 logger = logging.getLogger("alembic.env")
 
