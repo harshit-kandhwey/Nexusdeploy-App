@@ -209,3 +209,22 @@ def test_the_opener_cannot_read_local_files():
 
     with pytest.raises(urllib.error.URLError):
         _opener.open("file:///etc/hostname", timeout=1)
+
+
+@pytest.mark.parametrize("status", [408, 429])
+def test_request_timeout_and_too_many_requests_are_retried_like_a_5xx(app, status):
+    """The endpoint answered, but asked to be tried again later: transient, not a permanent rejection."""
+    app.config["WEBHOOK_URL"] = "https://example.com/hook"
+    app.config["WEBHOOK_SECRET"] = None
+    with app.app_context(), patch(URLOPEN, return_value=_response(status)):
+        with pytest.raises(ConnectionError, match=str(status)):
+            deliver_webhook("task.assigned", {"task_id": 1})
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 422])
+def test_the_other_4xx_statuses_are_still_permanent(app, status):
+    app.config["WEBHOOK_URL"] = "https://example.com/hook"
+    app.config["WEBHOOK_SECRET"] = None
+    with app.app_context(), patch(URLOPEN, return_value=_response(status)):
+        with pytest.raises(WebhookRejected):
+            deliver_webhook("task.assigned", {"task_id": 1})

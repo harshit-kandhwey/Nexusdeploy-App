@@ -81,3 +81,39 @@ def test_empty_if_match_is_a_mismatch_not_an_absent_precondition():
     request = MagicMock()
     request.headers.get.return_value = ""
     assert if_match_mismatch(request, _entity()) is True
+
+
+def _matches(header, entity):
+    request = MagicMock()
+    request.headers.get.return_value = header
+    return if_match_mismatch(request, entity) is False
+
+
+def test_a_tag_that_contains_a_comma_is_one_tag(monkeypatch):
+    """Entity-tags are quoted strings and may hold a comma; splitting on every comma cut such a tag in two."""
+    monkeypatch.setattr("src.utils.etag.compute_etag", lambda entity: '"abc,def"')
+    assert _matches('"abc,def"', _entity()) is True
+    assert _matches('"x", "abc,def"', _entity()) is True
+    assert _matches('"abc", "def"', _entity()) is False
+
+
+def test_a_comma_inside_another_tag_is_not_a_separator(monkeypatch):
+    monkeypatch.setattr("src.utils.etag.compute_etag", lambda entity: '"def"')
+    assert _matches('"abc,def"', _entity()) is False
+
+
+def test_an_unquoted_value_is_not_an_entity_tag():
+    entity = _entity()
+    assert _matches(compute_etag(entity).strip('"'), entity) is False
+    assert _matches("garbage, more garbage", entity) is False
+
+
+def test_weak_tags_in_a_list_are_ignored_not_matched():
+    entity = _entity()
+    assert _matches("W/" + compute_etag(entity) + ", " + compute_etag(entity), entity) is True
+    assert _matches("W/" + compute_etag(entity), entity) is False
+
+
+def test_whitespace_around_the_tags_is_allowed():
+    entity = _entity()
+    assert _matches("  " + compute_etag(entity) + '  ,  "other"', entity) is True

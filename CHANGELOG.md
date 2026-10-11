@@ -111,6 +111,12 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- A wrong `current_password` on `PUT /users/{id}` now writes a `password_change_failed` audit row and counts against a limit of ten wrong guesses an hour per user: after that, password changes for that user answer `429` until the hour is over (a correct password and other profile edits are neither counted nor limited).
+
+- `GET /tasks` pages with the shared keyset helper (`cursor_paginate`) like every other list endpoint instead of its own copy of the logic; nothing changes for a client.
+
+- The webhook treats `408` and `429` answers as transient and retries them with backoff like a `5xx` (they were permanent failures); the text log format escapes the exception text inside a traceback as well as the message, so an exception built from user input cannot end the line and forge another; and `If-Match` is parsed as a list of quoted entity-tags instead of being split on every comma.
+
 - Small fixes: the readiness probe logs "database is ahead of this build" once per revision per process instead of on every probe; an admin's user update that names a team that does not exist is refused before the admin rows are locked; the worker log restyling ignores a signal without a logger; `migrations/env.py` checks for logging handlers without reading `app.logger`; the load-test login records its own last rate-limited response as the failure; and tests clean up after themselves when an assertion fails.
 
 - Upload content checks are tighter: `image/webp` needs `WEBP` at bytes 8 to 12 (a WAV or AVI, which also start with `RIFF`, is refused), and `text/plain` and `text/csv` accept an invalid UTF-8 byte nowhere, only a character cut off at the end of the 8 KiB sample (a lone `0xFF` used to pass).

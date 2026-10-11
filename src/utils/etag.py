@@ -6,6 +6,10 @@ comparison, and a weak tag can never match one.
 """
 
 import hashlib
+import re
+
+# One entity-tag: an optional weak marker and a quoted string, which may itself hold a comma.
+_ENTITY_TAG = re.compile(r'(W/)?"[^"]*"')
 
 
 def compute_etag(entity):
@@ -25,9 +29,11 @@ def if_match_mismatch(request, entity):
     # is a mismatch rather than a silent unconditional write.
     if if_match is None:
         return False
-    # "*" matches any current representation; otherwise the header is a comma-separated list
-    # of entity-tags, and the precondition holds if any one of them is the current tag.
+    # "*" matches any current representation; otherwise the header is a list of entity-tags, and the
+    # precondition holds if any one of them is the current tag. The tags are read as quoted strings, not
+    # split on commas, because a quoted tag may contain one. If-Match uses strong comparison, so a weak tag
+    # (W/"...") never matches.
     if if_match.strip() == "*":
         return False
     current = compute_etag(entity)
-    return not any(tag.strip() == current for tag in if_match.split(","))
+    return not any(not m.group(1) and m.group(0) == current for m in _ENTITY_TAG.finditer(if_match))

@@ -1,9 +1,9 @@
 import secrets
 
-from flask import jsonify, request
+from flask import g, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
-from ...extensions import db
+from ...extensions import db, limiter
 from ...models.audit_log import AuditLog
 from ...models.notification import Notification
 from ...models.preload import comments_to_dicts, tasks_to_dicts, time_entries_to_dicts
@@ -182,8 +182,21 @@ def get_user(user_id):
     return jsonify(user.to_dict(include_email=include_email)), 200
 
 
+def _is_not_a_password_change():
+    """The limit below is for password changes only; any other profile edit is exempt from it."""
+    body = request.get_json(silent=True)
+    return not (isinstance(body, dict) and "password" in body)
+
+
+def _password_check_failed(response):
+    """Only a wrong current_password uses up the budget: a correct one, or no guess at all, costs nothing."""
+    return bool(g.get("password_check_failed"))
+
+
+# Ten wrong current_password guesses an hour per user, then password changes are refused (429) until the hour is over.
 @api_v1.route("/users/<int:user_id>", methods=["PUT"])
 @jwt_required()
+@limiter.limit("10 per hour", exempt_when=_is_not_a_password_change, deduct_when=_password_check_failed)
 def update_user(user_id):
     """Update user profile"""
     current_user, error_response = get_current_user_or_401()
@@ -225,6 +238,19 @@ def update_user(user_id):
             # A stolen access token alone must not be enough to take over the account.
             if not user.check_password(data.get("current_password") or ""):
                 db.session.rollback()
+                # Recorded and counted: a stolen access token alone can otherwise guess the password at leisure.
+                g.password_check_failed = True
+                db.session.add(
+                    AuditLog(
+                        user_id=current_user_id,
+                        action="password_change_failed",
+                        entity_type="user",
+                        entity_id=user_id,
+                        changes={},
+                        ip_address=request.remote_addr,
+                    )
+                )
+                db.session.commit()
                 return jsonify({"error": "current_password is required and must be correct"}), 400
         else:
             # Only an admin reaches this branch. Another admin's password changes through the reset email.

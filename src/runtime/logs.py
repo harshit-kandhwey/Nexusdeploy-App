@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import sys
+import traceback
 from datetime import datetime, timezone
 
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -104,6 +105,23 @@ class TextFormatter(logging.Formatter):
         safe.msg = escape_control_characters(record.getMessage())
         safe.args = None
         return super().format(safe)
+
+    def formatException(self, exc_info):
+        """
+        The traceback with each exception's own "Type: message" text escaped. The frames and code lines are the
+        interpreter's, but a message is often built from user input and must not end the line either.
+        """
+        text = super().formatException(exc_info)
+        error = exc_info[1]
+        seen = set()
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            described = "".join(traceback.format_exception_only(type(error), error)).rstrip("\n")
+            escaped = escape_control_characters(described)
+            if escaped != described:
+                text = text.replace(described, escaped)
+            error = error.__cause__ or error.__context__
+        return text
 
 
 def make_formatter(fmt):

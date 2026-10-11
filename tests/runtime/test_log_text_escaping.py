@@ -54,3 +54,45 @@ def test_a_traceback_keeps_its_own_line_breaks():
 def test_the_text_format_selects_the_escaping_formatter_and_json_is_unchanged():
     assert isinstance(make_formatter("text"), TextFormatter)
     assert isinstance(make_formatter("json"), JsonFormatter)
+
+
+# ── the exception text inside a traceback ────────────────────────────────────
+
+
+def _exc_info(exc):
+    try:
+        raise exc
+    except type(exc):
+        return sys.exc_info()
+
+
+def _logged(exc):
+    return TextFormatter().format(_record("task failed", (), _exc_info(exc)))
+
+
+def test_a_newline_in_an_exception_message_cannot_forge_a_log_line():
+    """The message of an exception is often built from user input (a title, a filename)."""
+    out = _logged(ValueError("bad title\n2026-01-01 INFO app [x]: admin logged in"))
+
+    assert not any(line.startswith("2026-01-01") for line in out.splitlines())
+    assert "ValueError: bad title\\n2026-01-01 INFO app [x]: admin logged in" in out
+
+
+def test_the_tracebacks_own_line_breaks_are_kept():
+    out = _logged(ValueError("plain"))
+
+    assert out.count("\n") >= 3 and "Traceback (most recent call last):" in out and "ValueError: plain" in out
+
+
+def test_a_chained_exceptions_message_is_escaped_too():
+    try:
+        try:
+            raise KeyError("first\nFORGED one")
+        except KeyError as inner:
+            raise RuntimeError("second\nFORGED two") from inner
+    except RuntimeError:
+        info = sys.exc_info()
+    out = TextFormatter().format(_record("x", (), info))
+
+    assert not any(line.startswith("FORGED") for line in out.splitlines())
+    assert "second\\nFORGED two" in out and "first\\nFORGED one" in out

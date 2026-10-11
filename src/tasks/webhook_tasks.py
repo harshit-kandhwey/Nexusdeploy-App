@@ -24,6 +24,8 @@ from ..services import circuit_breaker
 from ..utils.network import plain_http_allowed
 
 TIMEOUT_SECONDS = 5
+# 4xx statuses that mean "try again later", not "this request is wrong".
+TRANSIENT_CLIENT_STATUSES = (408, 429)
 
 
 class WebhookRejected(Exception):
@@ -74,8 +76,8 @@ def deliver_webhook(event_type, payload):
     error, when WEBHOOK_URL is unset — the feature is off by default.
 
     Retried (with backoff, by the shared ReliableTask base every task already uses) on a
-    connection failure, timeout, or 5xx from the endpoint. A 4xx is treated as a bug in the
-    payload or the receiver's own configuration, not a transient fault, and is not retried —
+    connection failure, timeout, 5xx, 408 or 429 from the endpoint. Any other 4xx is treated as a bug in
+    the payload or the receiver's own configuration, not a transient fault, and is not retried —
     it fails at once and is recorded like any other permanent task failure
     (extensions.record_dead_letter).
     """
@@ -111,7 +113,8 @@ def deliver_webhook(event_type, payload):
             # Connection refused, DNS failure, TLS error, connect/read timeout: worth retrying.
             raise ConnectionError(str(exc)) from exc
 
-        if status >= 500:
+        # 408 and 429 are 4xx, but the endpoint asked to be tried again later: transient, like a 5xx.
+        if status >= 500 or status in TRANSIENT_CLIENT_STATUSES:
             raise ConnectionError(f"webhook endpoint returned {status}")
         if status >= 300:
             raise WebhookRejected(f"webhook endpoint rejected the payload or redirected it: {status}")
