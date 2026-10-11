@@ -150,13 +150,6 @@ def get_json_body(request, required=False):
     return data
 
 
-def require_fields(data, *fields):
-    """Raise if any required key is absent. Reports every missing field at once."""
-    missing = [f for f in fields if f not in data]
-    if missing:
-        raise ValidationError(f'Missing required fields: {", ".join(missing)}')
-
-
 # Length limits. They equal the String columns they guard (models/*.py); on PostgreSQL
 # a longer value is a DataError and a 500, and SQLite would store it silently.
 TITLE_MAX = 200  # tasks.title

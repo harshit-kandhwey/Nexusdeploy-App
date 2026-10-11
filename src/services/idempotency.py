@@ -80,8 +80,12 @@ def begin(user_id, route, idempotency_key, body, ttl_seconds=IN_PROGRESS_TTL_SEC
     if raw is None:
         return None, None  # the reservation expired between the failed NX and this read
 
-    record = json.loads(raw)
-    if record.get("fingerprint") != fingerprint:
+    try:
+        record = json.loads(raw)
+        stored_fingerprint = record.get("fingerprint")
+    except (ValueError, AttributeError):
+        return None, None  # an unreadable value is no reservation; the request runs as if the key were unseen
+    if stored_fingerprint != fingerprint:
         raise IdempotencyConflict()
     if "status" not in record:
         raise IdempotencyInProgress()  # reserved by a request that has not finished yet

@@ -101,17 +101,3 @@ def cursor_paginate(query, model, cursor_token, per_page):
     items = items[:per_page]
     next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
     return items, next_cursor, None
-
-
-def paginate(query, page=1, per_page=20):
-    """Helper for pagination"""
-    items = query.paginate(page=page, per_page=min(per_page, MAX_PER_PAGE), error_out=False)
-
-    return {
-        "items": items.items,
-        "total": items.total,
-        "pages": items.pages,
-        "current_page": items.page,
-        "has_next": items.has_next,
-        "has_prev": items.has_prev,
-    }

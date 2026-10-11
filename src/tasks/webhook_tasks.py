@@ -12,6 +12,7 @@ still succeeds.
 
 import hashlib
 import hmac
+import http.client
 import json
 import time
 import urllib.error
@@ -109,8 +110,8 @@ def deliver_webhook(event_type, payload):
                 status = response.status
         except urllib.error.HTTPError as exc:
             status = exc.code
-        except (urllib.error.URLError, TimeoutError) as exc:
-            # Connection refused, DNS failure, TLS error, connect/read timeout: worth retrying.
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException) as exc:
+            # Connection refused, DNS failure, TLS error, timeout, a reply cut short or malformed: worth retrying.
             raise ConnectionError(str(exc)) from exc
 
         # 408 and 429 are 4xx, but the endpoint asked to be tried again later: transient, like a 5xx.

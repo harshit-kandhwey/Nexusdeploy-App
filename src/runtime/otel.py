@@ -7,6 +7,8 @@ Ephemeral-Deploy's docs/design-decisions.md#self-hosted-tracing-otel-collector--
 import logging
 import os
 
+from ..config.obs import redact_url
+
 logger = logging.getLogger(__name__)
 
 _enabled = False
@@ -33,7 +35,7 @@ def setup_tracing():
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
     trace.set_tracer_provider(provider)
     _enabled = True
-    logger.info("OTel tracing enabled: service=%s endpoint=%s", service_name, endpoint)
+    logger.info("OTel tracing enabled: service=%s endpoint=%s", service_name, redact_url(endpoint))
 
 
 def instrument(app):

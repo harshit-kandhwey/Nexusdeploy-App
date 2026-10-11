@@ -41,7 +41,23 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def _build_opener():
+    """http and https only: build_opener() would add handlers for file:// and ftp://, and redirects are refused."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        _NoRedirect(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _build_opener()
 
 
 def _plain_http_allowed(target):
@@ -88,6 +104,9 @@ def main():
         return 1
     if not probe_password:
         print("SMOKE_PASSWORD not set — the probe account is required; the seed admin is never used here")
+        return 1
+    if urlsplit(target).scheme not in ("http", "https"):
+        print("SMOKE_TEST_TARGET_URL must start with http:// or https://")
         return 1
     if urlsplit(target).scheme == "http" and not _plain_http_allowed(target):
         print("SMOKE_TEST_TARGET_URL must use https for a public host")
