@@ -23,7 +23,7 @@ class TimeEntry(db.Model):
         return {
             "id": self.id,
             "task_id": self.task_id,
-            "user": self.user.to_dict() if self.user else None,
+            "user": self.user.to_public_dict() if self.user else None,
             "minutes": self.minutes,
             "note": self.note,
             "created_at": self.created_at.isoformat(),

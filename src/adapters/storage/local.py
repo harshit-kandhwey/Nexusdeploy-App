@@ -33,7 +33,7 @@ class LocalStorageBackend(StorageBackend):
         except OSError as e:
             raise StorageError(str(e)) from e
 
-    def download_url(self, key, expires_in=3600):
+    def download_url(self, key, expires_in=3600, filename=None):
         return None
 
     def open(self, key):

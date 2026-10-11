@@ -8,7 +8,6 @@ def test_health_endpoint_structure(client):
     assert response.json is not None
     assert "status" in response.json
     assert "database" in response.json
-    assert "version" in response.json
 
 
 def test_health_database_up(client):
@@ -44,7 +43,6 @@ def test_home_endpoint(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "message" in response.json
-    assert "version" in response.json
     assert "documentation" in response.json
 
 

@@ -48,7 +48,7 @@ def get_watchers(task_id):
     if error_response:
         return error_response
 
-    return jsonify({"watchers": [w.to_dict() for w in task.watchers]}), 200
+    return jsonify({"watchers": [w.to_public_dict() for w in task.watchers]}), 200
 
 
 @api_v1.route("/tasks/<int:task_id>/watch", methods=["POST"])

@@ -79,8 +79,6 @@ def _check_health():
                     "status": "unhealthy",
                     "database": "unhealthy",
                     "redis": "unknown",
-                    "version": app.config["VERSION"],
-                    "environment": app.config["ENV"],
                 }
             ),
             503,
@@ -100,8 +98,6 @@ def _check_health():
             "status": overall,
             "database": db_status,
             "redis": redis_status,
-            "version": app.config["VERSION"],
-            "environment": app.config["ENV"],
         }
     ), (200 if overall == "healthy" else 503)
 
@@ -508,6 +504,12 @@ def create_app(config_name):
                 endpoint=request.endpoint or "unknown",
                 status=response.status_code,
             ).inc()
+        # No response is to be second-guessed by a browser's content sniffing.
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        # Everything under the API (tokens, profiles, task data, the errors that go with them) is for one caller:
+        # no browser or shared cache keeps it. The operational routes and /apidocs keep their own caching.
+        if request.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     # See Ephemeral-Deploy's docs/design-decisions.md#health-vs-ready
@@ -556,8 +558,6 @@ def create_app(config_name):
             jsonify(
                 {
                     "message": "NexusDeploy Project Management API",
-                    "version": app.config["VERSION"],
-                    "environment": app.config["ENV"],
                     "documentation": "/apidocs",
                 }
             ),

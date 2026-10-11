@@ -193,7 +193,7 @@ def download_attachment(attachment_id):
 
     storage = get_storage_backend()
     try:
-        url = storage.download_url(attachment.storage_key)
+        url = storage.download_url(attachment.storage_key, filename=attachment.filename)
     except StorageError as e:
         current_app.logger.error("attachment download failed: %s", e)
         return jsonify({"error": "Could not retrieve the file"}), 502

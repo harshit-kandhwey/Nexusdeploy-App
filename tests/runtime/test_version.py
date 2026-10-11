@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 REPORT = """
 from src import create_app
 client = create_app("testing").test_client()
-print(client.get("/").json["version"])
+print(client.application.config["VERSION"])
 """
 
 

@@ -266,6 +266,9 @@ def validate_labels(value, field):
     for item in value:
         if not isinstance(item, str):
             raise ValidationError(f"{field} must be a list of strings")
+        if has_control_characters(item):
+            # The same rule as validate_text: NUL is a database error and the rest is never typed text.
+            raise ValidationError(f"{field} labels must not contain control characters")
         label = item.strip()
         if not label:
             raise ValidationError(f"{field} must not contain empty labels")
@@ -379,7 +382,7 @@ def validate_status_transition(old_status, new_status):
         raise ValidationError(f"cannot move a task from {old_status!r} to {new_status!r}")
 
 
-def validate_password(password, min_length=8):
+def validate_password(password, min_length=12):
     """
     Validate a plaintext password.
 

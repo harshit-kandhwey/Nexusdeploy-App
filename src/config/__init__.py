@@ -211,10 +211,10 @@ class Config:
     # can still expose it without a code change.
     ENABLE_SWAGGER = _env_flag("ENABLE_SWAGGER", default=True)
 
-    # Minimum password length. The 72-byte ceiling is enforced in the API layer:
-    # bcrypt silently truncates beyond 72 bytes, so a longer passphrase would
-    # give a false sense of strength.
-    MIN_PASSWORD_LENGTH = 8
+    # Minimum length of a password being set (registration confirm, reset confirm, change). A password set under an
+    # older, lower minimum still works: login does not apply it. The 72-byte ceiling is enforced in the API layer:
+    # bcrypt silently truncates beyond 72 bytes, so a longer passphrase would give a false sense of strength.
+    MIN_PASSWORD_LENGTH = 12
 
     # A build stamp (the VERSION variable, set by the image build) wins; the Dockerfile's own placeholder
     # "unknown" and a blank count as no stamp, and the version then comes from src/version.py.
@@ -303,6 +303,9 @@ class TestingConfig(Config):
     """
 
     TESTING = True
+    # The suite's fixtures and flows use short passwords such as "password123"; tests of the shipped default set
+    # MIN_PASSWORD_LENGTH back to Config's value (tests/auth/test_password_minimum.py).
+    MIN_PASSWORD_LENGTH = 8
     # Never DATABASE_URL: that names a real database in CI and deployed
     # environments, and the suite drops every table it creates.
     SQLALCHEMY_DATABASE_URI = os.environ.get("TEST_DATABASE_URL") or "sqlite:///:memory:"

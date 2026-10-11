@@ -3,7 +3,7 @@ from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ...services import circuit_breaker
-from .base import PRESIGN_SECONDS, StorageBackend, StorageError
+from .base import PRESIGN_SECONDS, StorageBackend, StorageError, attachment_content_disposition
 
 # Throttling answers mean the service is overloaded, so they count toward the breaker like a 5xx.
 _THROTTLING_CODES = {"SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded"}
@@ -84,13 +84,15 @@ class S3StorageBackend(StorageBackend):
                 extra_args["SSEKMSKeyId"] = self._kms_key_id
         self._call(lambda: self._client.upload_fileobj(fileobj, self._bucket, key, ExtraArgs=extra_args))
 
-    def download_url(self, key, expires_in=PRESIGN_SECONDS):
+    def download_url(self, key, expires_in=PRESIGN_SECONDS, filename=None):
         # Presigning is local signing only: no network call, so it stays outside the breaker.
         # A success here must not clear the failure count of real S3 calls.
+        params = {"Bucket": self._bucket, "Key": key}
+        if filename is not None:
+            # Without it a PDF or an image renders inline on the storage origin.
+            params["ResponseContentDisposition"] = attachment_content_disposition(filename)
         try:
-            return self._client.generate_presigned_url(
-                "get_object", Params={"Bucket": self._bucket, "Key": key}, ExpiresIn=expires_in
-            )
+            return self._client.generate_presigned_url("get_object", Params=params, ExpiresIn=expires_in)
         except (ClientError, BotoCoreError) as e:
             raise StorageError(str(e)) from e
 

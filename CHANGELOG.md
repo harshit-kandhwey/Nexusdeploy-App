@@ -29,6 +29,11 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Changed
 
+- **Response shape (breaking for clients that read other users' details):** `creator`, `assignee`, a time entry's `user` and the watcher entries on tasks now carry `{id, username, full_name}` only (no email, role, team or timestamps); a user's full profile is returned only for their own record.
+- **`/health` and `/` no longer return `version` or `environment`.** Probes and dashboards that read those fields must stop; this repo's `healthcheck.py` and smoke test do not.
+- The minimum length of a new password is 12 (`MIN_PASSWORD_LENGTH`, was 8) on registration confirmation, reset confirmation and change. Login is unaffected, so existing shorter passwords keep working until changed.
+- Every response carries `X-Content-Type-Options: nosniff`; responses under `/api/` also carry `Cache-Control: no-store`.
+- With `STORAGE_BACKEND=s3` the presigned download URL asks for `Content-Disposition: attachment` under the stored filename (ASCII fallback plus UTF-8 `filename*`), so a browser saves the file instead of rendering it. Task labels with control characters other than tab and newline are refused with 400. ADR 0007 now states the 404 (not 403) that the code has always returned for users and teams outside the caller's scope.
 - Restructured `src/` into its documented target layout; split adapters (storage, email, scan) behind provider-neutral interfaces chosen by env var.
 - Moved to Python 3.13 (distroless has no 3.12).
 - Case-insensitive, lowercase-on-write identifiers (usernames, emails).

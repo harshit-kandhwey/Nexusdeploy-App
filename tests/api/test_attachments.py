@@ -217,6 +217,23 @@ def test_download_returns_502_when_download_url_raises(app, client, world):
     assert "Could not retrieve" in r.json["error"]
 
 
+def test_a_presigned_download_is_asked_for_under_the_stored_filename(app, client, world):
+    """SA-10: the redirect target must make the browser download, so the route names the file to the backend."""
+    with patch(DELAY):
+        r = _upload(client, world, filename="Q3 report.pdf")
+    attachment_id = r.json["id"]
+    with app.app_context():
+        db.session.get(Attachment, attachment_id).scan_status = "clean"
+        db.session.commit()
+
+    with patch("src.api.v1.attachments.get_storage_backend") as mock_get_backend:
+        mock_get_backend.return_value.download_url.return_value = "https://bucket.example/obj?sig=1"
+        r = client.get(f"/api/v1/attachments/{attachment_id}/download", headers=world["h"])
+
+    assert r.status_code == 302 and r.headers["Location"] == "https://bucket.example/obj?sig=1"
+    assert mock_get_backend.return_value.download_url.call_args.kwargs["filename"] == "Q3 report.pdf"
+
+
 def test_download_is_denied_for_a_user_outside_the_task_team(app, client, world):
     with patch(DELAY):
         r = _upload(client, world)
