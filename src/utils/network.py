@@ -37,12 +37,18 @@ def plaintext_redis_to_public_host(url):
 
 
 def plain_http_allowed(url):
-    """True when `url` may use plain http: localhost, a loopback or a private address. A public host needs https."""
+    """
+    True when `url` may use plain http: localhost, a loopback or a private address. A public host needs https.
+    A link-local address (169.254.0.0/16, fe80::/10) is refused although Python counts it as private: the cloud
+    metadata endpoint 169.254.169.254 lives there, and a webhook must not be pointed at it in clear text.
+    """
     host = urlsplit(url).hostname or ""
     if host == "localhost":
         return True
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
+        return False
+    if address.is_link_local:
         return False
     return address.is_loopback or address.is_private
