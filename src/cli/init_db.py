@@ -310,10 +310,14 @@ def create_schema(app, migrations_url=None):
 
     if migrations_url:
         app.config["MIGRATIONS_DATABASE_URI"] = migrations_url
-    with app.app_context():
-        with _init_lock(db):
-            upgrade()
-        print("✓ Database schema upgraded to latest revision (flask db upgrade)")
+    try:
+        with app.app_context():
+            with _init_lock(db):
+                upgrade()
+            print("✓ Database schema upgraded to latest revision (flask db upgrade)")
+    finally:
+        # The URL carries the master password; keep it in the config only while Alembic reads it.
+        app.config.pop("MIGRATIONS_DATABASE_URI", None)
 
 
 def _is_local_database(uri):

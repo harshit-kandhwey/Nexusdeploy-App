@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import psycopg2
 import pytest
+from flask import current_app
 from psycopg2 import errors
 from sqlalchemy.engine import make_url
 
@@ -154,10 +155,25 @@ def test_there_is_no_migration_url_without_an_app_role(master_env, monkeypatch):
 
 def test_create_schema_hands_the_migration_url_to_alembic(master_env):
     app = create_app("testing")
-    with patch("flask_migrate.upgrade") as upgrade:
+    seen = []
+
+    def read_config():
+        seen.append(current_app.config.get("MIGRATIONS_DATABASE_URI"))
+
+    with patch("flask_migrate.upgrade", side_effect=read_config) as upgrade:
         create_schema(app, migrations_url="postgresql://nexusadmin:masterpw@db.internal/x")
     upgrade.assert_called_once()
-    assert app.config["MIGRATIONS_DATABASE_URI"] == "postgresql://nexusadmin:masterpw@db.internal/x"
+    assert seen == ["postgresql://nexusadmin:masterpw@db.internal/x"]
+    # The master password does not stay in the config once the upgrade is done.
+    assert "MIGRATIONS_DATABASE_URI" not in app.config
+
+
+def test_create_schema_drops_the_migration_url_when_the_upgrade_fails(master_env):
+    app = create_app("testing")
+    with patch("flask_migrate.upgrade", side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError, match="boom"):
+            create_schema(app, migrations_url="postgresql://nexusadmin:masterpw@db.internal/x")
+    assert "MIGRATIONS_DATABASE_URI" not in app.config
 
 
 def test_create_schema_without_a_url_leaves_alembic_on_the_app_connection():
