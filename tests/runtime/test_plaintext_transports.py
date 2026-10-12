@@ -118,7 +118,10 @@ def test_tls_to_a_public_host_is_allowed(prod, name):
 )
 def test_clear_redis_to_a_private_address_is_allowed(prod, url):
     prod.setattr(ProductionConfig, "REDIS_URL", url)
-    prod.setattr(ProductionConfig, "RATELIMIT_STORAGE_URI", url)
+    # The rate limiter's own storage library names a socket "redis+unix://", not "unix://": handing it the
+    # plain form fails when this test runs on its own, and only passed in the full suite by order.
+    limiter_url = url.replace("unix://", "redis+unix://", 1) if url.startswith("unix://") else url
+    prod.setattr(ProductionConfig, "RATELIMIT_STORAGE_URI", limiter_url)
 
     create_app("production")
 
