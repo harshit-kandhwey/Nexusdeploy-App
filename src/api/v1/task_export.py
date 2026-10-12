@@ -12,7 +12,7 @@ import csv
 import io
 import json
 
-from flask import Response, jsonify, request
+from flask import Response, current_app, jsonify, request
 from flask_jwt_extended import jwt_required
 from marshmallow import ValidationError as SchemaValidationError
 
@@ -39,6 +39,7 @@ EXPORT_FIELDS = [
     "created_at",
 ]
 MAX_EXPORT_ROWS = 5000
+CSV_INVALID = "file is not valid CSV: malformed quoting, or a cell is larger than 131072 characters"
 MAX_IMPORT_ROWS = 1000
 
 
@@ -197,7 +198,9 @@ def import_tasks():
         rows = list(csv.DictReader(io.StringIO(text)))
     except csv.Error as exc:
         # A cell past the parser's field size limit (131072 characters) or a malformed quote.
-        return jsonify({"error": f"file is not valid CSV: {exc}"}), 400
+        # The parser's own text names its internals; the client gets a fixed message and the detail is logged.
+        current_app.logger.info("CSV import rejected: %s", exc)
+        return jsonify({"error": CSV_INVALID}), 400
     if len(rows) > MAX_IMPORT_ROWS:
         return jsonify({"error": f"at most {MAX_IMPORT_ROWS} rows per import, got {len(rows)}"}), 400
 

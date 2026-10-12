@@ -82,6 +82,14 @@ def test_an_import_that_is_not_utf8_is_400(client, auth_headers):
     assert "UTF-8" in response.get_json()["error"]
 
 
+def test_a_cell_past_the_parser_limit_is_400_without_the_parser_text(client, auth_headers):
+    raw = "title,project_id\n" + "x" * 200000 + ",1\n"
+    response = _upload(client, auth_headers, raw.encode())
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert "field limit" not in error and "131072 characters" in error
+
+
 def test_an_import_row_with_an_assignee_on_another_team_or_inactive_is_a_row_error(client, auth_headers):
     with client.application.app_context():
         mine = User.query.filter_by(username="testuser").first()
