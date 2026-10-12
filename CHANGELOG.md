@@ -129,6 +129,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - Pending object deletions: each key is recorded on its own (a savepoint per key), so a key another delete recorded first no longer discards a new key of the same batch.
 - Pending object deletions: the retry claims its rows with a ten-minute lease in a short transaction and calls storage with no transaction or row lock open, so a storage outage no longer holds locks for minutes.
 - A task label containing a tab, newline or carriage return is refused (a label is a short tag); free text is unchanged.
+- The `host_is_private` docstring now states that link-local addresses count as private there (Redis, SMTP, clamd) and not for `plain_http_allowed`; a test pins the difference.
 - `HTTPS://` and other upper-case URL schemes are accepted for `WEBHOOK_URL` and the account-link templates (the check was case-sensitive); plain `HTTP://` to a public host is still refused.
 - Releasing an idempotency key is one atomic script, so a response another request finished in between is never removed.
 - Pending object deletions: a key another delete recorded first is no longer logged as an error, two overlapping retry runs split the rows (`FOR UPDATE SKIP LOCKED`) instead of deleting the same objects twice, and the abandoned-record log names a bounded sample and the total.

@@ -176,3 +176,13 @@ def test_outside_production_nothing_is_refused(monkeypatch):
     monkeypatch.setattr("src.config.TestingConfig.CLAMAV_HOST", "clamav.example.com")
 
     create_app("testing")
+
+
+def test_link_local_counts_as_private_for_redis_but_not_for_plain_http():
+    """The rules differ on purpose: Redis on a link-local address is local; a webhook there is the metadata endpoint."""
+    from src.utils.network import host_is_private, plain_http_allowed
+
+    assert host_is_private("169.254.169.254") is True
+    assert host_is_private("fe80::1") is True
+    assert plain_http_allowed("http://169.254.169.254/") is False
+    assert plain_http_allowed("http://[fe80::1]/") is False

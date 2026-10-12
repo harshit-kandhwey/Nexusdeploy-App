@@ -13,7 +13,10 @@ def host_is_private(host):
     True when `host` cannot be a public server: no host (a local socket or the default), localhost, a loopback
     or private address, a bare service name with no dot (a compose, Kubernetes or ECS service name) or a name
     under a private DNS suffix. Anything else, including a cloud provider's public DNS name, is public: such a
-    name needs TLS (the same rule as plain_http_allowed, plus bare and private-suffix names).
+    name needs TLS. The address rule is plain_http_allowed's plus bare and private-suffix names, with one
+    difference on purpose: a link-local address (169.254.0.0/16, fe80::/10) is private here, because a Redis,
+    SMTP or clamd service may sit on one, while plain_http_allowed refuses it (the cloud metadata endpoint
+    169.254.169.254 lives there and a webhook must not be pointed at it in clear text).
     """
     name = (host or "").strip().lower().rstrip(".")
     if not name or name == "localhost":
