@@ -300,3 +300,62 @@ def test_the_abandoned_records_are_named_up_to_a_bound_and_counted_in_full(app, 
     assert "10 gave up" in summary
     assert len([r for r in caplog.records if "gave up after" in r.getMessage()]) == 3
     assert "10 pending deletions in all" in caplog.text
+
+
+# ── recording each key on its own ─────────────────────────────────────────────────────────────────────
+
+
+def test_a_batch_with_an_already_recorded_key_still_records_the_new_key(app, caplog):
+    """The unique index rejects the recorded key; that must not throw away the new key of the same batch."""
+    with app.app_context():
+        _pending("k/old")
+    with app.app_context(), failing_storage(), caplog.at_level(logging.INFO):
+        # The 'known' pre-check is what a concurrent delete slips past: make it see nothing.
+        with patch.object(db.session, "query", return_value=iter(())):
+            assert remove_objects(["k/old", "k/new"], "second delete") == ["k/old", "k/new"]
+        assert sorted(x.storage_key for x in rows()) == ["k/new", "k/old"]
+        assert PendingDeletion.query.filter_by(storage_key="k/old").count() == 1
+        assert PendingDeletion.query.filter_by(storage_key="k/new").count() == 1
+    assert "could not be recorded" not in caplog.text
+
+
+def test_a_key_recorded_by_the_caller_transaction_is_kept_with_commit_false(app):
+    with app.app_context(), failing_storage():
+        _pending("k/old")
+        remove_objects(["k/old", "k/new"], "test", commit=False)
+        db.session.commit()
+        assert sorted(x.storage_key for x in rows()) == ["k/new", "k/old"]
+
+
+# ── the retry holds no lock while it talks to storage ─────────────────────────────────────────────────
+
+
+def test_the_retry_claims_its_rows_and_holds_no_transaction_during_the_storage_calls(app):
+    seen = []
+
+    def delete(key):
+        seen.append(db.session().in_transaction())
+        db.session.rollback()
+        row = PendingDeletion.query.filter_by(storage_key=key).one()
+        seen.append(row.next_attempt_at)
+        db.session.rollback()
+
+    backend = MagicMock()
+    backend.delete.side_effect = delete
+    with app.app_context(), patch("src.services.storage_cleanup.get_storage_backend", return_value=backend):
+        _pending("k/one")
+        before = utcnow()
+        _retry()
+        assert seen[0] is False  # no transaction (and so no row lock) is open across the call
+        assert seen[1] > before + timedelta(seconds=storage_cleanup.CLAIM_SECONDS - 60)  # the claim lease
+        assert rows() == []
+
+
+def test_a_claimed_row_that_fails_gets_the_backoff_not_the_lease(app):
+    with app.app_context(), failing_storage():
+        row_id = _pending("k/one")
+        before = utcnow()
+        _retry()
+        row = db.session.get(PendingDeletion, row_id)
+        assert row.attempts == 1
+        assert before + timedelta(minutes=14) < row.next_attempt_at < before + timedelta(minutes=16)

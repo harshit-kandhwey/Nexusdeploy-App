@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from flask import current_app
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..adapters.storage import StorageError, get_storage_backend
@@ -14,6 +15,8 @@ from ..models.types import utcnow
 # hours apart; after MAX_ATTEMPTS the record stays for an operator (and is logged on every run).
 MAX_ATTEMPTS = 12
 BATCH_SIZE = 200
+# How long a run's claim on a row lasts: a run that dies mid-batch leaves its rows due again after this.
+CLAIM_SECONDS = 600
 FIRST_DELAY = timedelta(minutes=15)
 MAX_DELAY = timedelta(hours=12)
 
@@ -45,14 +48,44 @@ def remove_objects(keys, reason, commit=True):
 
 
 def _record(failed, reason, commit):
+    # Each key is inserted inside its own savepoint, so a key another delete recorded first (the unique index
+    # refuses it) loses only itself: the other keys of the batch, and the caller's own pending changes with
+    # commit=False, stay in the transaction.
     if not commit:
-        _add(failed, reason)
+        # The caller's pending changes are flushed here, outside the per-key handling below: a failure of
+        # those must reach the caller, not be taken for an already-recorded key.
+        db.session.flush()
+    # SQLite's driver does not BEGIN before a SAVEPOINT, so the savepoint's release would commit the row on
+    # its own and the caller could not roll it back; there (a test database, no concurrent writers) the
+    # check below is enough.
+    savepoints = db.session.get_bind().dialect.name != "sqlite"
+    already = 0
+    unrecorded = []
+    for key, error in failed.items():
+        try:
+            if db.session.execute(select(PendingDeletion.id).where(PendingDeletion.storage_key == key)).first():
+                already += 1
+                continue
+            row = PendingDeletion(
+                storage_key=key, reason=reason[:100], last_error=type(error).__name__, next_attempt_at=utcnow()
+            )
+            if savepoints:
+                with db.session.begin_nested():
+                    db.session.add(row)
+            else:
+                db.session.add(row)
+        except IntegrityError:
+            already += 1
+        except Exception:
+            unrecorded.append(key)
+            current_app.logger.exception("%s: object key %r could not be recorded for retry", reason, key)
+    if already:
+        current_app.logger.info("%s: %d object key(s) were already recorded for retry", reason, already)
+    if not commit:
         return
     try:
-        _add(failed, reason)
         db.session.commit()
     except IntegrityError:
-        # Another delete recorded the same key between the check in _add and this insert: it is recorded.
         db.session.rollback()
         current_app.logger.info("%s: %d object key(s) were already recorded for retry", reason, len(failed))
     except Exception:
@@ -62,27 +95,16 @@ def _record(failed, reason, commit):
         )
 
 
-def _add(failed, reason):
-    known = {
-        key
-        for (key,) in db.session.query(PendingDeletion.storage_key).filter(
-            PendingDeletion.storage_key.in_(list(failed))
-        )
-    }
-    for key, error in failed.items():
-        if key not in known:
-            db.session.add(
-                PendingDeletion(
-                    storage_key=key, reason=reason[:100], last_error=type(error).__name__, next_attempt_at=utcnow()
-                )
-            )
-
-
 def retry_pending():
     """
     Try each due record once (at most BATCH_SIZE per run). Returns (removed, still_failing, gave_up): a record
     whose object is gone (a delete of a missing key is not an error) is dropped; one that fails again waits
     longer; one past MAX_ATTEMPTS is left in place and named in the log.
+
+    The run claims its rows in one short transaction (their next_attempt_at is pushed out by CLAIM_SECONDS),
+    calls storage with no transaction open, then records each outcome in a second short one. A storage outage
+    therefore holds no row lock and no connection for the minutes the calls take, and a run that dies midway
+    leaves its rows to come due again when the lease ends.
     """
     now = utcnow()
     due = (
@@ -94,26 +116,43 @@ def retry_pending():
         .with_for_update(skip_locked=True)
         .all()
     )
-    removed = still_failing = 0
+    claimed = [(row.id, row.storage_key) for row in due]
     for row in due:
+        row.next_attempt_at = now + timedelta(seconds=CLAIM_SECONDS)
+    db.session.commit()  # releases the row locks: the lease is what keeps another run away from these rows
+
+    outcomes = []  # (id, None) when the object is gone, (id, error) when storage failed
+    for row_id, key in claimed:
         try:
-            get_storage_backend().delete(row.storage_key)
+            get_storage_backend().delete(key)
         except StorageError as e:
-            row.attempts += 1
-            row.last_error = type(e).__name__
-            row.next_attempt_at = now + _delay(row.attempts)
-            still_failing += 1
-            if row.attempts >= MAX_ATTEMPTS:
-                current_app.logger.error(
-                    "pending deletion %r (%s) failed %d times, giving up: remove the object by hand: %s",
-                    row.storage_key,
-                    row.reason,
-                    row.attempts,
-                    e,
-                )
+            outcomes.append((row_id, e))
         else:
+            outcomes.append((row_id, None))
+
+    removed = still_failing = 0
+    finished = utcnow()
+    rows_by_id = {row.id: row for row in PendingDeletion.query.filter(PendingDeletion.id.in_([i for i, _ in claimed]))}
+    for row_id, error in outcomes:
+        row = rows_by_id.get(row_id)
+        if row is None:  # removed by someone else since the claim
+            continue
+        if error is None:
             db.session.delete(row)
             removed += 1
+            continue
+        row.attempts += 1
+        row.last_error = type(error).__name__
+        row.next_attempt_at = finished + _delay(row.attempts)
+        still_failing += 1
+        if row.attempts >= MAX_ATTEMPTS:
+            current_app.logger.error(
+                "pending deletion %r (%s) failed %d times, giving up: remove the object by hand: %s",
+                row.storage_key,
+                row.reason,
+                row.attempts,
+                error,
+            )
     db.session.commit()
 
     abandoned_query = PendingDeletion.query.filter(PendingDeletion.attempts >= MAX_ATTEMPTS)

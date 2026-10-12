@@ -57,3 +57,36 @@ def test_two_overlapping_runs_delete_each_object_once(app):
     assert sum(removed for removed, _failing, _gave_up in results) == len(keys)
     with app.app_context():
         assert PendingDeletion.query.count() == 0
+
+
+def test_no_row_of_the_claimed_batch_is_locked_while_storage_is_called(app):
+    """A second session can take the lock of a claimed row during the delete: the run holds no row lock."""
+    from sqlalchemy import text
+
+    with app.app_context():
+        for i in range(2):
+            db.session.add(
+                PendingDeletion(storage_key=f"k/{i}", reason="test", next_attempt_at=utcnow() - timedelta(minutes=1))
+            )
+        db.session.commit()
+
+    outcome = []
+
+    class ProbingBackend:
+        def delete(self, key):
+            with db.engine.connect() as other:
+                try:
+                    other.execute(text("SET lock_timeout = '2s'"))
+                    rows = other.execute(
+                        text("SELECT id FROM pending_deletions WHERE storage_key = :k FOR UPDATE NOWAIT"), {"k": key}
+                    ).all()
+                    outcome.append(len(rows))
+                except Exception as e:  # a lock held by the run
+                    outcome.append(type(e).__name__)
+                finally:
+                    other.rollback()
+
+    with app.app_context(), patch("src.services.storage_cleanup.get_storage_backend", return_value=ProbingBackend()):
+        storage_cleanup.retry_pending()
+
+    assert outcome == [1, 1]
