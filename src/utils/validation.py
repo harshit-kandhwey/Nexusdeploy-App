@@ -169,6 +169,8 @@ TIME_ENTRY_MINUTES_MAX = 1440
 
 
 _CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# A label is a short tag, not prose: tab, newline and carriage return are refused too.
+_LABEL_CONTROL_CHARACTERS = re.compile("[\x00-\x1f\x7f]")
 
 
 def has_control_characters(text):
@@ -266,8 +268,9 @@ def validate_labels(value, field):
     for item in value:
         if not isinstance(item, str):
             raise ValidationError(f"{field} must be a list of strings")
-        if has_control_characters(item):
-            # The same rule as validate_text: NUL is a database error and the rest is never typed text.
+        if _LABEL_CONTROL_CHARACTERS.search(item):
+            # Stricter than validate_text: NUL is a database error, and a label (a short tag) is one line, so
+            # tab, newline and carriage return are refused as well.
             raise ValidationError(f"{field} labels must not contain control characters")
         label = item.strip()
         if not label:
