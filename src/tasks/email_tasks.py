@@ -184,7 +184,6 @@ def send_registration_email(email, username, full_name):
             "Use this to choose a password and create your account:",
             "",
             f"User name: {username}",
-            f"Display name: {full_name or '(none)'}",
             "If this is not the name you chose, do not use this link.",
             "",
         ]

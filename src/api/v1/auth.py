@@ -78,27 +78,54 @@ def _first_in_interval(kind, email, qualifier=""):
         return True
 
 
-def _under_address_ceiling(email):
+# One script, so the three steps are a single atomic unit and no crash or interleaved request can split them:
+#   1. the pair marker exists (an identical repeat): answer -1 and count nothing against the address;
+#   2. otherwise count this request against the address, giving the counter its TTL together with the first
+#      increment (and to a counter that has none, so a stale count can never block the address for good);
+#   3. only when the count is within the ceiling, set the pair marker. A request the ceiling rejected leaves no
+#      marker, so the same name is not held off after the ceiling window resets.
+# Returns the count, or -1 for a repeat. KEYS: address counter, pair marker. ARGV: ceiling, interval seconds.
+_REGISTER_SCRIPT = """
+if redis.call('EXISTS', KEYS[2]) == 1 then
+    return -1
+end
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+if count <= tonumber(ARGV[1]) then
+    redis.call('SET', KEYS[2], '1', 'EX', ARGV[2])
+end
+return count
+"""
+
+
+def _may_send_registration_email(email, username):
     """
-    True while fewer than REGISTER_EMAILS_PER_ADDRESS registration emails went to this address in the current
-    interval (and counts this one). The counter is keyed on a hash of the address and its TTL is set in the same
-    transaction as the increment, so it cannot outlive the interval. Redis trouble means no limit.
+    True when a registration email may go to this address for this user name now. An identical repeat inside the
+    interval is refused and counts nothing; a different name counts against REGISTER_EMAILS_PER_ADDRESS per
+    interval; only a request that passes both marks the pair. The keys hold hashes, never the address or the name.
+    Redis trouble means no limit, as for every other counter, so a failure here never stops the request.
     """
     try:
         client = extensions.redis_client
         if client is None:
             return True
-        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
-        key = f"register_email:addr:{fingerprint}"
-        pipe = client.pipeline(transaction=True)
-        pipe.incr(key)
-        pipe.ttl(key)
-        count, ttl = pipe.execute()
-        if ttl is None or ttl < 0:
-            client.expire(key, REGISTER_EMAIL_INTERVAL_SECONDS)
-        return int(count) <= REGISTER_EMAILS_PER_ADDRESS
+        pair = hashlib.sha256(f"{email}\n{username}".encode("utf-8")).hexdigest()[:32]
+        address = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+        count = int(
+            client.eval(
+                _REGISTER_SCRIPT,
+                2,
+                f"register_email:addr:{address}",
+                f"register_email:{pair}",
+                REGISTER_EMAILS_PER_ADDRESS,
+                REGISTER_EMAIL_INTERVAL_SECONDS,
+            )
+        )
+        return 0 < count <= REGISTER_EMAILS_PER_ADDRESS
     except Exception:
-        current_app.logger.warning("register_email ceiling unavailable; sending without it")
+        current_app.logger.warning("register_email throttle unavailable; sending without it")
         return True
 
 
@@ -110,12 +137,10 @@ def _queue_registration_email(email, username, full_name):
     """
     from ...tasks import email_tasks
 
-    # One email per address and user name per interval: a different name is a different request, so a first
-    # requester cannot silence the address's owner by registering a name of their own choosing.
-    if not _first_in_interval("register_email", email, username):
-        return
-    # ...and a ceiling per address, counted only for requests that were not identical repeats.
-    if not _under_address_ceiling(email):
+    # One email per address and user name per interval, and at most a ceiling per address whatever the names: a
+    # different name is a different request, so a first requester cannot silence the address's owner by
+    # registering a name of their own choosing.
+    if not _may_send_registration_email(email, username):
         return
     try:
         email_tasks.send_registration_email.delay(email, username, full_name)

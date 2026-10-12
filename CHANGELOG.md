@@ -125,6 +125,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- Registration email: the per-address ceiling and the per-name repeat check are one atomic Redis script (a request the ceiling rejects no longer leaves a repeat marker, and the counter always gets its expiry, so a crash cannot leave a stale count blocking an address), and the email names only the user name, never the requester-chosen display name (free text in mail from the application's own sender address).
 - `HTTPS://` and other upper-case URL schemes are accepted for `WEBHOOK_URL` and the account-link templates (the check was case-sensitive); plain `HTTP://` to a public host is still refused.
 - Releasing an idempotency key is one atomic script, so a response another request finished in between is never removed.
 - Pending object deletions: a key another delete recorded first is no longer logged as an error, two overlapping retry runs split the rows (`FOR UPDATE SKIP LOCKED`) instead of deleting the same objects twice, and the abandoned-record log names a bounded sample and the total.

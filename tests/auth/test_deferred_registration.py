@@ -129,6 +129,66 @@ def test_one_address_gets_at_most_three_registration_emails_per_interval(client,
     assert len({r.get_data() for r in answers}) == 1  # the same answer whether or not the mail was queued
 
 
+def _addr_key():
+    keys = list(extensions.redis_client.scan_iter("register_email:addr:*"))
+    assert len(keys) == 1
+    return keys[0]
+
+
+def test_a_request_the_ceiling_rejected_leaves_no_pair_marker(client, account_email_queue):
+    for i in range(4):
+        _start(client, username=f"name{i}")
+    assert account_email_queue["registration"].call_count == 3
+
+    extensions.redis_client.delete(_addr_key())  # the ceiling window resets
+    _start(client, username="name3")  # the rejected one, again
+
+    assert account_email_queue["registration"].call_count == 4
+    assert account_email_queue["registration"].call_args.args[1] == "name3"
+
+
+def test_an_identical_repeat_does_not_consume_the_ceiling(client, account_email_queue):
+    for _ in range(5):
+        _start(client, username="name0")
+    assert extensions.redis_client.get(_addr_key()) in (b"1", "1")
+    for i in (1, 2):
+        _start(client, username=f"name{i}")
+    assert account_email_queue["registration"].call_count == 3
+
+
+def test_the_ceiling_counter_always_has_a_ttl(client):
+    _start(client, username="name0")
+    key = _addr_key()
+    assert 0 < extensions.redis_client.ttl(key) <= 600
+    _start(client, username="name1")
+    _start(client, username="name2")
+    _start(client, username="name3")  # over the ceiling: still has its ttl
+    assert 0 < extensions.redis_client.ttl(key) <= 600
+
+
+def test_the_register_script_sets_the_ttl_and_repairs_a_counter_that_has_none(app):
+    from src.api.v1 import auth
+
+    client = extensions.redis_client
+    addr, pair = "register_email:addr:scripttest", "register_email:scripttest"
+    client.delete(addr, pair)
+    try:
+        # one atomic step: the first increment carries its ttl, and the pair marker is set on acceptance
+        assert client.eval(auth._REGISTER_SCRIPT, 2, addr, pair, 3, 600) == 1
+        assert 0 < client.ttl(addr) <= 600 and 0 < client.ttl(pair) <= 600
+        # the pair now exists: an identical repeat counts nothing
+        assert client.eval(auth._REGISTER_SCRIPT, 2, addr, pair, 3, 600) == -1
+        assert int(client.get(addr)) == 1
+        # a counter without a ttl (left by a crash between the old INCR and EXPIRE) is given one, not kept forever
+        client.delete(pair)
+        client.set(addr, 2)
+        assert client.ttl(addr) == -1
+        assert client.eval(auth._REGISTER_SCRIPT, 2, addr, pair, 3, 600) == 3
+        assert 0 < client.ttl(addr) <= 600
+    finally:
+        client.delete(addr, pair)
+
+
 def test_the_ceiling_is_per_address(client, account_email_queue):
     for i in range(4):
         _start(client, username=f"name{i}")
@@ -188,8 +248,19 @@ def test_a_new_address_gets_the_link_that_creates_the_account(app):
 def test_the_email_names_the_account_the_link_will_create(app):
     _, _, body = _sent(app, "new@example.com", "support_team", "Official Support")
 
-    assert "support_team" in body and "Official Support" in body
+    assert "User name: support_team" in body
+    assert "Official Support" not in body and "Display name" not in body
     assert "If this is not the name you chose, do not use this link." in body
+
+
+def test_a_display_name_with_text_in_it_is_not_echoed_in_the_email(app):
+    _, _, body = _sent(app, "new@example.com", "newuser", "see https://evil.example to log in")
+
+    assert "evil.example" not in body
+    assert "User name: newuser" in body and "do not use this link" in body
+    token = body.split("Your token: ", 1)[1].split("\n", 1)[0]
+    with app.app_context():  # the name still travels in the signed token
+        assert account_tokens.registration_from_token(token)[2] == "see https://evil.example to log in"
 
 
 def test_the_link_template_is_used_when_one_is_set(app):
