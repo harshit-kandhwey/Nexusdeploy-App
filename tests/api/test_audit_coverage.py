@@ -143,3 +143,29 @@ def test_erasing_a_user_removes_the_names_older_audit_rows_still_hold(app, clien
         rows = AuditLog.query.filter_by(entity_type="user", entity_id=world["dev_id"], action="updated").all()
         assert rows and all("Secret Name" not in str(r.changes) for r in rows)
         assert rows[0].changes["full_name"] == {"changed": True} and rows[0].changes["role"] == {"old": "a"}
+
+
+def test_a_repeat_erase_scrubs_rows_written_after_the_first_one(app, client, world):
+    """An account erased before the scrub existed still has its old name in audit rows; erasing again clears them."""
+    from src.extensions import db
+    from src.models.audit_log import AuditLog
+
+    assert client.post(f"/api/v1/users/{world['dev_id']}/erase", headers=world["admin"]).status_code == 200
+    with app.app_context():
+        db.session.add(
+            AuditLog(
+                user_id=User.query.filter_by(username="adminuser").one().id,
+                action="updated",
+                entity_type="user",
+                entity_id=world["dev_id"],
+                changes={"full_name": {"old": "Legacy Secret Name", "new": "Other"}},
+            )
+        )
+        db.session.commit()
+
+    again = client.post(f"/api/v1/users/{world['dev_id']}/erase", headers=world["admin"])
+    assert again.status_code == 200 and again.json == {"message": "Already erased"}
+
+    with app.app_context():
+        rows = AuditLog.query.filter_by(entity_type="user", entity_id=world["dev_id"], action="updated").all()
+        assert rows and all("Legacy Secret Name" not in str(r.changes) for r in rows)

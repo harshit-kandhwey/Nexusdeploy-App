@@ -444,6 +444,9 @@ def erase_user(user_id):
 
     placeholder_email = f"erased-user-{user.id}@{ERASED_EMAIL_DOMAIN}"
     if user.email == placeholder_email:
+        # An account erased before the audit scrub existed may still have rows holding its old name.
+        _scrub_personal_values_from_audit(user)
+        db.session.commit()
         return jsonify({"message": "Already erased"}), 200
 
     conflict = _last_admin_conflict(user, user.role, False)
