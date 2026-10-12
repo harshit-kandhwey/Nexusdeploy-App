@@ -7,6 +7,8 @@ parse_env_settings, which reports every bad value at once, and the Config classe
 (ENV_DEFAULTS) so the two cannot disagree.
 """
 
+import re
+
 # name -> (default, minimum, maximum); maximum None means unbounded.
 INT_SETTINGS = {
     "SMTP_PORT": (25, 1, 65535),
@@ -46,9 +48,10 @@ def parse_env_settings(environ):
         if raw is None or raw.strip() == "":
             continue
         try:
-            # int() also converts non-ASCII digits; accept only the form the documentation shows.
+            # int() also converts non-ASCII digits and accepts "1_0" and "+5"; accept only the form the
+            # documentation shows: an optional minus sign and ASCII digits.
             text = raw.strip()
-            if not text.lstrip("-").isascii():
+            if not re.fullmatch(r"-?[0-9]+", text):
                 raise ValueError
             value = int(text)
         except ValueError:

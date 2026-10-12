@@ -44,6 +44,23 @@ def test_a_value_that_is_not_an_integer_is_named(raw):
     assert errors == [f"CLAMAV_PORT must be an integer, got {raw!r}"]
 
 
+@pytest.mark.parametrize("raw", ["1_0", "+5", "1__0", "1 0", "٣٣", "-1_0", "_1", "1_"])
+def test_python_only_integer_spellings_are_rejected(raw):
+    values, errors = parse_env_settings({"SMTP_PORT": raw})
+    assert values == {}
+    assert errors == [f"SMTP_PORT must be an integer, got {raw!r}"]
+
+
+@pytest.mark.parametrize("raw, expected", [("25", 25), ("007", 7), ("00025", 25), (" 587 ", 587)])
+def test_plain_decimal_integers_are_accepted(raw, expected):
+    assert parse_env_settings({"SMTP_PORT": raw}) == ({"SMTP_PORT": expected}, [])
+
+
+def test_a_plain_negative_integer_reaches_the_range_check():
+    _values, errors = parse_env_settings({"NOTIFICATION_RETENTION_DAYS": "-3"})
+    assert errors == ["NOTIFICATION_RETENTION_DAYS must be at least 1, got -3"]
+
+
 @pytest.mark.parametrize(
     "name, raw, bound",
     [
