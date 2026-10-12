@@ -108,7 +108,7 @@ def _own_counts(item, kind, counter):
     if attached is not None:
         return attached
     if item.id is None:
-        return _ZERO[kind]
+        return dict(_ZERO[kind])  # a copy: a caller that edits the result must not change every later one
     return counter([item])[item.id]
 
 
@@ -130,6 +130,12 @@ def _attach(items, counts):
             item._counts = counts[item.id]
 
 
+def _drop_counts(items):
+    """Remove any snapshot a to_dict did not consume (one raised): the next to_dict must count afresh."""
+    for item in items:
+        item.__dict__.pop("_counts", None)
+
+
 def tasks_to_dicts(tasks, **options):
     """to_dict for every task, with the counts and the project, creator and assignee loaded for all at once."""
     from .project import Project
@@ -137,14 +143,17 @@ def tasks_to_dicts(tasks, **options):
 
     tasks = list(tasks)
     _attach(tasks, task_counts(tasks))
-    keep = [  # held until every task is serialised
-        load_related(tasks, "project_id", Project),
-        load_related(tasks, "creator_id", User),
-        load_related(tasks, "assignee_id", User),
-    ]
-    dicts = [task.to_dict(**options) for task in tasks]
-    del keep
-    return dicts
+    try:
+        keep = [  # held until every task is serialised
+            load_related(tasks, "project_id", Project),
+            load_related(tasks, "creator_id", User),
+            load_related(tasks, "assignee_id", User),
+        ]
+        dicts = [task.to_dict(**options) for task in tasks]
+        del keep
+        return dicts
+    finally:
+        _drop_counts(tasks)
 
 
 def projects_to_dicts(projects):
@@ -152,16 +161,22 @@ def projects_to_dicts(projects):
 
     projects = list(projects)
     _attach(projects, project_counts(projects))
-    keep = load_related(projects, "team_id", Team)
-    dicts = [project.to_dict() for project in projects]
-    del keep
-    return dicts
+    try:
+        keep = load_related(projects, "team_id", Team)
+        dicts = [project.to_dict() for project in projects]
+        del keep
+        return dicts
+    finally:
+        _drop_counts(projects)
 
 
 def teams_to_dicts(teams):
     teams = list(teams)
     _attach(teams, team_counts(teams))
-    return [team.to_dict() for team in teams]
+    try:
+        return [team.to_dict() for team in teams]
+    finally:
+        _drop_counts(teams)
 
 
 def comments_to_dicts(comments):
