@@ -198,3 +198,47 @@ def test_images_install_the_hashed_build_backends_before_the_lock_without_build_
     lock_cmd = [ln for ln in text.splitlines() if "-r requirements.txt" in ln][0]
     assert "--no-build-isolation" in lock_cmd and "--require-hashes" in lock_cmd
     assert "COPY requirements-build.txt" in text
+
+
+def _ci_jobs():
+    """ci.yml split into one chunk per job (a two-space-indented key under `jobs:`)."""
+    text = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    jobs = text.split("\njobs:\n", 1)[1]
+    return [c for c in re.split(r"\n(?=  [A-Za-z0-9_-]+:\s*\n)", jobs)]
+
+
+def test_ci_jobs_install_the_hashed_build_lock_before_the_dev_lock_without_build_isolation():
+    # The dev lock holds the sdist-only flasgger: with build isolation pip would fetch unhashed backends.
+    checked = 0
+    for job in _ci_jobs():
+        lines = [ln.strip() for ln in job.splitlines()]
+        dev = [i for i, ln in enumerate(lines) if "-r requirements-dev.txt" in ln and "pip install" in ln]
+        if not dev:
+            continue
+        checked += 1
+        build = [i for i, ln in enumerate(lines) if "pip install" in ln and "-r requirements-build.txt" in ln]
+        assert build, f"a CI job installs requirements-dev.txt without requirements-build.txt: {job[:60]!r}"
+        assert "--require-hashes" in lines[build[0]]
+        assert build[0] < dev[0]
+        assert "--require-hashes" in lines[dev[0]] and "--no-build-isolation" in lines[dev[0]]
+    assert checked == 2, f"expected the test and schemathesis jobs to install the dev lock, found {checked}"
+
+
+def test_pip_is_pinned_in_the_hashed_build_lock_and_the_images_do_not_upgrade_it():
+    lines = _requirements("requirements-build.txt")
+    pip = [ln for ln in lines if ln.lower().startswith("pip==")]
+    assert len(pip) == 1, "requirements-build.txt must pin pip exactly once"
+    assert re.match(r"^pip==\d+(\.\d+)+\s", pip[0]) and re.search(r"--hash=sha256:[0-9a-f]{64}", pip[0])
+    for dockerfile in ("Dockerfile", "Dockerfile.worker"):
+        lines = _logical_lines((REPO / dockerfile).read_text(encoding="utf-8"))
+        text = "\n".join(ln for ln in lines if not ln.lstrip().startswith("#"))
+        assert "--upgrade pip" not in text and "-U pip" not in text, f"{dockerfile} upgrades pip unpinned"
+        first = [ln for ln in text.splitlines() if "pip install" in ln][0]
+        assert "--require-hashes" in first and "-r requirements-build.txt" in first, dockerfile
+
+
+def test_the_weekly_probe_covers_every_digest_pinned_image_in_ci_and_both_dockerfiles():
+    text = (REPO / ".github/workflows/pinned-images.yml").read_text(encoding="utf-8")
+    for source in (".github/workflows/ci.yml", "Dockerfile", "Dockerfile.worker"):
+        assert source in text, f"pinned-images.yml does not probe {source}"
+        assert "@sha256:" in (REPO / source).read_text(encoding="utf-8")

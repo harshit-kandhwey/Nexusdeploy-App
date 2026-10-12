@@ -2,7 +2,8 @@ name: Pinned images
 
 # The images CI uses are pinned by digest. A registry may stop serving an old digest (Chainguard does not
 # document retention for its free tier), which would break CI with a pull error. This checks weekly that
-# every digest in ci.yml still resolves, so the failure shows up on its own and not in an unrelated pull request.
+# every digest in ci.yml and in the two Dockerfiles still resolves, so the failure shows up on its own and not in
+# an unrelated pull request.
 on:
   schedule:
     - cron: "17 5 * * 1"
@@ -17,11 +18,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Every digest-pinned image in ci.yml still resolves
+      - name: Every digest-pinned image in ci.yml, Dockerfile and Dockerfile.worker still resolves
         run: |
-          images="$(grep -Eo '[A-Za-z0-9._/-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' .github/workflows/ci.yml | sort -u)"
+          images="$(grep -Eho '[A-Za-z0-9._/-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' .github/workflows/ci.yml Dockerfile Dockerfile.worker | sort -u)"
           if [ -z "$images" ]; then
-            echo "no digest-pinned image found in ci.yml" >&2
+            echo "no digest-pinned image found in ci.yml, Dockerfile or Dockerfile.worker" >&2
             exit 1
           fi
           failed=0

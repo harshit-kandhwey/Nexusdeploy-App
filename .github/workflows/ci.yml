@@ -130,7 +130,10 @@ jobs:
           done
           echo "MinIO did not become healthy in time" >&2
           exit 1
-      - run: pip install --require-hashes -r requirements-dev.txt
+      # The build lock first: flasgger is sdist-only, and --no-build-isolation makes pip use these hashed
+      # backends instead of fetching unhashed ones into an isolated build environment.
+      - run: pip install --require-hashes -r requirements-build.txt
+      - run: pip install --require-hashes --no-build-isolation -r requirements-dev.txt
       - name: Run tests with coverage
         env:
           # TEST_DATABASE_URL, not DATABASE_URL: TestingConfig ignores DATABASE_URL by design,
@@ -189,7 +192,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-      - run: pip install --require-hashes -r requirements-dev.txt
+      # The build lock first: flasgger is sdist-only, and --no-build-isolation makes pip use these hashed
+      # backends instead of fetching unhashed ones into an isolated build environment.
+      - run: pip install --require-hashes -r requirements-build.txt
+      - run: pip install --require-hashes --no-build-isolation -r requirements-dev.txt
       - name: Generate this run's test credentials
         # Random per job, masked in the log and kept in the job's environment only; nothing secret is committed.
         # (The Postgres service keeps a literal password: a `services:` entry starts before any step can

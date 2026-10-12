@@ -128,7 +128,8 @@ Infra repos consume this repo only as container images and the documented contra
 Requires Python 3.13 (the version the images and CI use), PostgreSQL (or SQLite for a quick look) and Redis.
 
 ```bash
-pip install --require-hashes -r requirements.txt
+pip install --require-hashes -r requirements-build.txt   # hashed build backends (and pip) for the sdist-only packages
+pip install --require-hashes --no-build-isolation -r requirements.txt
 
 # Redis on localhost:6379 is required (rate limiting, JWT revocation, cache, Celery).
 export ENV=development
@@ -207,7 +208,8 @@ Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.
 
 ```bash
 # tests: in-memory SQLite (or TEST_DATABASE_URL, a local Postgres database whose name starts or ends with `test`), and Redis on localhost:6379 (DB 15)
-pip install -r requirements-dev.txt   # adds pytest; the images never install it
+pip install --require-hashes -r requirements-build.txt
+pip install --require-hashes --no-build-isolation -r requirements-dev.txt   # adds pytest; the images never install it
 pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
 # a single test

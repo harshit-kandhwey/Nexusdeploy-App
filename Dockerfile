@@ -11,12 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # requirements.txt is the hash-locked lock generated from requirements.in (see CONTRIBUTING.md):
 # --require-hashes refuses any package or file that is not in it.
-# requirements-build.txt is the hash-locked setuptools and wheel that sdist-only packages
-# (flasgger) need to build; they go into the builder's own site-packages, not /opt/deps,
+# requirements-build.txt is the hash-locked pip, setuptools and wheel (pip is pinned there, not upgraded
+# unpinned) that sdist-only packages (flasgger) need to build; they go into the builder's own site-packages, not /opt/deps,
 # and --no-build-isolation makes pip use them instead of fetching an unchecked build env.
 COPY requirements-build.txt requirements.txt ./
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir --require-hashes -r requirements-build.txt \
+RUN pip install --no-cache-dir --require-hashes -r requirements-build.txt \
     && pip install --no-cache-dir --require-hashes --no-build-isolation --target=/opt/deps -r requirements.txt
 
 
