@@ -25,7 +25,7 @@ psql -h <host> -U <admin_role> -d postgres -c "CREATE DATABASE <database>;"
 pg_restore -h <host> -U <admin_role> -d <database> backup.dump
 ```
 
-Needs an admin-level role (not the app's own least-privilege one) to drop/create the database. After restoring, confirm the app can actually read it — a restore that completes without error but leaves data the app's own models reject is not a successful restore. Use the `development` config with `DATABASE_URL` pointed at the restored database: `create_app('testing')` refuses any database whose name lacks a `test` token, so it cannot check a real production-named restore.
+Needs an admin-level role (not the app's own least-privilege one) to drop/create the database. After restoring, confirm the app can actually read it — a restore that completes without error but leaves data the app's own models reject is not a successful restore. Use the `development` config with `DATABASE_URL` pointed at the restored database: `create_app('testing')` refuses any database that is not on a local host or whose name does not start or end with `test`, so it cannot check a real production-named restore.
 
 ```bash
 DATABASE_URL=postgresql://... ENV=development python -c "
@@ -49,7 +49,7 @@ The 2026-09-28 entry verified the restore against a `test`-named database, so it
 
 ## Schema changes and downgrades
 
-Migrations run as the master user through `python -m src.init_db` (the master user owns the tables; the app role cannot alter them). They are forward-only in practice: the downgrade of the first migrations drops tables and their data, and some upgrades cannot be undone (`e7a3b1c94d05` lowercases identifiers for good). **Do not run `flask db downgrade` on a database that holds data.** To go back, restore the pre-upgrade backup (above) and deploy the previous image; take that backup before every release that carries a migration. If `init_db` stops with `DB_MASTER_USER cannot take ownership`, the master user is neither a superuser nor a member of the app role: use a role that is (or run `ALTER TABLE ... OWNER TO <master>` for each table the message names) and run it again.
+Migrations run as the master user through `python -m src.init_db` (the master user owns the tables; the app role cannot alter them). They are forward-only in practice: the downgrade of the first migrations drops tables and their data, and some upgrades cannot be undone (`e7a3b1c94d05` lowercases identifiers for good). **Do not run `flask db downgrade` on a database that holds data.** To go back, restore the pre-upgrade backup (above) and deploy the previous image; take that backup before every release that carries a migration. If `init_db` stops with `DB_MASTER_USER cannot take ownership`, the master user is neither a superuser nor a member of the app role: use a role that is (or run `ALTER TABLE ... OWNER TO <master>` for each table the message names) and run it again. `init_db` also runs `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, which is database-wide (every role that relied on `PUBLIC`, not only the app role) and a no-op on PostgreSQL 15 and later, where `PUBLIC` no longer has `CREATE`; the app expects a dedicated database. A role that needs to create objects in `public` gets `GRANT CREATE ON SCHEMA public TO <role>`.
 
 ## Common incidents
 

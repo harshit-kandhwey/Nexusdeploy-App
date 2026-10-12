@@ -11,7 +11,8 @@ Start the stack with the rate-limit settings a load test needs (see [compose.yml
 export SEED_DEMO_PASSWORD='<a password of your choice>'
 export LOAD_PASSWORD="$SEED_DEMO_PASSWORD"
 
-# LOADTEST=1 is required: the override turns rate limiting off, so it never starts by accident.
+# LOADTEST=1 is required (any non-empty value enables the override, `0` included): it turns rate limiting off,
+# so it never starts by accident.
 LOADTEST=1 docker compose -f docker-compose.yml -f loadtest/compose.yml up -d --build
 
 # 5 teams x 10 users, 15 projects, 1,500 tasks, 3,000 comments (these are the defaults)
