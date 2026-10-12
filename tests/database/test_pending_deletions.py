@@ -278,3 +278,25 @@ def test_one_run_handles_a_bounded_batch(app, monkeypatch):
 def test_the_retry_is_scheduled_by_beat(app):
     entry = celery.conf.beat_schedule["retry-pending-deletions"]
     assert entry["task"] == "tasks.retry_pending_deletions"
+
+
+def test_a_key_another_delete_recorded_first_is_not_an_error(app, caplog):
+    """Two deletes of the same key both pass the 'known' check; the second insert hits the unique index."""
+    from sqlalchemy.exc import IntegrityError
+
+    with app.app_context(), failing_storage(), caplog.at_level(logging.INFO):
+        with patch.object(db.session, "commit", side_effect=IntegrityError("INSERT", {}, Exception("unique"))):
+            assert remove_objects(["k/one"], "test") == ["k/one"]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR and "could not be recorded" in r.getMessage()]
+    assert "already recorded" in caplog.text
+
+
+def test_the_abandoned_records_are_named_up_to_a_bound_and_counted_in_full(app, monkeypatch, caplog):
+    monkeypatch.setattr(storage_cleanup, "BATCH_SIZE", 3)
+    with app.app_context(), caplog.at_level(logging.ERROR):
+        for i in range(10):
+            _pending(f"k/stuck-{i}", attempts=storage_cleanup.MAX_ATTEMPTS)
+        summary = _retry()
+    assert "10 gave up" in summary
+    assert len([r for r in caplog.records if "gave up after" in r.getMessage()]) == 3
+    assert "10 pending deletions in all" in caplog.text

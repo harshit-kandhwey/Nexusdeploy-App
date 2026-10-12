@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
 
 from ..adapters.storage import StorageError, get_storage_backend
 from ..extensions import db
@@ -50,6 +51,10 @@ def _record(failed, reason, commit):
     try:
         _add(failed, reason)
         db.session.commit()
+    except IntegrityError:
+        # Another delete recorded the same key between the check in _add and this insert: it is recorded.
+        db.session.rollback()
+        current_app.logger.info("%s: %d object key(s) were already recorded for retry", reason, len(failed))
     except Exception:
         db.session.rollback()
         current_app.logger.exception(
@@ -84,6 +89,9 @@ def retry_pending():
         PendingDeletion.query.filter(PendingDeletion.attempts < MAX_ATTEMPTS, PendingDeletion.next_attempt_at <= now)
         .order_by(PendingDeletion.next_attempt_at, PendingDeletion.id)
         .limit(BATCH_SIZE)
+        # Rows another overlapping run holds are skipped, so two runs split the work instead of deleting the same
+        # objects twice or failing at commit. SQLAlchemy leaves the clause out on SQLite, which has no row locks.
+        .with_for_update(skip_locked=True)
         .all()
     )
     removed = still_failing = 0
@@ -108,10 +116,10 @@ def retry_pending():
             removed += 1
     db.session.commit()
 
-    abandoned = (
-        PendingDeletion.query.filter(PendingDeletion.attempts >= MAX_ATTEMPTS).order_by(PendingDeletion.id).all()
-    )
-    for row in abandoned:
+    abandoned_query = PendingDeletion.query.filter(PendingDeletion.attempts >= MAX_ATTEMPTS)
+    abandoned_count = abandoned_query.count()
+    # A long outage can abandon many keys, and this runs on every beat: name a bounded sample, then the total.
+    for row in abandoned_query.order_by(PendingDeletion.id).limit(BATCH_SIZE):
         current_app.logger.error(
             "pending deletion %r (%s) gave up after %d attempts (last error %s); remove the object by hand",
             row.storage_key,
@@ -119,4 +127,8 @@ def retry_pending():
             row.attempts,
             row.last_error,
         )
-    return removed, still_failing, len(abandoned)
+    if abandoned_count > BATCH_SIZE:
+        current_app.logger.error(
+            "%d pending deletions in all have given up; the first %d are named above", abandoned_count, BATCH_SIZE
+        )
+    return removed, still_failing, abandoned_count
