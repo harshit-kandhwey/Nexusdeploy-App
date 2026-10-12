@@ -151,7 +151,7 @@ services:
 
   # S3-compatible object storage for attachments. The image has no shell or curl, so it has no healthcheck and
   # the api and worker wait for it to start rather than to be healthy. Chainguard's image is used because MinIO
-  # no longer publishes images on Docker Hub or quay.io; it only has a `latest` tag, so it is not pinned by digest.
+  # no longer publishes images on Docker Hub or quay.io; its free tier has no version tags (only `latest` and `latest-dev`), so it follows `latest` and is not pinned by digest (CI pins a digest and a scheduled workflow checks that it still resolves).
   # The console is on 127.0.0.1:9001 (MINIO_ROOT_USER / MINIO_ROOT_PASSWORD from .env). A download redirects to a presigned URL on `minio:9000`,
   # so a browser on the host needs `127.0.0.1 minio` in its hosts file to follow it.
   minio:

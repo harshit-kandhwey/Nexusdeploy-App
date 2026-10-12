@@ -115,7 +115,9 @@ jobs:
       # docker-create options only). minio/minio was removed from Docker Hub in
       # 2024 and quay.io/minio/minio no longer answers an unauthenticated pull,
       # so this is Chainguard's image, the one the dev compose stack uses,
-      # pinned by digest (it only publishes `latest`).
+      # pinned by digest. The free tier publishes `latest` and `latest-dev` and no version
+      # tags, and Chainguard does not document how long old digests stay available, so the
+      # scheduled pinned-images workflow checks that this digest still resolves.
       - name: Start MinIO
         run: |
           docker run -d --name minio -p 9000:9000 \
