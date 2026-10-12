@@ -1,9 +1,10 @@
+import ipaddress
 import os
 import secrets
 import time
 from datetime import timedelta
 
-from flask import Flask, current_app, jsonify
+from flask import Flask, current_app, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest, multiprocess
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -50,7 +51,19 @@ MIGRATIONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
 # per process (the answer is about this process's connections) and per app. A module-level view, registered with
 # add_url_rule: flask-limiter keeps decorated limits by the view's name for the whole process, so a view defined
 # inside create_app would stack one more copy of the limit for every app built.
-@limiter.limit(lambda: current_app.config["HEALTH_RATE_LIMIT"])
+# Loopback callers are exempt: the container check runs on the task itself, and on a shared limiter store every
+# co-located task would share the one key 127.0.0.1 and be reported unhealthy. Loopback only, not private ranges.
+# remote_addr is the socket peer, or the client taken from X-Forwarded-For when TRUSTED_PROXY_COUNT is set (ProxyFix):
+# a TRUSTED_PROXY_COUNT larger than the real proxy chain lets a client claim 127.0.0.1 and skip the limit, which
+# the cache above still bounds.
+def _health_caller_is_loopback():
+    try:
+        return ipaddress.ip_address(request.remote_addr).is_loopback
+    except ValueError:  # None or garbage
+        return False
+
+
+@limiter.limit(lambda: current_app.config["HEALTH_RATE_LIMIT"], exempt_when=_health_caller_is_loopback)
 def health():
     app = current_app
     ttl = app.config["HEALTH_CACHE_SECONDS"]

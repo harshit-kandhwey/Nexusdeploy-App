@@ -103,3 +103,29 @@ def test_a_cache_of_zero_seconds_checks_every_time(app, client):
         client.get("/health")
 
     assert mock_redis.ping.call_count == 2
+
+
+def _flood(client, ip, n=70):
+    with patch("src.extensions.redis_client") as mock_redis:
+        mock_redis.ping.return_value = True
+        return [_get(client, ip).status_code for _ in range(n)]
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", "127.9.9.9", "::1"])
+def test_loopback_callers_are_exempt_from_the_health_limit(limited_app, ip):
+    """The container check runs on the task itself every 30 s; on a shared limiter store every co-located task
+    would otherwise share one 127.0.0.1 budget and be reported unhealthy."""
+    assert set(_flood(limited_app.test_client(), ip)) == {200}
+
+
+def test_other_addresses_are_still_limited_after_the_limit(limited_app):
+    codes = _flood(limited_app.test_client(), "10.0.0.5")
+
+    assert codes[:3] == [200] * 3 and set(codes[3:]) == {429}
+
+
+@pytest.mark.parametrize("ip", ["192.168.1.10", "172.16.0.4", "not-an-address", ""])
+def test_private_and_unparsable_addresses_are_not_exempt(limited_app, ip):
+    codes = _flood(limited_app.test_client(), ip, n=6)
+
+    assert 429 in codes
