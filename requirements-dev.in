@@ -11,3 +11,6 @@ pytest-cov==7.1.0
 # CI-only contract fuzzing (G7): fuzzes the live app against its own Flasgger-generated
 # OpenAPI spec. Never imported by the app itself.
 schemathesis==4.28.0
+
+# Local runs outside Docker only: lets the `flask` and `flask db` CLI read .env. Never in requirements.in or an image.
+python-dotenv==1.2.4

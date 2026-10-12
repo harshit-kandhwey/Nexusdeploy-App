@@ -160,3 +160,41 @@ def test_dockerignore_keeps_the_runtime_files_the_images_need():
     for name in ("gunicorn.conf.py", "entrypoint_worker.py", "healthcheck.py", "requirements.txt"):
         assert (REPO / name).is_file(), name
     assert (REPO / "migrations").is_dir() and (REPO / "src").is_dir()
+
+
+def test_python_dotenv_is_a_dev_only_hashed_dependency():
+    # The flask CLI loads .env through python-dotenv in a local run; an image must not carry it.
+    dev = {line.split("==")[0].lower(): line for line in _requirements("requirements-dev.txt")}
+    assert "python-dotenv" in dev
+    assert re.search(r"--hash=sha256:[0-9a-f]{64}", dev["python-dotenv"])
+    runtime = {line.split("==")[0].lower() for line in _requirements("requirements.txt")}
+    assert "python-dotenv" not in runtime
+    assert "python-dotenv" not in " ".join(_requirements("requirements.in")).lower()
+    assert re.search(r"^python-dotenv==", (REPO / "requirements-dev.in").read_text(encoding="utf-8"), re.M)
+
+
+def test_build_requirements_are_exact_pinned_and_hashed():
+    # sdist-only packages (flasgger) build with these; an unhashed build backend would bypass the lock.
+    text = (REPO / "requirements-build.txt").read_text(encoding="utf-8")
+    lines = _requirements("requirements-build.txt")
+    assert lines
+    for line in lines:
+        assert re.match(r"^[A-Za-z0-9_.-]+==\d+(\.\d+)*\s", line), f"build requirement is not an exact pin: {line}"
+        assert re.search(r"--hash=sha256:[0-9a-f]{64}", line), f"build requirement has no hash: {line}"
+    assert {ln.split("==")[0].lower() for ln in lines} >= {"setuptools", "wheel"}
+    assert "requirements-build.txt" not in (REPO / ".dockerignore").read_text(encoding="utf-8")
+    assert text.strip()
+
+
+@pytest.mark.parametrize("dockerfile", ("Dockerfile", "Dockerfile.worker"))
+def test_images_install_the_hashed_build_backends_before_the_lock_without_build_isolation(dockerfile):
+    text = "\n".join(
+        ln for ln in _logical_lines((REPO / dockerfile).read_text(encoding="utf-8")) if not ln.lstrip().startswith("#")
+    )
+    build = text.find("--require-hashes -r requirements-build.txt")
+    lock = text.find("-r requirements.txt")
+    assert build != -1, f"{dockerfile} does not install requirements-build.txt with --require-hashes"
+    assert lock != -1 and build < lock
+    lock_cmd = [ln for ln in text.splitlines() if "-r requirements.txt" in ln][0]
+    assert "--no-build-isolation" in lock_cmd and "--require-hashes" in lock_cmd
+    assert "COPY requirements-build.txt" in text
