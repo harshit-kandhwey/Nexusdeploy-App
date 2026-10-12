@@ -101,11 +101,55 @@ def test_a_password_sent_with_the_request_is_ignored(app, client):
 def test_one_email_per_address_per_interval(client, account_email_queue):
     _start(client)
     _start(client)
-    _start(client, username="otherchoice")
     assert account_email_queue["registration"].call_count == 1
 
     _start(client, email="someone.else@example.com")
     assert account_email_queue["registration"].call_count == 2
+
+
+def test_a_different_user_name_for_the_same_address_is_not_dropped(client, account_email_queue):
+    """An attacker's first request must not suppress the owner's own (or a corrected) request for ten minutes."""
+    _start(client, username="support_team", full_name="Official Support")
+    _start(client, username="otherchoice")
+    _start(client, username="otherchoice")  # an identical repeat is still suppressed
+
+    queued = [call.args for call in account_email_queue["registration"].call_args_list]
+    assert queued == [
+        ("new@example.com", "support_team", "Official Support"),
+        ("new@example.com", "otherchoice", "New User"),
+    ]
+
+
+def test_one_address_gets_at_most_three_registration_emails_per_interval(client, account_email_queue):
+    answers = [_start(client, username=f"name{i}") for i in range(4)]
+    _start(client, username="name0")  # an identical repeat adds nothing
+
+    assert account_email_queue["registration"].call_count == 3
+    assert {r.status_code for r in answers} == {202}
+    assert len({r.get_data() for r in answers}) == 1  # the same answer whether or not the mail was queued
+
+
+def test_the_ceiling_is_per_address(client, account_email_queue):
+    for i in range(4):
+        _start(client, username=f"name{i}")
+    _start(client, email="someone.else@example.com", username="name9")
+    assert account_email_queue["registration"].call_count == 4
+
+
+def test_without_redis_the_ceiling_is_skipped(client, account_email_queue):
+    with patch.object(extensions, "redis_client", None):
+        for i in range(5):
+            _start(client, username=f"name{i}")
+    assert account_email_queue["registration"].call_count == 5
+
+
+def test_the_throttle_keys_hold_no_address_or_user_name(client):
+    _start(client)
+    keys = [k.decode() if isinstance(k, bytes) else k for k in extensions.redis_client.scan_iter("register_email:*")]
+    assert keys
+    assert all("new@example.com" not in k and "newuser" not in k for k in keys)
+    ttls = [extensions.redis_client.ttl(k) for k in keys]
+    assert all(0 < t <= 600 for t in ttls)
 
 
 def test_a_broker_failure_does_not_change_the_answer(client, account_email_queue):
@@ -139,6 +183,13 @@ def test_a_new_address_gets_the_link_that_creates_the_account(app):
     token = body.split("Your token: ", 1)[1].split("\n", 1)[0]
     with app.app_context():
         assert account_tokens.registration_from_token(token) == ("new@example.com", "newuser", "New User")
+
+
+def test_the_email_names_the_account_the_link_will_create(app):
+    _, _, body = _sent(app, "new@example.com", "support_team", "Official Support")
+
+    assert "support_team" in body and "Official Support" in body
+    assert "If this is not the name you chose, do not use this link." in body
 
 
 def test_the_link_template_is_used_when_one_is_set(app):

@@ -180,7 +180,14 @@ def send_registration_email(email, username, full_name):
         link = link_for("REGISTRATION_URL", token)
         ttl_hours = current_app.config["EMAIL_VERIFICATION_TTL_SECONDS"] // 3600
         subject = "Finish creating your account"
-        lines = ["Use this to choose a password and create your account:", ""]
+        lines = [
+            "Use this to choose a password and create your account:",
+            "",
+            f"User name: {username}",
+            f"Display name: {full_name or '(none)'}",
+            "If this is not the name you chose, do not use this link.",
+            "",
+        ]
         lines.append(link if link else f"Your token: {token}")
         lines += ["", f"This is valid for {ttl_hours} hours. If you did not ask for it, ignore this email."]
     try:

@@ -29,6 +29,9 @@ REGISTER_UNAVAILABLE = "Email or username is not available"
 REGISTER_ACCEPTED = "If the details are valid, an email with a link to finish creating the account has been sent"
 # One registration email per address per this many seconds, so the endpoint cannot be used to flood a mailbox.
 REGISTER_EMAIL_INTERVAL_SECONDS = 600
+# ...and at most this many per address per interval whatever the user names, so a run of different names
+# cannot flood the address either.
+REGISTER_EMAILS_PER_ADDRESS = 3
 # The user id queued for a reset request that matches no active account.
 NO_ACCOUNT_ID = 0
 
@@ -58,20 +61,44 @@ def _queue_account_email(task_name, user_id):
         current_app.logger.exception("Could not queue %s for user %s", task_name, user_id)
 
 
-def _first_in_interval(kind, email):
+def _first_in_interval(kind, email, qualifier=""):
     """
-    True when no email of this kind went to this address in the last REGISTER_EMAIL_INTERVAL_SECONDS (and marks
-    the interval started). The key holds a hash of the address, never the address. Redis trouble means no limit,
-    as for every other counter, so a failure here never stops the request.
+    True when no email of this kind went to this address (and, when given, this qualifier) in the last
+    REGISTER_EMAIL_INTERVAL_SECONDS, and marks the interval started. The key holds a hash, never the address.
+    Redis trouble means no limit, as for every other counter, so a failure here never stops the request.
     """
     try:
         client = extensions.redis_client
-        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+        fingerprint = hashlib.sha256(f"{email}\n{qualifier}".encode("utf-8")).hexdigest()[:32]
         if client is None:
             return True
         return bool(client.set(f"{kind}:{fingerprint}", "1", nx=True, ex=REGISTER_EMAIL_INTERVAL_SECONDS))
     except Exception:
         current_app.logger.warning("%s throttle unavailable; sending without it", kind)
+        return True
+
+
+def _under_address_ceiling(email):
+    """
+    True while fewer than REGISTER_EMAILS_PER_ADDRESS registration emails went to this address in the current
+    interval (and counts this one). The counter is keyed on a hash of the address and its TTL is set in the same
+    transaction as the increment, so it cannot outlive the interval. Redis trouble means no limit.
+    """
+    try:
+        client = extensions.redis_client
+        if client is None:
+            return True
+        fingerprint = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+        key = f"register_email:addr:{fingerprint}"
+        pipe = client.pipeline(transaction=True)
+        pipe.incr(key)
+        pipe.ttl(key)
+        count, ttl = pipe.execute()
+        if ttl is None or ttl < 0:
+            client.expire(key, REGISTER_EMAIL_INTERVAL_SECONDS)
+        return int(count) <= REGISTER_EMAILS_PER_ADDRESS
+    except Exception:
+        current_app.logger.warning("register_email ceiling unavailable; sending without it")
         return True
 
 
@@ -83,8 +110,12 @@ def _queue_registration_email(email, username, full_name):
     """
     from ...tasks import email_tasks
 
-    # One email per address per interval.
-    if not _first_in_interval("register_email", email):
+    # One email per address and user name per interval: a different name is a different request, so a first
+    # requester cannot silence the address's owner by registering a name of their own choosing.
+    if not _first_in_interval("register_email", email, username):
+        return
+    # ...and a ceiling per address, counted only for requests that were not identical repeats.
+    if not _under_address_ceiling(email):
         return
     try:
         email_tasks.send_registration_email.delay(email, username, full_name)
