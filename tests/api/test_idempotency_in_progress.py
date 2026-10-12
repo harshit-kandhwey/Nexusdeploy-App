@@ -85,6 +85,38 @@ def test_release_never_removes_a_finished_response(app):
     assert begin(1, "POST /tasks", "k", BODY) == (201, {"id": 5})
 
 
+def test_release_does_not_remove_a_response_finished_while_it_runs(app, monkeypatch):
+    """Another request finishes the key between release's read and its delete: that response must survive."""
+    begin(1, "POST /tasks", "k", BODY)
+    key = _redis_key(1, "POST /tasks", "k")
+    real = extensions.redis_client
+    finished = json.dumps({"fingerprint": idempotency._fingerprint(BODY), "status": 201, "body": {"id": 5}})
+    interleaved = []
+
+    class Interleaving:
+        def get(self, name):
+            raw = real.get(name)
+            real.set(name, finished)  # the other request finishes right after this read
+            interleaved.append(name)
+            return raw
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(extensions, "redis_client", Interleaving())
+    release(1, "POST /tasks", "k")
+    monkeypatch.setattr(extensions, "redis_client", real)
+
+    if interleaved:  # an implementation that reads first has just lost the finished response
+        assert real.get(key) == finished.encode() or real.get(key) == finished
+    assert begin(1, "POST /tasks", "k", BODY)[0] in (None, 201)
+
+
+def test_release_on_a_missing_key_is_a_no_op(app):
+    release(1, "POST /tasks", "never-reserved")
+    assert begin(1, "POST /tasks", "never-reserved", BODY) == (None, None)
+
+
 def test_a_reservation_is_short_and_a_finished_response_is_long(app):
     begin(1, "POST /tasks", "k", BODY)
     key = _redis_key(1, "POST /tasks", "k")
@@ -103,7 +135,7 @@ def test_release_without_redis_does_nothing(app):
 
 def test_release_swallows_a_redis_failure(app):
     with patch("src.services.idempotency.extensions") as mock_ext:
-        mock_ext.redis_client.get.side_effect = Exception("down")
+        mock_ext.redis_client.eval.side_effect = Exception("down")
         release(1, "POST /tasks", "k")
 
 

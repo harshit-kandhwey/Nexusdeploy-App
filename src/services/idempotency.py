@@ -108,6 +108,17 @@ def finish(user_id, route, idempotency_key, body, status, response_body, ttl_sec
         logger.exception("could not store the finished response for %s; a retry will run again", route)
 
 
+# Delete the key only while it is still a bare reservation (a finished record carries "status"). Redis runs a
+# script without interleaving other commands, so a response another request finishes in between is never removed.
+_RELEASE_SCRIPT = """
+local raw = redis.call('GET', KEYS[1])
+if raw and not string.find(raw, '"status"', 1, true) then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+
 def release(user_id, route, idempotency_key):
     """
     Give the key back after a request that created nothing (a 4xx, an error), so the client can retry it.
@@ -118,8 +129,7 @@ def release(user_id, route, idempotency_key):
         return
     key = _cache_key(user_id, route, idempotency_key)
     try:
-        raw = client.get(key)
-        if raw is not None and "status" not in json.loads(raw):
-            client.delete(key)
+        # One script, so nothing can finish the key between the read and the delete.
+        client.eval(_RELEASE_SCRIPT, 1, key)
     except Exception:
         logger.warning("could not release the idempotency key for %s; it expires by itself", route)
