@@ -135,8 +135,8 @@ def test_the_series_equals_the_definition_on_random_data(app, seed):
             assert analytics._compute_burndown(team.id, days)["series"] == _reference(rows, days)
 
 
-def test_the_tasks_are_not_scanned_once_per_day(app, monkeypatch):
-    """Comparisons grow with tasks x log(tasks), not tasks x days: counted through a datetime subclass."""
+def test_the_burndown_makes_two_bisect_lookups_per_day_whatever_the_task_count(app, monkeypatch):
+    """The day lookups use bisect (two per day), not a scan of the tasks for every day: counted via bisect_right."""
     with app.app_context():
         team = Team(name="T")
         user = User(email="u@x.com", username="u", full_name="U", password_hash="x")

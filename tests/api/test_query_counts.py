@@ -244,9 +244,30 @@ def test_a_task_with_no_children_reports_zeros(app, client):
 
 
 def test_a_long_id_list_is_counted_in_chunks(app):
-    """More ids than fit in one IN list (SQLite allows 999 parameters) are split, not refused."""
-    from src.models.preload import task_counts
+    """More ids than fit in one IN list are split into chunks, and the counts of every chunk are merged."""
+    from src.models.preload import _CHUNK, task_counts
 
+    total = 2 * _CHUNK + 200
     with app.app_context():
-        tasks = [Task(id=i, title="t", project_id=1, creator_id=1) for i in range(1, 1201)]
-        assert len(task_counts(tasks)) == 1200
+        team = Team(name="chunks")
+        db.session.add(team)
+        db.session.flush()
+        user = User(email="chunk@x.com", username="chunker", full_name="C", password_hash="x", team_id=team.id)
+        project = Project(name="p", team_id=team.id)
+        db.session.add_all([user, project])
+        db.session.flush()
+        tasks = [Task(title="t", project_id=project.id, creator_id=user.id) for _ in range(total)]
+        db.session.add_all(tasks)
+        db.session.flush()
+        # one task in each chunk, and the last id of the list, each with a different number of comments
+        wanted = {tasks[0].id: 1, tasks[_CHUNK + 5].id: 2, tasks[-1].id: 3}
+        for task_id, comments in wanted.items():
+            for n in range(comments):
+                db.session.add(Comment(content=f"c{n}", task_id=task_id, author_id=user.id))
+        db.session.commit()
+
+        counts = task_counts(tasks)
+
+    assert len(counts) == total
+    assert {task_id: counts[task_id]["comment_count"] for task_id in wanted} == wanted
+    assert sum(c["comment_count"] for c in counts.values()) == sum(wanted.values())
