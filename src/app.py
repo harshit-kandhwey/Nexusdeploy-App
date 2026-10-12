@@ -31,7 +31,7 @@ from .runtime.queue_metrics import QueueDepthCollector
 from .runtime.request_id import init_request_id
 from .services import sessions
 from .services.idempotency import IdempotencyConflict, IdempotencyInProgress
-from .utils.network import host_is_private, plain_http_allowed, plaintext_redis_to_public_host
+from .utils.network import host_is_private, plain_http_allowed, plaintext_redis_to_public_host, scheme_of
 from .utils.validation import ValidationError
 
 # Defined at module level so they survive across requests; exposed at /metrics.
@@ -303,15 +303,13 @@ def create_app(config_name):
                         f"{setting} must put {{token}} in the URL fragment (after #), not the path or query string"
                     )
             # The link carries a credential: https, or plain http only to a private or loopback host.
-            if not template.startswith("https://") and not (
-                template.startswith("http://") and plain_http_allowed(template)
-            ):
+            if scheme_of(template) != "https" and not (scheme_of(template) == "http" and plain_http_allowed(template)):
                 adapter_errors.append(f"{setting} must be an https URL (http only to a private or loopback host)")
         # An unsigned webhook can be forged by anyone who learns the URL.
         if app.config.get("WEBHOOK_URL") and not app.config.get("WEBHOOK_SECRET"):
             adapter_errors.append("WEBHOOK_SECRET is required in production when WEBHOOK_URL is set")
         webhook_url = app.config.get("WEBHOOK_URL") or ""
-        if webhook_url and not webhook_url.startswith("https://") and not plain_http_allowed(webhook_url):
+        if webhook_url and scheme_of(webhook_url) != "https" and not plain_http_allowed(webhook_url):
             adapter_errors.append("WEBHOOK_URL must be https, or http to a private or loopback host")
         # /metrics on the public port exposes queue names and endpoint counts to anyone who can reach it.
         if not app.config["METRICS_PORT"]:

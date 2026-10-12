@@ -36,6 +36,11 @@ def plaintext_redis_to_public_host(url):
     return not host_is_private(host)
 
 
+def scheme_of(url):
+    """The URL scheme in lower case: schemes are case-insensitive (RFC 3986), so HTTPS://host is https."""
+    return urlsplit(url).scheme.lower()
+
+
 def plain_http_allowed(url):
     """
     True when `url` may use plain http: localhost, a loopback or a private address. A public host needs https.

@@ -52,3 +52,19 @@ def test_no_webhook_configured_starts(prod):
     prod.setattr(ProductionConfig, "WEBHOOK_SECRET", None)
 
     assert create_app("production").config["WEBHOOK_URL"] is None
+
+
+@pytest.mark.parametrize("url", ["HTTPS://hooks.example.com/x", "Https://hooks.example.com/x", "HTTP://10.0.0.7/x"])
+def test_the_scheme_is_matched_without_regard_to_case(prod, url):
+    prod.setattr(ProductionConfig, "WEBHOOK_URL", url)
+    prod.setattr(ProductionConfig, "WEBHOOK_SECRET", "shh")
+
+    assert create_app("production").config["WEBHOOK_URL"] == url
+
+
+def test_an_upper_case_plain_http_scheme_to_a_public_host_is_still_refused(prod):
+    prod.setattr(ProductionConfig, "WEBHOOK_URL", "HTTP://hooks.example.com/x")
+    prod.setattr(ProductionConfig, "WEBHOOK_SECRET", "shh")
+
+    with pytest.raises(RuntimeError, match="WEBHOOK_URL must be https"):
+        create_app("production")

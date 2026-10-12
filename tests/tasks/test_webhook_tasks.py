@@ -150,7 +150,7 @@ def test_4xx_does_not_count_toward_opening_the_breaker(app):
         assert mock_open.call_count == 3  # never skipped: the breaker never opened
 
 
-def _sent(app, url, secret="shh", **patches):
+def _sent(app, url, secret="shh"):
     app.config["WEBHOOK_URL"] = url
     app.config["WEBHOOK_SECRET"] = secret
     with (
@@ -228,3 +228,17 @@ def test_the_other_4xx_statuses_are_still_permanent(app, status):
     with app.app_context(), patch(URLOPEN, return_value=_response(status)):
         with pytest.raises(WebhookRejected):
             deliver_webhook("task.assigned", {"task_id": 1})
+
+
+def test_an_upper_case_https_scheme_is_delivered(app):
+    mock_request, mock_open = _sent(app, "HTTPS://hooks.example.com/hook")
+
+    assert mock_open.called
+
+
+def test_an_upper_case_plain_http_scheme_to_a_public_host_is_still_rejected(app):
+    app.config["WEBHOOK_URL"] = "HTTP://hooks.example.com/hook"
+    with app.app_context(), patch(URLOPEN) as mock_open:
+        with pytest.raises(WebhookRejected):
+            deliver_webhook("task.assigned", {"task_id": 1})
+    assert not mock_open.called

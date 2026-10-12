@@ -22,7 +22,7 @@ from flask import current_app
 
 from ..extensions import celery
 from ..services import circuit_breaker
-from ..utils.network import plain_http_allowed
+from ..utils.network import plain_http_allowed, scheme_of
 
 TIMEOUT_SECONDS = 5
 # 4xx statuses that mean "try again later", not "this request is wrong".
@@ -86,7 +86,8 @@ def deliver_webhook(event_type, payload):
     if not url:
         return "WEBHOOK_URL not configured; nothing to deliver"
 
-    if not url.startswith("https://") and not (url.startswith("http://") and plain_http_allowed(url)):
+    scheme = scheme_of(url)
+    if scheme != "https" and not (scheme == "http" and plain_http_allowed(url)):
         # The signed body and the secret-derived signature must not cross the public internet in clear.
         raise WebhookRejected("WEBHOOK_URL must be https, or http to a private or loopback host")
 
