@@ -178,7 +178,7 @@ Resolved names: `SECRET_KEY`, `JWT_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `RA
 
 Base path for the API: `/api/v1`. JSON in, JSON out. Authentication is `Authorization: Bearer <access token>`, or `X-Api-Key: <key>` on the small set of routes that accept one (G6, §"API keys" below).
 
-### Operational endpoints (unauthenticated, not rate limited)
+### Operational endpoints (unauthenticated; `/live`, `/ready` and `/metrics` are not rate limited)
 
 | Path | Behaviour | Use for |
 | --- | --- | --- |
@@ -285,7 +285,7 @@ Roles: `admin`, `manager`, `developer`. Every mutation writes to `audit_logs`. E
 
 ### Rate limits
 
-Two budgets. A request **without** a valid access token is counted per client IP against `RATELIMIT_DEFAULT` (default `200 per day;50 per hour`). A request **with** one is counted per user against `RATELIMIT_PER_USER` (default `1000 per hour`, a starting value, not a measured one), whatever address it comes from: two people behind one shared address no longer spend each other's budget, and one user cannot multiply their budget by changing address. Only a token with a valid signature, not expired, of the access type counts as a user; a forged, expired or refresh token is limited as anonymous, so nobody can mint their own rate-limit keys. Routes with their own limit (`login` 10/min, `register` 5/hour, the password-reset and verify-email routes 5 or 10/hour as described above) keep it, per user when there is one and otherwise per IP. The operational endpoints are exempt. Both variables take Flask-Limiter syntax, several limits separated by `;` (`100 per minute;2000 per hour`); an invalid value stops startup. **Change from earlier builds:** authenticated requests used to share the per-IP 50-per-hour budget; behind a shared address, set `RATELIMIT_DEFAULT` for anonymous traffic and `TRUSTED_PROXY_COUNT` so client addresses are real.
+Two budgets. A request **without** a valid access token is counted per client IP against `RATELIMIT_DEFAULT` (default `200 per day;50 per hour`). A request **with** one is counted per user against `RATELIMIT_PER_USER` (default `1000 per hour`, a starting value, not a measured one), whatever address it comes from: two people behind one shared address no longer spend each other's budget, and one user cannot multiply their budget by changing address. Only a token with a valid signature, not expired, of the access type counts as a user; a forged, expired or refresh token is limited as anonymous, so nobody can mint their own rate-limit keys. Routes with their own limit (`login` 10/min, `register` 5/hour, the password-reset and verify-email routes 5 or 10/hour as described above) keep it, per user when there is one and otherwise per IP. `/live`, `/ready` and `/metrics` are exempt; `/health` has its own limit (`HEALTH_RATE_LIMIT`). Both variables take Flask-Limiter syntax, several limits separated by `;` (`100 per minute;2000 per hour`); an invalid value stops startup. **Change from earlier builds:** authenticated requests used to share the per-IP 50-per-hour budget; behind a shared address, set `RATELIMIT_DEFAULT` for anonymous traffic and `TRUSTED_PROXY_COUNT` so client addresses are real.
 
 ### Reverse proxy / ingress requirements
 
