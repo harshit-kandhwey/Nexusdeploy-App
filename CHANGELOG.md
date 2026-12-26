@@ -125,6 +125,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- Upgrading a database from an earlier deployment on PostgreSQL 16 or later with a master that is not a superuser (RDS): `init_db` now grants itself the app role for the table hand-over. It took the admin-only membership PostgreSQL 16 gives a role's creator for a usable one, and stopped with `cannot take ownership`.
 - Build: `setuptools` in `requirements-build.txt` moves to 84.1.0, fixing a path escape on Windows during legacy wheel installation.
 - Dependencies: the OpenTelemetry packages move to 1.45.2 and 0.66b2, fixing CVE-2026-114603 and CVE-2026-126360 in `opentelemetry-api`, and `certifi` to 2026.11.20 (PYSEC-2026-4320).
 - Registration email: the per-address ceiling and the per-name repeat check are one atomic Redis script (a request the ceiling rejects no longer leaves a repeat marker, and the counter always gets its expiry, so a crash cannot leave a stale count blocking an address), and the email names only the user name, never the requester-chosen display name (free text in mail from the application's own sender address).

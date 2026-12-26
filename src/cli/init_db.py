@@ -143,12 +143,24 @@ def _hand_over_owned_objects(cursor, app_user, master_user):
     owned = cursor.fetchall()
     if not owned:
         return
-    # Taking ownership needs membership of the role that owns the object; a superuser needs neither.
-    cursor.execute("SELECT pg_has_role(%s, %s, 'MEMBER')", (master_user, app_user))
-    granted = not cursor.fetchone()[0]
+    # Taking ownership needs the privileges of the role that owns the object (USAGE; a superuser has them).
+    # MEMBER is not that: from PostgreSQL 16 the role that created another holds it with ADMIN only, and must
+    # still grant itself the membership. Before 16 an existing membership is the operator's: a second GRANT
+    # would add nothing and the REVOKE below would take theirs away.
+    cursor.execute(
+        "SELECT pg_has_role(%s, %s, 'USAGE'), "
+        "pg_has_role(%s, %s, 'MEMBER') AND current_setting('server_version_num')::int < 160000",
+        (master_user, app_user, master_user, app_user),
+    )
+    has_privileges, keep_membership = cursor.fetchone()
+    granted = False
     try:
-        if granted:
-            cursor.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(app_user), sql.Identifier(master_user)))
+        if not has_privileges and not keep_membership:
+            try:
+                cursor.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(app_user), sql.Identifier(master_user)))
+                granted = True
+            except errors.InsufficientPrivilege:
+                pass  # the ALTER below fails too, with the explanation
         for name, kind in owned:
             try:
                 cursor.execute(

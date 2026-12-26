@@ -45,8 +45,8 @@ def master_env(monkeypatch):
 def _run_create(role_exists, set_error=None):
     cursor = MagicMock()
     owned = [("users", "r")]
-    # the role-exists check, then the master user's membership of the app role (true: no GRANT needed)
-    cursor.fetchone.side_effect = [(1,) if role_exists else None, (True,)]
+    # the role-exists check, then what the master user holds of the app role (its privileges: no GRANT needed)
+    cursor.fetchone.side_effect = [(1,) if role_exists else None, (True, False)]
     cursor.fetchall.return_value = owned
     if set_error is not None:
 
@@ -121,7 +121,7 @@ def test_tables_the_app_role_owns_are_handed_to_the_master_user(master_env):
 
 def test_a_master_that_cannot_take_ownership_stops_with_an_explanation(master_env):
     cursor = MagicMock()
-    cursor.fetchone.return_value = (1,)
+    cursor.fetchone.side_effect = [(1,), (False, False)]
     cursor.fetchall.return_value = [("users", "r")]
 
     def execute(query, *args):
@@ -183,6 +183,25 @@ def test_create_schema_without_a_url_leaves_alembic_on_the_app_connection():
     assert "MIGRATIONS_DATABASE_URI" not in app.config
 
 
+@pytest.mark.parametrize(
+    "has_privileges, keep_membership, grants",
+    [(False, False, True), (True, False, False), (False, True, False)],
+)
+def test_the_master_is_granted_the_app_role_only_when_that_adds_something(
+    master_env, has_privileges, keep_membership, grants
+):
+    cursor = MagicMock()
+    cursor.fetchone.side_effect = [(1,), (has_privileges, keep_membership)]
+    cursor.fetchall.return_value = [("users", "r")]
+    conn = MagicMock()
+    conn.cursor.return_value = cursor
+    with patch("src.cli.init_db.psycopg2.connect", return_value=conn):
+        create_app_user()
+    statements = _statements(cursor)
+    assert any("SQL('GRANT ')" in s and "SQL(' TO ')" in s and "ON " not in s for s in statements) is grants
+    assert any("SQL('REVOKE ')" in s and "SQL(' FROM ')" in s and "ON " not in s for s in statements) is grants
+
+
 # ── a real PostgreSQL ──────────────────────────────────────────────────────────────────────────────────
 
 
@@ -205,14 +224,14 @@ def cluster():
     admin.close()
 
 
-def _init_db(db_name, role):
+def _init_db(db_name, role, master_user=None, master_password=None):
     master = make_url(TEST_URL)
     app_url = make_url(TEST_URL).set(username=role, password="app-pw-1", database=db_name)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DB_", "SEED_")) and k != "TEST_DATABASE_URL"}
     env.update(
         DATABASE_URL=app_url.render_as_string(hide_password=False).replace("+psycopg2", ""),
-        DB_MASTER_USER=master.username,
-        DB_MASTER_PASSWORD=master.password,
+        DB_MASTER_USER=master_user or master.username,
+        DB_MASTER_PASSWORD=master_password or master.password,
         DB_APP_USER=role,
         DB_APP_PASSWORD="app-pw-1",
         DB_SSLMODE="disable",
@@ -312,3 +331,41 @@ def test_tables_owned_by_the_app_role_from_an_earlier_deployment_are_handed_over
     conn.cursor().execute("SELECT count(*) FROM legacy_things")
     conn.cursor().execute("INSERT INTO legacy_things (name) VALUES ('still writable')")
     conn.close()
+
+
+@needs_postgres
+def test_a_non_superuser_master_takes_over_tables_from_an_app_role_it_created(cluster):
+    """
+    The managed-database case (RDS): the master is not a superuser, and it created the app role in the earlier
+    deployment. From PostgreSQL 16 that leaves it a member with ADMIN only, which does not let it take the tables.
+    """
+    db_name, role, admin = cluster
+    master = f"{role}_master"
+    cur = admin.cursor()
+    cur.execute(f"CREATE ROLE \"{master}\" LOGIN PASSWORD 'master-pw-1' NOSUPERUSER CREATEDB CREATEROLE")
+    cur.execute(f'ALTER DATABASE "{db_name}" OWNER TO "{master}"')
+    try:
+        as_master = psycopg2.connect(_dsn(username=master, password="master-pw-1", database=db_name))
+        as_master.autocommit = True
+        c = as_master.cursor()
+        c.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD 'app-pw-1' NOSUPERUSER")
+        c.execute(f'GRANT USAGE, CREATE ON SCHEMA public TO "{role}"')
+        as_master.close()
+        legacy = _as_app(db_name, role)
+        legacy.cursor().execute("CREATE TABLE legacy_things (id serial PRIMARY KEY, name text)")
+        legacy.close()
+
+        result = _init_db(db_name, role, master, "master-pw-1")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        owner = _query(admin, db_name, "SELECT tableowner FROM pg_tables WHERE tablename = 'legacy_things'")
+        assert owner == [(master,)]
+        # The membership taken for the hand-over is given back.
+        assert _query(admin, db_name, "SELECT pg_has_role(%s, %s, 'USAGE')", (master, role)) == [(False,)]
+        conn = _as_app(db_name, role)
+        conn.cursor().execute("INSERT INTO legacy_things (name) VALUES ('still writable')")
+        conn.close()
+    finally:
+        cur.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+        cur.execute(f'DROP ROLE IF EXISTS "{role}"')
+        cur.execute(f'DROP ROLE IF EXISTS "{master}"')
