@@ -11,6 +11,10 @@
 # introduces those files: a hook with nothing to check reports a false green.
 minimum_pre_commit_version: "3.5.0"
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
+# Without a pinned version, pre-commit on Windows downloads the newest Node for the prettier hook, and its installer
+# cannot parse a pre-release version number.
+default_language_version:
+  node: 22.23.4
 
 # Alembic scaffolding and generated revisions: never reformat. Matches the
 # migrations exclusion in pyproject.toml and CI's flake8 step (pre-commit
