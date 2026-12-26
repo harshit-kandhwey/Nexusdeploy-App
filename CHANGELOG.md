@@ -1,10 +1,18 @@
 # Changelog
 
-All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/) once a version past `0.1.0` is tagged (see [Versioning](#versioning) below).
+All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/) (see [Versioning](#versioning) below).
 
 ## [Unreleased]
 
-Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
+## [0.2.0] - 2026-12-26
+
+Everything since `v0.1.0`.
+
+**Upgrading from 0.1.0 is a breaking change.** Before deploying, read these entries under _Changed_ and [docs/INTEGRATION.md](docs/INTEGRATION.md):
+
+- Production startup refuses settings that 0.1.0 accepted: the database needs TLS, and SMTP email, a ClamAV scanner and an internal metrics port are required.
+- API responses and flows changed: two-step registration, `404` for another team's record, a smaller user object on tasks and comments, a 12-character password minimum and a new webhook signature.
+- The database migrations run as the master user and are restore-only: take a backup first.
 
 ### Added
 
@@ -16,7 +24,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 - Idempotency keys on `POST /tasks` and `POST /projects`; strong `ETag`/`If-Match` on task and project reads/updates; scoped, revocable API keys (`X-Api-Key`, read-only) on two routes.
 - A uniform `error` field on every error response, including flask-jwt-extended's own JWT-failure responses (which keep their original `msg` field too, for compatibility).
 - Opt-in cursor pagination (`?cursor=`) on every list endpoint, alongside the existing `page`/`per_page`.
-- A `schemathesis` CI job that fuzzes the app against its own OpenAPI spec (report-only for now — see `docs/TODO.md`'s G7 entry for the two systemic spec-accuracy gaps it found).
+- A `schemathesis` CI job that fuzzes the app against its own OpenAPI spec (report-only for now — see the comment on the job in `ci.yml` for the two systemic spec-accuracy gaps it found).
 - Structured JSON logs with request/trace IDs; queue-depth metrics for autoscaling; OTel span linkage across Flask, Celery, SQLAlchemy and Redis.
 - `<NAME>_FILE` secret resolution; configurable `DB_SSLMODE`; read-only-root-filesystem support, verified by running the built images `--read-only`.
 - A Locust load-test harness and a seed/demo-data CLI (`loadtest/`).
@@ -189,4 +197,4 @@ Initial tagged baseline: the Flask project-management API extracted from Ephemer
 
 ## Versioning
 
-No version past `0.1.0` has been tagged yet. Once one is, this project follows Semantic Versioning against the HTTP API contract documented in `docs/INTEGRATION.md`: a breaking change to an existing endpoint, response shape, or the container contract is a major version bump; an additive, backward-compatible change (a new endpoint, a new optional field) is a minor bump; a fix with no contract change is a patch.
+This project follows Semantic Versioning against the HTTP API contract documented in `docs/INTEGRATION.md`. Before `1.0.0` a breaking change is a minor version bump, listed at the top of that release. From `1.0.0` on, a breaking change to an existing endpoint, response shape, or the container contract is a major version bump; an additive, backward-compatible change (a new endpoint, a new optional field) is a minor bump; a fix with no contract change is a patch.

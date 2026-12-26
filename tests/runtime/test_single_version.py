@@ -23,7 +23,7 @@ def _reported(version):
 
 
 def test_the_package_and_the_source_file_agree():
-    assert src.__version__ == __version__ == "0.1.0"
+    assert src.__version__ == __version__ == "0.2.0"
 
 
 def test_changelog_and_the_example_environment_name_the_same_version():
