@@ -8,6 +8,7 @@ again with a growing delay and, after PENDING_DELETION_MAX_ATTEMPTS, leaves the 
 
 import io
 import logging
+import os
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -310,12 +311,36 @@ def test_a_batch_with_an_already_recorded_key_still_records_the_new_key(app, cap
     with app.app_context():
         _pending("k/old")
     with app.app_context(), failing_storage(), caplog.at_level(logging.INFO):
-        # The 'known' pre-check is what a concurrent delete slips past: make it see nothing.
-        with patch.object(db.session, "query", return_value=iter(())):
-            assert remove_objects(["k/old", "k/new"], "second delete") == ["k/old", "k/new"]
+        assert remove_objects(["k/old", "k/new"], "second delete") == ["k/old", "k/new"]
         assert sorted(x.storage_key for x in rows()) == ["k/new", "k/old"]
         assert PendingDeletion.query.filter_by(storage_key="k/old").count() == 1
         assert PendingDeletion.query.filter_by(storage_key="k/new").count() == 1
+    assert "could not be recorded" not in caplog.text
+
+
+@pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"), reason="savepoints need PostgreSQL"
+)
+def test_a_key_the_unique_index_refuses_does_not_lose_the_rest_of_the_batch(app, caplog):
+    """A concurrent delete records the key between the pre-check and the insert: only that key is refused."""
+    real_execute = db.session.execute
+    blinded = []
+
+    def pre_check_sees_nothing(statement, *args, **kwargs):
+        text = str(statement)
+        if text.startswith("SELECT pending_deletions.id"):
+            blinded.append(text)
+            return MagicMock(first=MagicMock(return_value=None))
+        return real_execute(statement, *args, **kwargs)
+
+    with app.app_context():
+        _pending("k/old")
+    with app.app_context(), failing_storage(), caplog.at_level(logging.INFO):
+        with patch.object(db.session, "execute", side_effect=pre_check_sees_nothing):
+            assert remove_objects(["k/old", "k/new"], "second delete") == ["k/old", "k/new"]
+        assert len(blinded) == 2
+        assert sorted(x.storage_key for x in rows()) == ["k/new", "k/old"]
+    assert "1 object key(s) were already recorded" in caplog.text
     assert "could not be recorded" not in caplog.text
 
 
