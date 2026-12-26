@@ -1,0 +1,12 @@
+# Findings of the CI secret scan (gitleaks, full history) that are made-up test values, not secrets:
+# the GOOD_SECRET constant the production-configuration tests use to pass the strength check.
+c4107555fdaedc9e6287ec5ee05f2bbd3d0cb466:tests/runtime/test_database_tls_enforced.py:generic-api-key:16
+c4107555fdaedc9e6287ec5ee05f2bbd3d0cb466:tests/runtime/test_metrics_bind_required.py:generic-api-key:16
+c4107555fdaedc9e6287ec5ee05f2bbd3d0cb466:tests/runtime/test_plaintext_transports.py:generic-api-key:13
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/auth/test_production_secrets.py:generic-api-key:9
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_console_email_production.py:generic-api-key:8
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_production_infra.py:generic-api-key:17
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_reset_link_fragment.py:generic-api-key:9
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_scanner_and_metrics_production.py:generic-api-key:8
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_smtp_login_tls.py:generic-api-key:9
+e908e49052b5a08273a8c69db0ad65614abb05b4:tests/runtime/test_webhook_production.py:generic-api-key:9
