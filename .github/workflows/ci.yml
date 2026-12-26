@@ -232,11 +232,19 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"username\": \"schemathesis-fuzzer\", \"password\": \"$SCHEMATHESIS_FUZZ_PASSWORD\"}" \
             | python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
-          st run http://localhost:8000/apispec_1.json \
-            --header "Authorization: Bearer $token" \
-            --url http://localhost:8000 \
-            --max-examples 20 \
-            --continue-on-failure
+          fuzz() {
+            st run http://localhost:8000/apispec_1.json \
+              --header "Authorization: Bearer $token" \
+              --url http://localhost:8000 \
+              --max-examples 20 \
+              --continue-on-failure "$@"
+          }
+          # Logout revokes the token it is called with, and every later request would get a 401 without reaching
+          # its route: it is fuzzed last, on its own.
+          status=0
+          fuzz --exclude-path /api/v1/auth/logout || status=1
+          fuzz --include-path /api/v1/auth/logout || status=1
+          exit $status
       - name: Remove the fuzz user
         # So the credential has no life beyond the run, even if the fuzz step failed.
         if: always()
