@@ -125,6 +125,7 @@ Everything below has landed on `main` since `v0.1.0` and is not yet tagged.
 
 ### Fixed
 
+- Dependencies: the OpenTelemetry packages move to 1.45.2 and 0.66b2, fixing CVE-2026-114603 and CVE-2026-126360 in `opentelemetry-api`, and `certifi` to 2026.11.20 (PYSEC-2026-4320).
 - Registration email: the per-address ceiling and the per-name repeat check are one atomic Redis script (a request the ceiling rejects no longer leaves a repeat marker, and the counter always gets its expiry, so a crash cannot leave a stale count blocking an address), and the email names only the user name, never the requester-chosen display name (free text in mail from the application's own sender address).
 - Pending object deletions: each key is recorded on its own (a savepoint per key), so a key another delete recorded first no longer discards a new key of the same batch.
 - Pending object deletions: the retry claims its rows with a ten-minute lease in a short transaction and calls storage with no transaction or row lock open, so a storage outage no longer holds locks for minutes.

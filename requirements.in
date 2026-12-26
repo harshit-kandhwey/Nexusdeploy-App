@@ -28,13 +28,13 @@ async-timeout==5.0.1
 celery==5.6.3
 
 # Tracing — opt-in via OTEL_EXPORTER_OTLP_ENDPOINT, see src/otel.py
-opentelemetry-api==1.44.0
-opentelemetry-sdk==1.44.0
-opentelemetry-exporter-otlp-proto-http==1.44.0
-opentelemetry-instrumentation-flask==0.65b0
-opentelemetry-instrumentation-sqlalchemy==0.65b0
-opentelemetry-instrumentation-redis==0.65b0
-opentelemetry-instrumentation-celery==0.65b0
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation-flask==0.66b2
+opentelemetry-instrumentation-sqlalchemy==0.66b2
+opentelemetry-instrumentation-redis==0.66b2
+opentelemetry-instrumentation-celery==0.66b2
 
 # AWS — keep boto3 and botocore on the same version: boto3 X.Y.Z requires
 # botocore >=X.Y.Z,<X.(Y+1).0, so bumping one without the other is
