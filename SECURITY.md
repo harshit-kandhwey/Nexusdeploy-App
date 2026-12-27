@@ -18,6 +18,7 @@ This repository is the application (the Flask API and Celery workload) only. It 
 
 - Authentication, authorization and session handling (`src/api/v1/auth.py`, `src/utils/decorators.py`)
 - Team/project/task access-control scoping
+- API keys (`src/services/api_keys.py`): a `read` key reaches search and task export; a `write` key can also create and update tasks and create comments and time entries. A key reaching any other route, or exceeding its owner's role or team, is a vulnerability
 - Input validation (`src/schemas/`, `src/utils/validation.py`)
 - Dependency vulnerabilities (`requirements.txt`; CI runs `pip-audit` and `bandit` on every push)
 - Secret handling (`src/config/secret_files.py`, the `<NAME>_FILE` convention)

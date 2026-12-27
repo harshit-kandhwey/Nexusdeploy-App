@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - `GET /teams/{id}` and `GET /users/{id}` return a strong `ETag`, and `PUT` on either accepts an optional `If-Match` (`412` on a mismatch). Requests without the header behave as before.
+- **Write-scoped API keys.** `POST /api-keys` accepts `"scope": "write"` (the default stays `read`). A write key can do what a read key can, and also `POST /tasks`, `PUT /tasks/{id}`, `POST /tasks/{id}/comments` and `POST /tasks/{id}/time-entries`, within its owner's role and team. It cannot delete anything or reach any other route. Audit rows written by a key name it in `changes.api_key_id`. Because those four routes now read `X-Api-Key`, a request to one of them that sends both a JWT and a key is now handled as the key's: with a read key it is `403`, and with an unknown or ended key `401`, where the header was ignored before.
 
 ### Changed
 

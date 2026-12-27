@@ -19,7 +19,7 @@ def test_scope_defaults_to_read(client, auth_headers):
 
 
 def test_an_unknown_scope_is_400(client, auth_headers):
-    r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k", "scope": "write"})
+    r = client.post("/api/v1/api-keys", headers=auth_headers, json={"name": "k", "scope": "admin"})
     assert r.status_code == 400
 
 

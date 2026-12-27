@@ -123,6 +123,8 @@ def export_tasks():
         description: A CSV or JSON file of the caller's visible tasks
       400:
         description: format is not csv or json
+      403:
+        description: The account is disabled
     """
     user, error_response = get_current_user_or_401(allow_api_key_scope="read")
     if error_response:

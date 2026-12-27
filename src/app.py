@@ -532,7 +532,13 @@ def create_app(config_name):
                     "name": "Authorization",
                     "in": "header",
                     "description": 'JWT Authorization header. Example: "Bearer {token}"',
-                }
+                },
+                "ApiKeyAuth": {
+                    "type": "apiKey",
+                    "name": "X-Api-Key",
+                    "in": "header",
+                    "description": "API key, accepted only by the routes that list it (POST /api-keys creates one).",
+                },
             },
             "security": [{"Bearer": []}],
         }

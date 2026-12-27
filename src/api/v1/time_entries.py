@@ -8,7 +8,7 @@ from ...models.task import Task
 from ...models.time_entry import TimeEntry
 from ...schemas import load_body
 from ...schemas.time_entries import TimeEntryCreate
-from ...utils.decorators import get_current_user_or_401, not_found
+from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required, not_found
 from . import api_v1
 
 
@@ -64,7 +64,7 @@ def get_time_entries(task_id):
 
 
 @api_v1.route("/tasks/<int:task_id>/time-entries", methods=["POST"])
-@jwt_required()
+@jwt_or_api_key_required
 def create_time_entry(task_id):
     """
     Log time against a task (G4). Entries are not editable or deletable once logged —
@@ -75,6 +75,7 @@ def create_time_entry(task_id):
       - Time entries
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: task_id
         in: path
@@ -99,11 +100,11 @@ def create_time_entry(task_id):
       400:
         description: Validation error
       403:
-        description: Access denied (not your team)
+        description: A read-scope API key, or the account is disabled
       404:
         description: Task not found
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="write")
     if error_response:
         return error_response
 

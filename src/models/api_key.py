@@ -1,7 +1,9 @@
 from ..extensions import db
 from .types import UTCDateTime, utcnow
 
-SCOPES = ("read",)
+SCOPES = ("read", "write")
+# What each stored scope lets a request ask for. A scope that is not listed here grants nothing.
+SCOPE_GRANTS = {"read": ("read",), "write": ("read", "write")}
 
 
 class ApiKey(db.Model):

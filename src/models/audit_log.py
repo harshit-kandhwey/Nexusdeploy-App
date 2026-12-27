@@ -1,6 +1,8 @@
+from sqlalchemy import event
 from sqlalchemy.orm import validates
 
 from ..extensions import db
+from ..runtime.api_key_context import current_api_key_id
 from ..runtime.logs import current_trace_id
 from ..runtime.request_id import current_request_id
 from .types import UTCDateTime, utcnow
@@ -43,3 +45,11 @@ class AuditLog(db.Model):
             "changes": self.changes,
             "created_at": self.created_at.isoformat(),
         }
+
+
+@event.listens_for(AuditLog, "before_insert")
+def _name_the_api_key(_mapper, _connection, row):
+    """A change made with an API key says which one, whatever wrote the row: changes["api_key_id"], no column."""
+    key_id = current_api_key_id()
+    if key_id is not None:
+        row.changes = {**(row.changes or {}), "api_key_id": key_id}

@@ -1,10 +1,12 @@
 from functools import wraps
 
-from flask import jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
+from flask import current_app, jsonify, request
+from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 
 from ..extensions import db
+from ..models.api_key import SCOPE_GRANTS
 from ..models.user import User
+from ..runtime.api_key_context import remember_api_key
 
 
 def not_found():
@@ -21,10 +23,11 @@ def get_current_user_or_401(allow_api_key_scope=None):
         - On success: (User, None)
         - On failure: (None, (error_json, status))
 
-    allow_api_key_scope (G6): when given, an X-Api-Key header of that scope authenticates the
-    request instead of a JWT. The route's decorator must be @jwt_required(optional=True) in
-    that case (see jwt_or_api_key_required below), not the plain @jwt_required(), so a request
-    with neither a JWT nor a key is not rejected before this function gets to look at the key.
+    allow_api_key_scope (G6): when given, an X-Api-Key header whose scope grants it authenticates
+    the request instead of a JWT ("write" grants "read" too). The route's decorator must be
+    @jwt_or_api_key_required (below), not the plain @jwt_required(), so a request with a key and
+    no JWT is not rejected before this function gets to look at the key. A route that does not
+    pass this argument is closed to keys.
 
     Precedence: when a request carries both a valid JWT and an X-Api-Key header on a route that
     accepts keys, the key decides the caller and the JWT does not identify anyone. (The
@@ -39,10 +42,11 @@ def get_current_user_or_401(allow_api_key_scope=None):
             key = resolve_api_key(api_key_header)
             if key is None:
                 return None, (jsonify({"error": "Invalid or revoked API key"}), 401)
-            if key.scope != allow_api_key_scope:
+            if allow_api_key_scope not in SCOPE_GRANTS.get(key.scope, ()):
                 return None, (jsonify({"error": "This API key's scope does not permit this"}), 403)
             if not key.user or not key.user.is_active:
                 return None, (jsonify({"error": "Account is disabled"}), 403)
+            remember_api_key(key.id)
             return key.user, None
 
     try:
@@ -63,15 +67,15 @@ def get_current_user_or_401(allow_api_key_scope=None):
 def jwt_or_api_key_required(f):
     """
     G6: a route that accepts either a normal JWT access token or an X-Api-Key header (checked
-    inside the view via get_current_user_or_401(allow_api_key_scope=...)). @jwt_required(optional=True)
-    validates a JWT if one is present (so a garbage or refresh token is still refused) but does
-    not reject a request that has none, leaving that decision to get_current_user_or_401.
+    inside the view via get_current_user_or_401(allow_api_key_scope=...)). With an X-Api-Key header
+    a JWT is optional, but still validated if one is present (so a garbage or refresh token is
+    refused). Without the header this is exactly @jwt_required().
     """
 
-    @jwt_required(optional=True)
     @wraps(f)
     def wrapper(*args, **kwargs):
-        return f(*args, **kwargs)
+        verify_jwt_in_request(optional=bool(request.headers.get("X-Api-Key")))
+        return current_app.ensure_sync(f)(*args, **kwargs)
 
     return wrapper
 

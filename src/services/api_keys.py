@@ -1,9 +1,12 @@
 """
 G6: scoped API keys. A key authenticates a request the way a JWT access token does, but is
 long-lived (it expires after a configured time, the holder can revoke it, and its owner's password
-change or deactivation ends it) and carries a single scope — today, only "read" (GET only). Meant
-for a server-to-server integration (a reporting job, a sync script), not a person: there is no
-login flow for a key, only creation by an already-authenticated user.
+change or deactivation ends it) and carries a single scope. "read" (the default) is GET only;
+"write" adds creating tasks, comments and time entries and updating tasks, and nothing else. A key
+works only on a route that asks for a scope (see utils/decorators.py), so a new route is closed to
+keys until someone opens it. Meant for a server-to-server integration (a reporting job, a sync
+script), not a person: there is no login flow for a key, only creation by an already-authenticated
+user.
 
 The plaintext key is shown exactly once, at creation, and never stored — only its SHA-256
 hash. A leaked database backup does not leak usable keys.

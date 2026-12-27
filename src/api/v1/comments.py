@@ -9,7 +9,7 @@ from ...models.task import Task
 from ...schemas import load_body
 from ...schemas.comments import CommentCreate
 from ...services.mentions import resolve_mentioned_users
-from ...utils.decorators import get_current_user_or_401, not_found
+from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required, not_found
 from . import api_v1
 
 
@@ -55,7 +55,7 @@ def get_comments(task_id):
 
 
 @api_v1.route("/tasks/<int:task_id>/comments", methods=["POST"])
-@jwt_required()
+@jwt_or_api_key_required
 def create_comment(task_id):
     """
     Add a comment to a task
@@ -64,6 +64,7 @@ def create_comment(task_id):
       - Comments
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: task_id
         in: path
@@ -84,8 +85,10 @@ def create_comment(task_id):
         description: Comment created
       400:
         description: Validation error
+      403:
+        description: A read-scope API key, or the account is disabled
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="write")
     if error_response:
         return error_response
 

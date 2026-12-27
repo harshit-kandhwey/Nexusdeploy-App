@@ -32,6 +32,8 @@ def search():
         description: Matching tasks and projects
       400:
         description: q missing, too short or too long
+      403:
+        description: The account is disabled
     """
     user, error_response = get_current_user_or_401(allow_api_key_scope="read")
     if error_response:

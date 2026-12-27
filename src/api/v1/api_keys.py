@@ -21,7 +21,9 @@ def create_api_key():
     """
     Create an API key (G6). The plaintext key is returned exactly once, in this response; it
     is never stored and cannot be recovered later, only revoked and replaced. Meant for a
-    server-to-server integration, not a person's own use of the API.
+    server-to-server integration, not a person's own use of the API. A "read" key can search and
+    export tasks. A "write" key can also create tasks, comments and time entries and update tasks,
+    within its owner's role and team; it cannot delete, or change anything else.
     ---
     tags:
       - API keys
@@ -40,7 +42,8 @@ def create_api_key():
               type: string
             scope:
               type: string
-              enum: [read]
+              enum: [read, write]
+              default: read
             expires_in_days:
               type: integer
               description: Days the key lives, 1 to API_KEY_MAX_DAYS (365); the default is API_KEY_DEFAULT_DAYS (90).

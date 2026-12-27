@@ -14,7 +14,7 @@ from ...schemas import load_body
 from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
 from ...services.storage_cleanup import remove_objects
-from ...utils.decorators import get_current_user_or_401, not_found, role_required
+from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required, not_found, role_required
 from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import (
@@ -291,7 +291,7 @@ def get_subtasks(task_id):
 
 
 @api_v1.route("/tasks", methods=["POST"])
-@jwt_required()
+@jwt_or_api_key_required
 def create_task():
     """
     Create a new task
@@ -300,6 +300,7 @@ def create_task():
       - Tasks
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: body
         in: body
@@ -343,8 +344,10 @@ def create_task():
         description: Validation error
       409:
         description: The Idempotency-Key was reused with a different body, or a request with it is still running
+      403:
+        description: Access denied (not your team), a read-scope API key, or a disabled account
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="write")
     if error_response:
         return error_response
 
@@ -439,7 +442,7 @@ def _create_task(user, user_id):
 
 
 @api_v1.route("/tasks/<int:task_id>", methods=["PUT"])
-@jwt_required()
+@jwt_or_api_key_required
 def update_task(task_id):
     """
     Update a task
@@ -448,6 +451,7 @@ def update_task(task_id):
       - Tasks
     security:
       - Bearer: []
+      - ApiKeyAuth: []
     parameters:
       - name: task_id
         in: path
@@ -488,8 +492,10 @@ def update_task(task_id):
         description: If-Match did not match the task's current ETag
       400:
         description: Validation error
+      403:
+        description: A read-scope API key, or the account is disabled
     """
-    user, error_response = get_current_user_or_401()
+    user, error_response = get_current_user_or_401(allow_api_key_scope="write")
     if error_response:
         return error_response
 
