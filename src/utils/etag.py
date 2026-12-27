@@ -12,13 +12,16 @@ import re
 _ENTITY_TAG = re.compile(r'(W/)?"[^"]*"')
 
 
-def compute_etag(entity):
-    """A strong ETag that changes whenever entity's row does (id + updated_at)."""
-    raw = f"{entity.id}:{entity.updated_at.isoformat()}"
+def compute_etag(entity, *derived):
+    """
+    A strong ETag that changes whenever entity's row does (id + updated_at). Pass as `derived` any returned value
+    that is counted from other rows, so that a change to it moves the tag as well.
+    """
+    raw = ":".join([str(entity.id), entity.updated_at.isoformat(), *map(str, derived)])
     return '"' + hashlib.sha256(raw.encode()).hexdigest()[:16] + '"'
 
 
-def if_match_mismatch(request, entity):
+def if_match_mismatch(request, entity, *derived):
     """
     True if the request carries an If-Match header that does not match entity's current ETag —
     the caller last read a version of the row that something else has since changed. No
@@ -35,5 +38,5 @@ def if_match_mismatch(request, entity):
     # (W/"...") never matches.
     if if_match.strip() == "*":
         return False
-    current = compute_etag(entity)
+    current = compute_etag(entity, *derived)
     return not any(not m.group(1) and m.group(0) == current for m in _ENTITY_TAG.finditer(if_match))

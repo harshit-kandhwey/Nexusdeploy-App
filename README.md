@@ -41,7 +41,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Task export (CSV/JSON) and CSV import with row-level errors | Current |
 | Workload analytics per team, cached and refreshed by beat | Current |
 | Project activity feed from the audit log | Current |
-| ETag/If-Match on task and project updates (optimistic concurrency) | Current |
+| ETag/If-Match on task, project, team and user updates (optimistic concurrency) | Current |
 | Scoped, revocable API keys (`X-Api-Key`, read-only) on search and task export | Current |
 | Cycle-time analytics per team (count, average, median hours to done), cached and refreshed by beat | Current |
 | Team archive (`PUT /teams/{id} {"status": "archived"}`), matching the existing project archive | Current |
@@ -55,7 +55,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | JWT signing-key rotation (`kid`-tagged tokens, `JWT_RETIRED_SIGNING_KEYS`), no forced logout | Current |
 | GDPR data export (`GET /users/{id}/export`) and erasure (`POST /users/{id}/erase`, anonymises without deleting content) | Current |
 | Circuit breakers on external calls (SMTP, S3, outbound webhook): fail fast, without attempting the call, after repeated failures | Current |
-| ETag/If-Match on other resources, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
+| ETag/If-Match on comments and attachments, write-scoped API keys, OpenAPI generated from marshmallow schemas | Planned |
 | Proxy-aware config (trusted hop count, `TRUSTED_PROXY_COUNT`) | Current |
 | Deployment infrastructure (Terraform, Helm chart, GitOps, ECS) | Not in this repo; see [Repository boundaries](#repository-boundaries) |
 | `docker-compose.yml` for local development | Current: an `init` service creates the schema and seeds demo users, then the api, worker and beat start |

@@ -14,6 +14,7 @@ from ...models.user import User
 from ...schemas import load_body
 from ...schemas.users import AdminUserUpdate, UserUpdate
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
+from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import ERASED_EMAIL_DOMAIN, read_json
 from . import api_v1
@@ -69,8 +70,32 @@ def _set_active(user, active):
 
 def _active_admin_ids():
     """Ids of the active admins, row-locked until the transaction ends (Postgres)."""
-    stmt = db.select(User.id).where(User.role == "admin", User.is_active.is_(True)).with_for_update()
-    return set(db.session.execute(stmt).scalars())
+    stmt = db.select(User.id).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id).with_for_update()
+    # No autoflush: writing the request's unsaved edits first would lock the target ahead of the other admins, and
+    # a request locking them in id order could then deadlock with this one.
+    with db.session.no_autoflush:
+        return set(db.session.execute(stmt).scalars())
+
+
+def _lock_for_precondition(user):
+    """
+    Row-lock the user ahead of the If-Match check and re-read the row, so the check sees the committed state.
+
+    An admin's row is locked together with the other active admins, in id order: _last_admin_conflict may lock
+    them all later, and two requests each holding one admin while waiting for the other would deadlock.
+    FOR NO KEY UPDATE, so that rows referring to these users (audit entries, assignments) are not blocked.
+    """
+    rows = User.id == user.id
+    if user.role == "admin":
+        rows = db.or_(rows, db.and_(User.role == "admin", User.is_active.is_(True)))
+    db.session.execute(db.select(User.id).where(rows).order_by(User.id).with_for_update(key_share=True))
+    db.session.refresh(user)
+
+
+def _user_response(user, include_email):
+    response = jsonify(user.to_dict(include_email=include_email))
+    response.headers["ETag"] = compute_etag(user)
+    return response
 
 
 def _last_admin_conflict(user, new_role, new_active):
@@ -182,7 +207,7 @@ def get_user(user_id):
         required: true
     responses:
       200:
-        description: The user
+        description: The user, with their ETag
       404:
         description: No such record, or it belongs to another team
     """
@@ -197,7 +222,7 @@ def get_user(user_id):
         return not_found()
     # Only include email for admins/managers or the user themselves
     include_email = current_user.role in ("admin", "manager") or current_user_id == user_id
-    return jsonify(user.to_dict(include_email=include_email)), 200
+    return _user_response(user, include_email), 200
 
 
 def _is_not_a_password_change():
@@ -228,6 +253,11 @@ def update_user(user_id):
         in: path
         type: integer
         required: true
+      - name: If-Match
+        in: header
+        type: string
+        required: false
+        description: The user's current ETag (from GET). A mismatch means they changed since you read it.
       - name: body
         in: body
         required: true
@@ -271,6 +301,8 @@ def update_user(user_id):
         description: No such user
       409:
         description: The change would leave no active admin
+      412:
+        description: If-Match did not match the user's current ETag
     """
     current_user, error_response = get_current_user_or_401()
     if error_response:
@@ -282,6 +314,13 @@ def update_user(user_id):
     if current_user_id != user_id and current_user.role != "admin":
         return jsonify({"error": "Insufficient permissions"}), 403
     user = db.get_or_404(User, user_id)
+
+    # Only after the permission check, so a caller who may not edit this user neither locks the row nor learns
+    # anything from a 412. Without the header nothing is locked here.
+    if "If-Match" in request.headers:
+        _lock_for_precondition(user)
+        if if_match_mismatch(request, user):
+            return jsonify({"error": "If-Match did not match the current version of this user"}), 412
 
     # Password changes here bypass /auth/register, so the schema applies the same policy. Only an
     # admin's body is checked for role, is_active and team_id; for anyone else they are ignored.
@@ -390,7 +429,7 @@ def update_user(user_id):
             )
         )
     db.session.commit()
-    return jsonify(user.to_dict(include_email=True)), 200
+    return _user_response(user, include_email=True), 200
 
 
 def _scrub_personal_values_from_audit(user):

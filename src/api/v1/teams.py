@@ -4,11 +4,12 @@ from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
 from ...models.audit_log import AuditLog
-from ...models.preload import teams_to_dicts
+from ...models.preload import counts_of_team, teams_to_dicts
 from ...models.team import Team
 from ...schemas import load_body
 from ...schemas.teams import TeamCreate, TeamUpdate
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
+from ...utils.etag import compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from . import api_v1
 
@@ -24,6 +25,18 @@ def _audit(team, action, changes):
             ip_address=request.remote_addr,
         )
     )
+
+
+def _counted(counts):
+    """The team fields counted from other rows: they change without moving the team's updated_at."""
+    return counts["member_count"], counts["project_count"]
+
+
+def _team_response(team):
+    body = team.to_dict()
+    response = jsonify(body)
+    response.headers["ETag"] = compute_etag(team, *_counted(body))
+    return response
 
 
 @api_v1.route("/teams", methods=["GET"])
@@ -104,7 +117,7 @@ def get_team(team_id):
         required: true
     responses:
       200:
-        description: The team
+        description: The team, with its ETag
       404:
         description: No such record, or it belongs to another team
     """
@@ -115,7 +128,7 @@ def get_team(team_id):
     team = db.get_or_404(Team, team_id)
     if user.role != "admin" and team.id != user.team_id:
         return not_found()
-    return jsonify(team.to_dict()), 200
+    return _team_response(team), 200
 
 
 @api_v1.route("/teams", methods=["POST"])
@@ -180,6 +193,11 @@ def update_team(team_id):
         in: path
         type: integer
         required: true
+      - name: If-Match
+        in: header
+        type: string
+        required: false
+        description: The team's current ETag (from GET). A mismatch means it changed since you read it.
       - name: body
         in: body
         required: true
@@ -208,8 +226,18 @@ def update_team(team_id):
         description: No such team
       409:
         description: Team name already exists
+      412:
+        description: If-Match did not match the team's current ETag
     """
     team = db.get_or_404(Team, team_id)
+
+    # Row lock before the If-Match check, as for projects. FOR NO KEY UPDATE, not FOR UPDATE: a user moving into the
+    # team or a new project only needs to reference the row, and blocking that would deadlock with this request's
+    # audit row, which references the admin who may be locked by that user update.
+    db.session.refresh(team, with_for_update={"key_share": True})
+
+    if if_match_mismatch(request, team, *_counted(counts_of_team(team))):
+        return jsonify({"error": "If-Match did not match the current version of this team"}), 412
 
     data = load_body(TeamUpdate, partial=True)
 
@@ -234,4 +262,4 @@ def update_team(team_id):
     except IntegrityError:
         db.session.rollback()
         return jsonify({"error": "Team name already exists"}), 409
-    return jsonify(team.to_dict()), 200
+    return _team_response(team), 200

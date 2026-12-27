@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `GET /teams/{id}` and `GET /users/{id}` return a strong `ETag`, and `PUT` on either accepts an optional `If-Match` (`412` on a mismatch). Requests without the header behave as before.
+
 ### Changed
 
 - The `schemathesis` CI job now blocks: a server error or a response the OpenAPI description does not list fails CI. It does not check that requests fitting the description are accepted, or that requests outside it are refused.
