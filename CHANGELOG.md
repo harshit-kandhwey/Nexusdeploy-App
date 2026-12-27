@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
 ### Fixed
 
 - A startup error about `JWT_RETIRED_SIGNING_KEYS` names the entry by its position instead of its `kid`. A swapped or malformed pair put the secret in the `kid` position, so it was written to the log. If that happened to you, rotate that key.
