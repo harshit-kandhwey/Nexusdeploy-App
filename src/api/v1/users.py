@@ -5,7 +5,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db, limiter
-from ...models.audit_log import AuditLog
+from ...models.audit_log import NOTE_REMOVED, AuditLog
 from ...models.notification import Notification
 from ...models.preload import comments_to_dicts, tasks_to_dicts, time_entries_to_dicts
 from ...models.team import Team
@@ -432,6 +432,16 @@ def update_user(user_id):
     return _user_response(user, include_email=True), 200
 
 
+def _scrub_notes_from_audit(user):
+    """Old and deleted notes of the user's time entries live on only in the trail; current ones stay, as content."""
+    rows = AuditLog.query.filter(
+        AuditLog.entity_type == "time_entry", AuditLog.changes["user_id"].as_integer() == user.id
+    )
+    for row in rows:
+        if "note" in row.changes:
+            row.changes = {**row.changes, "note": NOTE_REMOVED}
+
+
 def _scrub_personal_values_from_audit(user):
     """Profile-update rows written before personal values stopped being recorded may still hold the old name."""
     rows = AuditLog.query.filter_by(entity_type="user", entity_id=user.id, action="updated").all()
@@ -575,9 +585,10 @@ def erase_user(user_id):
         return not_found()
 
     placeholder_email = f"erased-user-{user.id}@{ERASED_EMAIL_DOMAIN}"
-    if user.email == placeholder_email:
+    if user.is_erased:
         # An account erased before the audit scrub existed may still have rows holding its old name.
         _scrub_personal_values_from_audit(user)
+        _scrub_notes_from_audit(user)
         db.session.commit()
         return jsonify({"message": "Already erased"}), 200
 
@@ -603,6 +614,7 @@ def erase_user(user_id):
     _set_active(user, False)
 
     _scrub_personal_values_from_audit(user)
+    _scrub_notes_from_audit(user)
 
     db.session.add(
         AuditLog(

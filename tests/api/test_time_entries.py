@@ -299,6 +299,57 @@ def test_the_export_shows_entries_as_they_now_are(client, logged):
     assert client.get(url, headers=logged["h"]["dev"]).json["time_entries"] == []
 
 
+def _erase(client, logged):
+    r = client.post(f"/api/v1/users/{logged['ids']['dev']}/erase", headers=logged["h"]["root"])
+    assert r.status_code == 200, r.json
+
+
+def _audited_notes(app, entry_id):
+    return [changes.get("note") for action in ("updated", "deleted") for _, changes in _audit(app, entry_id, action)]
+
+
+REMOVED = {"removed": True}
+
+
+def test_erasing_the_author_removes_their_notes_from_the_trail_and_keeps_the_entry(app, client, logged):
+    entry_id = logged["entry"]["id"]
+    client.put(logged["url"], headers=logged["h"]["boss"], json={"note": "second"})
+    second = client.post(
+        f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"]["dev"], json={"minutes": 5, "note": "x"}
+    ).json["id"]
+    client.delete(f"/api/v1/time-entries/{second}", headers=logged["h"]["dev"])
+
+    _erase(client, logged)
+
+    assert _audited_notes(app, entry_id) == [REMOVED]
+    assert _audited_notes(app, second) == [REMOVED]
+    assert _stored(app, entry_id) == (30, "second")  # content stays, like comments and tasks
+    ((_, changes),) = _audit(app, entry_id, "updated")
+    assert changes["user_id"] == logged["ids"]["dev"]  # the rest of the row is untouched
+
+
+def test_erasing_leaves_other_authors_notes_in_the_trail(app, client, logged):
+    theirs = client.post(
+        f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"]["peer"], json={"minutes": 5, "note": "p"}
+    ).json["id"]
+    client.delete(f"/api/v1/time-entries/{theirs}", headers=logged["h"]["peer"])
+
+    _erase(client, logged)
+
+    assert _audited_notes(app, theirs) == ["p"]
+
+
+@pytest.mark.parametrize("method", ["put", "delete"])
+def test_changing_an_erased_authors_entry_records_no_note_text(app, client, logged, method):
+    _erase(client, logged)
+    body = {"note": "after"} if method == "put" else None
+
+    r = getattr(client, method)(logged["url"], headers=logged["h"]["boss"], json=body)
+
+    assert r.status_code in (200, 204), r.json
+    assert _audited_notes(app, logged["entry"]["id"]) == [REMOVED]
+
+
 def _race(app, logged, second_method):
     """
     A correction to 45 minutes, and `second_method` sent while the first still holds its transaction open

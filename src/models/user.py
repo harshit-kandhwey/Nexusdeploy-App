@@ -4,6 +4,7 @@ import bcrypt
 from flask import current_app
 
 from ..extensions import db
+from ..utils.validation import ERASED_EMAIL_DOMAIN
 from .types import UTCDateTime, utcnow
 
 # One throwaway hash per bcrypt cost, made on first use from a random password nobody knows.
@@ -84,6 +85,11 @@ class User(db.Model):
         if rounds not in _DUMMY_HASHES:
             _DUMMY_HASHES[rounds] = bcrypt.hashpw(secrets.token_hex(16).encode(), bcrypt.gensalt(rounds=rounds))
         return _DUMMY_HASHES[rounds]
+
+    @property
+    def is_erased(self):
+        """Personal data was removed (POST /users/{id}/erase), which leaves this placeholder address."""
+        return self.email == f"erased-user-{self.id}@{ERASED_EMAIL_DOMAIN}"
 
     def check_password(self, password):
         """Verify password"""

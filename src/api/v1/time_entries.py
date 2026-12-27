@@ -3,7 +3,7 @@ from flask_jwt_extended import jwt_required
 from sqlalchemy.exc import InvalidRequestError
 
 from ...extensions import db
-from ...models.audit_log import AuditLog
+from ...models.audit_log import NOTE_REMOVED, AuditLog
 from ...models.preload import time_entries_to_dicts
 from ...models.task import Task
 from ...models.time_entry import TimeEntry
@@ -48,6 +48,13 @@ def _lock_entry(entry):
 
 def _audited_values(entry):
     return {"minutes": entry.minutes, "note": entry.note}
+
+
+def _without_an_erased_note(entry, changes):
+    """Erasure removes the author's note text from the trail; a later edit must not write it back."""
+    if "note" in changes and entry.user.is_erased:
+        return {**changes, "note": NOTE_REMOVED}
+    return changes
 
 
 @api_v1.route("/tasks/<int:task_id>/time-entries", methods=["GET"])
@@ -223,7 +230,11 @@ def update_time_entry(entry_id):
                 action="updated",
                 entity_type="time_entry",
                 entity_id=entry.id,
-                changes={"task_id": entry.task_id, "user_id": entry.user_id, **changes},
+                changes={
+                    "task_id": entry.task_id,
+                    "user_id": entry.user_id,
+                    **_without_an_erased_note(entry, changes),
+                },
                 ip_address=request.remote_addr,
             )
         )
@@ -236,7 +247,8 @@ def update_time_entry(entry_id):
 @jwt_required()
 def delete_time_entry(entry_id):
     """
-    Delete a time entry (the author, or a manager/admin with access to the task). The audit log keeps its values.
+    Delete a time entry (the author, or a manager/admin with access to the task). The audit log keeps its values
+    (the note only until the author is erased).
     ---
     tags:
       - Time entries
@@ -274,7 +286,11 @@ def delete_time_entry(entry_id):
             action="deleted",
             entity_type="time_entry",
             entity_id=entry.id,
-            changes={"task_id": entry.task_id, "user_id": entry.user_id, **_audited_values(entry)},
+            changes={
+                "task_id": entry.task_id,
+                "user_id": entry.user_id,
+                **_without_an_erased_note(entry, _audited_values(entry)),
+            },
             ip_address=request.remote_addr,
         )
     )

@@ -7,6 +7,9 @@ from ..runtime.logs import current_trace_id
 from ..runtime.request_id import current_request_id
 from .types import UTCDateTime, utcnow
 
+# What a time-entry row holds in place of a note that erasure removed (or that was written after it).
+NOTE_REMOVED = {"removed": True}
+
 
 class AuditLog(db.Model):
     __tablename__ = "audit_logs"
