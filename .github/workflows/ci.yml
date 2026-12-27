@@ -159,13 +159,6 @@ jobs:
     timeout-minutes: 15
     needs: [lint, changes]
     if: needs.changes.outputs.code == 'true'
-    # First pass (G7): report-only, not yet a merge gate. The hand-maintained Flasgger
-    # docstrings this fuzzes against are known to be looser than the app's real behaviour in
-    # ways that are not bugs (see docs/TODO.md's G7 entry) — every JWT-protected route can
-    # return 401/422 but few declare it, and several body fields accept any string in the spec
-    # while the app's real validation rejects an empty one. Promote to blocking once those
-    # gaps are closed or explicitly accepted per-route.
-    continue-on-error: true
     services:
       postgres:
         image: postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81
@@ -232,8 +225,13 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"username\": \"schemathesis-fuzzer\", \"password\": \"$SCHEMATHESIS_FUZZ_PASSWORD\"}" \
             | python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
+          # Two checks are off. negative_data_rejection: the API is lenient on purpose (a bad page or per_page falls back
+          # to the default, unknown query parameters are ignored), and refusing those would break existing clients.
+          # positive_data_acceptance: some requests that fit the spec are refused by rules it cannot state (a cursor or
+          # token that was not issued here, an assignee outside the team).
           fuzz() {
             st run http://localhost:8000/apispec_1.json \
+              --exclude-checks negative_data_rejection,positive_data_acceptance \
               --header "Authorization: Bearer $token" \
               --url http://localhost:8000 \
               --max-examples 20 \

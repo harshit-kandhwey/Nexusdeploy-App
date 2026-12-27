@@ -51,7 +51,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Burndown analytics per team, cached and refreshed by beat | Current |
 | Uniform error envelope: every error response carries an `error` key (JWT auth errors keep `msg` too, for compatibility) | Current |
 | Cursor pagination (`?cursor=`) on tasks, projects, teams, users and notifications, opt-in alongside the existing `page`/`per_page` | Current |
-| Schemathesis fuzzing the OpenAPI spec in CI (report-only, `continue-on-error`) | Current |
+| Schemathesis fuzzing the OpenAPI spec in CI (blocking) | Current |
 | JWT signing-key rotation (`kid`-tagged tokens, `JWT_RETIRED_SIGNING_KEYS`), no forced logout | Current |
 | GDPR data export (`GET /users/{id}/export`) and erasure (`POST /users/{id}/erase`, anonymises without deleting content) | Current |
 | Circuit breakers on external calls (SMTP, S3, outbound webhook): fail fast, without attempting the call, after repeated failures | Current |
