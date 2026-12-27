@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenAPI description now lists the eleven routes it left out, and the `401`, `404` and `422` answers of the routes that give them, along with several `400` and `409` answers that were missing.
+
 ## [0.2.1] - 2026-12-27
 
 ### Fixed

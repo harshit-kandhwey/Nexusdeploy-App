@@ -79,6 +79,8 @@ def workload_analytics():
         description: team_id not an integer, or no team_id and the caller has no team of their own
       403:
         description: A manager asked for a team that is not their own
+      404:
+        description: No such team
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -117,6 +119,8 @@ def cycle_time_analytics():
         description: team_id not an integer, or no team_id and the caller has no team of their own
       403:
         description: A manager asked for a team that is not their own
+      404:
+        description: No such team
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -175,6 +179,8 @@ def burndown_analytics():
         description: A manager asked for a team that is not their own
       429:
         description: Too many live (non-default) windows requested
+      404:
+        description: No such team
     """
     user, error_response = get_current_user_or_401()
     if error_response:

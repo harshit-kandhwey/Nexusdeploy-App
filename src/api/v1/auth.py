@@ -286,6 +286,8 @@ def login():
         description: Login successful
       401:
         description: Invalid credentials
+      400:
+        description: Missing or invalid field
     """
     data = load_body(Login)
 

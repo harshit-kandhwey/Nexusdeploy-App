@@ -486,6 +486,8 @@ def update_task(task_id):
         description: Task updated
       412:
         description: If-Match did not match the task's current ETag
+      400:
+        description: Validation error
     """
     user, error_response = get_current_user_or_401()
     if error_response:

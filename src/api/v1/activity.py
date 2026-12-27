@@ -43,6 +43,8 @@ def project_activity(project_id):
         description: Access denied (not your team)
       404:
         description: Project not found
+      400:
+        description: Invalid page or cursor
     """
     user, error_response = get_current_user_or_401()
     if error_response:

@@ -76,7 +76,24 @@ def get_notifications():
 @api_v1.route("/notifications/<int:notification_id>/read", methods=["PUT"])
 @jwt_required()
 def mark_notification_read(notification_id):
-    """Mark one of the caller's own notifications as read"""
+    """
+    Mark one of the caller's own notifications as read
+    ---
+    tags:
+      - Notifications
+    security:
+      - Bearer: []
+    parameters:
+      - name: notification_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The notification
+      404:
+        description: No such notification of yours
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response

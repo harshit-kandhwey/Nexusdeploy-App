@@ -32,7 +32,24 @@ def _check_task_access(user, task):
 @api_v1.route("/tasks/<int:task_id>/attachments", methods=["GET"])
 @jwt_required()
 def get_attachments(task_id):
-    """Get all attachments for a task"""
+    """
+    Get all attachments for a task
+    ---
+    tags:
+      - Attachments
+    security:
+      - Bearer: []
+    parameters:
+      - name: task_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The task's attachments
+      404:
+        description: No such record, or it belongs to another team
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -78,6 +95,8 @@ def create_attachment(task_id):
     responses:
       201:
         description: Attachment created; scan_status is "pending" until the scan task runs
+      400:
+        description: No file, or a file type that is not allowed
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -178,7 +197,30 @@ def create_attachment(task_id):
 @api_v1.route("/attachments/<int:attachment_id>/download", methods=["GET"])
 @jwt_required()
 def download_attachment(attachment_id):
-    """Download an attachment. Refused unless it has been scanned clean."""
+    """
+    Download an attachment. Refused unless it has been scanned clean.
+    ---
+    tags:
+      - Attachments
+    security:
+      - Bearer: []
+    parameters:
+      - name: attachment_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The file
+      302:
+        description: Redirect to a short-lived download URL
+      404:
+        description: No such record, or it belongs to another team
+      409:
+        description: Not scanned clean
+      502:
+        description: Storage could not return the file
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -219,7 +261,24 @@ def download_attachment(attachment_id):
 @jwt_required()
 @role_required(["admin", "manager"])
 def delete_attachment(attachment_id):
-    """Delete an attachment"""
+    """
+    Delete an attachment
+    ---
+    tags:
+      - Attachments
+    security:
+      - Bearer: []
+    parameters:
+      - name: attachment_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      204:
+        description: Deleted
+      404:
+        description: No such record, or it belongs to another team
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response

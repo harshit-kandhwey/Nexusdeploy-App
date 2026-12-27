@@ -168,7 +168,24 @@ def get_users():
 @api_v1.route("/users/<int:user_id>", methods=["GET"])
 @jwt_required()
 def get_user(user_id):
-    """Get user by ID"""
+    """
+    Get user by ID
+    ---
+    tags:
+      - Users
+    security:
+      - Bearer: []
+    parameters:
+      - name: user_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The user
+      404:
+        description: No such record, or it belongs to another team
+    """
     current_user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -199,7 +216,62 @@ def _password_check_failed(response):
 @jwt_required()
 @limiter.limit("10 per hour", exempt_when=_is_not_a_password_change, deduct_when=_password_check_failed)
 def update_user(user_id):
-    """Update user profile"""
+    """
+    Update user profile (role, is_active and team_id are applied for an admin only)
+    ---
+    tags:
+      - Users
+    security:
+      - Bearer: []
+    parameters:
+      - name: user_id
+        in: path
+        type: integer
+        required: true
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          properties:
+            password:
+              type: string
+            current_password:
+              type: string
+            full_name:
+              type: string
+              maxLength: 200
+              x-nullable: true
+            notify_email_on_assignment:
+              type: boolean
+            notify_email_on_comment:
+              type: boolean
+            notify_email_on_due_soon:
+              type: boolean
+            notify_email_on_overdue:
+              type: boolean
+            notify_email_on_mention:
+              type: boolean
+            role:
+              type: string
+              enum: [admin, manager, developer]
+            is_active:
+              type: boolean
+            team_id:
+              type: integer
+              x-nullable: true
+    responses:
+      200:
+        description: User updated
+      400:
+        description: Validation error, or a wrong current_password
+      403:
+        description: Another user's profile, or another admin's password
+      404:
+        description: No such user
+      409:
+        description: The change would leave no active admin
+    """
     current_user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -335,7 +407,28 @@ def _scrub_personal_values_from_audit(user):
 @jwt_required()
 @role_required(["admin"])
 def delete_user(user_id):
-    """Deactivate a user (admin only) — soft delete"""
+    """
+    Deactivate a user (admin only, soft delete)
+    ---
+    tags:
+      - Users
+    security:
+      - Bearer: []
+    parameters:
+      - name: user_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: User deactivated
+      403:
+        description: Not an admin
+      404:
+        description: No such user
+      409:
+        description: The last active admin
+    """
     user = db.get_or_404(User, user_id)
     conflict = _last_admin_conflict(user, user.role, False)
     if conflict:

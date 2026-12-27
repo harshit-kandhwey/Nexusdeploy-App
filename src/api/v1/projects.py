@@ -94,7 +94,24 @@ def get_projects():
 @api_v1.route("/projects/<int:project_id>", methods=["GET"])
 @jwt_required()
 def get_project(project_id):
-    """Get project by ID"""
+    """
+    Get project by ID
+    ---
+    tags:
+      - Projects
+    security:
+      - Bearer: []
+    parameters:
+      - name: project_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The project, with its ETag
+      404:
+        description: No such record, or it belongs to another team
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -147,6 +164,8 @@ def create_project():
         description: Project created
       409:
         description: The Idempotency-Key was reused with a different body, or a request with it is still running
+      400:
+        description: Validation error
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -252,6 +271,8 @@ def update_project(project_id):
         description: Project updated
       412:
         description: If-Match did not match the project's current ETag
+      400:
+        description: Validation error
     """
     user, error_response = get_current_user_or_401()
     if error_response:

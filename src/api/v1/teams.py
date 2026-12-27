@@ -90,7 +90,24 @@ def get_teams():
 @api_v1.route("/teams/<int:team_id>", methods=["GET"])
 @jwt_required()
 def get_team(team_id):
-    """Get team by ID"""
+    """
+    Get team by ID
+    ---
+    tags:
+      - Teams
+    security:
+      - Bearer: []
+    parameters:
+      - name: team_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The team
+      404:
+        description: No such record, or it belongs to another team
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -130,6 +147,8 @@ def create_team():
         description: Team created
       400:
         description: Validation error
+      409:
+        description: Team name already exists
     """
     data = load_body(TeamCreate)
 
@@ -149,7 +168,47 @@ def create_team():
 @jwt_required()
 @role_required(["admin"])
 def update_team(team_id):
-    """Update team (admin only)"""
+    """
+    Update team (admin only)
+    ---
+    tags:
+      - Teams
+    security:
+      - Bearer: []
+    parameters:
+      - name: team_id
+        in: path
+        type: integer
+        required: true
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          properties:
+            name:
+              type: string
+              maxLength: 100
+              minLength: 1
+            description:
+              type: string
+              maxLength: 10000
+              x-nullable: true
+            status:
+              type: string
+              enum: [active, archived]
+    responses:
+      200:
+        description: Team updated
+      400:
+        description: Validation error
+      403:
+        description: Not an admin
+      404:
+        description: No such team
+      409:
+        description: Team name already exists
+    """
     team = db.get_or_404(Team, team_id)
 
     data = load_body(TeamUpdate, partial=True)

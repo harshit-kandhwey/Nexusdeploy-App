@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from celery import Celery, Task
 from celery.schedules import crontab
-from flasgger import Swagger
 from flask import current_app, request
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager, decode_token
@@ -18,6 +17,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from .runtime import queue_metrics
+from .utils.openapi import Spec
 
 # Initialize extensions
 db = SQLAlchemy()
@@ -75,7 +75,7 @@ def default_limit():
 limiter = Limiter(key_func=rate_limit_key, default_limits=[default_limit])
 cors = CORS()
 redis_client = None
-swagger = Swagger()
+swagger = Spec()
 
 # Faults that can clear on their own. Anything else is a bug and is not retried.
 TRANSIENT_ERRORS = (

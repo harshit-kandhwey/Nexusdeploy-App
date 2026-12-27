@@ -16,7 +16,24 @@ from . import api_v1
 @api_v1.route("/tasks/<int:task_id>/comments", methods=["GET"])
 @jwt_required()
 def get_comments(task_id):
-    """Get all comments for a task"""
+    """
+    Get all comments for a task
+    ---
+    tags:
+      - Comments
+    security:
+      - Bearer: []
+    parameters:
+      - name: task_id
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: The task's comments
+      404:
+        description: No such record, or it belongs to another team
+    """
     user, error_response = get_current_user_or_401()
     if error_response:
         return error_response
@@ -65,6 +82,8 @@ def create_comment(task_id):
     responses:
       201:
         description: Comment created
+      400:
+        description: Validation error
     """
     user, error_response = get_current_user_or_401()
     if error_response:
