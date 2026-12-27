@@ -77,6 +77,7 @@ def jwt_or_api_key_required(f):
         verify_jwt_in_request(optional=bool(request.headers.get("X-Api-Key")))
         return current_app.ensure_sync(f)(*args, **kwargs)
 
+    wrapper.accepts_api_key = True  # read by the rate limiter (extensions.api_key_user_key)
     return wrapper
 
 

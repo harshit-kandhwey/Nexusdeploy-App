@@ -7,6 +7,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from flask_jwt_extended import create_access_token
 
 from src import create_app, extensions
 from src.config import TestingConfig
@@ -298,13 +299,15 @@ def test_an_idempotent_create_replays_for_a_key_only_while_it_lives(client, auth
     assert Task.query.filter_by(title="Only once").count() == 1
 
 
-def test_key_requests_are_rate_limited_per_address(monkeypatch):
-    """A key has no budget of its own: without a JWT it is counted against the address, like any caller."""
+@pytest.fixture
+def limited(monkeypatch):
+    """Rate limiting on: 2 per hour per address when anonymous, 4 per hour per user. Yields (client, keys, jwt)."""
     monkeypatch.setattr(TestingConfig, "RATELIMIT_ENABLED", True)
     monkeypatch.setattr(TestingConfig, "RATELIMIT_STORAGE_URI", "memory://")
-    monkeypatch.setenv("RATELIMIT_DEFAULT", "3 per hour")
+    monkeypatch.setenv("RATELIMIT_DEFAULT", "2 per hour")
+    monkeypatch.setenv("RATELIMIT_PER_USER", "4 per hour")
     app = create_app("testing")
-    limiter.reset()
+    limiter.reset()  # module-level: counters from an earlier test would carry over
     with app.app_context():
         db.create_all()
         team = Team(name="T")
@@ -314,21 +317,66 @@ def test_key_requests_are_rate_limited_per_address(monkeypatch):
         user.set_password("password123")
         db.session.add(user)
         db.session.commit()
-        plaintext = api_keys.generate_key()
-        db.session.add(
-            ApiKey(user_id=user.id, name="k", scope="write", key_hash=api_keys.hash_key(plaintext), created_at=utcnow())
-        )
+        keys = []
+        for name in ("one", "two"):
+            plaintext = api_keys.generate_key()
+            db.session.add(
+                ApiKey(
+                    user_id=user.id,
+                    name=name,
+                    scope="write",
+                    key_hash=api_keys.hash_key(plaintext),
+                    created_at=utcnow(),
+                )
+            )
+            keys.append({"X-Api-Key": plaintext})
         db.session.commit()
+        token = create_access_token(identity=str(user.id), additional_claims={"tv": 0})
         try:
-            client = app.test_client()
-            headers = {"X-Api-Key": plaintext}
-            codes = [client.post("/api/v1/tasks", headers=headers, json={}).status_code for _ in range(4)]
+            yield app.test_client(), keys, {"Authorization": f"Bearer {token}"}
         finally:
             db.session.remove()
             db.drop_all()
             db.engine.dispose()
 
-    assert codes == [400, 400, 400, 429]
+
+def _post_task(client, headers):
+    """An empty body: 400 once authenticated, so nothing is written and only the limiter varies."""
+    return client.post("/api/v1/tasks", headers=headers, json={}).status_code
+
+
+def test_a_key_is_counted_against_its_owners_budget(limited):
+    client, (first, second), jwt = limited
+
+    codes = [_post_task(client, h) for h in (first, first, second, jwt, first)]
+
+    assert codes == [400, 400, 400, 400, 429]  # one budget for the user, whichever key or token
+
+
+def test_a_made_up_key_is_counted_against_the_address(limited):
+    client, (first, _), _jwt = limited
+
+    codes = [_post_task(client, {"X-Api-Key": f"ndk_made-up-{n}"}) for n in range(3)]
+
+    assert codes == [401, 401, 429]
+    assert _post_task(client, first) == 400  # the owner's budget is untouched
+
+
+def test_a_revoked_key_is_counted_against_the_address(limited):
+    client, (first, _), _jwt = limited
+    for key in ApiKey.query.all():
+        key.revoked_at = utcnow()
+    db.session.commit()
+
+    assert [_post_task(client, first) for _ in range(3)] == [401, 401, 429]
+
+
+def test_a_key_buys_nothing_on_a_route_that_does_not_take_keys(limited):
+    client, (first, _), _jwt = limited
+
+    codes = [client.get("/api/v1/teams", headers=first).status_code for _ in range(3)]
+
+    assert codes == [401, 401, 429]
 
 
 def test_the_spec_shows_which_routes_take_a_key(app, client):

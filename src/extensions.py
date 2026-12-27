@@ -14,7 +14,7 @@ from flask_sqlalchemy import SQLAlchemy
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 
 from .runtime import queue_metrics
 from .utils.openapi import Spec
@@ -54,18 +54,52 @@ def user_key():
     return key
 
 
+_API_KEY_USER_CACHE = "nexusdeploy.rate_limit_api_key_user"
+
+
+def api_key_user_key():
+    """
+    "user:<owner id>" for a usable X-Api-Key on a route that accepts keys, else None.
+
+    This one does read the database: only a key that exists may name a budget, so a made-up key is counted by
+    address like any anonymous request. The owner's budget, not the key's, so more keys do not buy more requests.
+    """
+    if _API_KEY_USER_CACHE in request.environ:
+        return request.environ[_API_KEY_USER_CACHE]
+    key = None
+    header = request.headers.get("X-Api-Key")
+    view = current_app.view_functions.get(request.endpoint)
+    if header and getattr(view, "accepts_api_key", False):
+        from .services.api_keys import find_api_key
+
+        try:
+            api_key = find_api_key(header)
+            if api_key is not None and api_key.user.is_active:
+                key = f"user:{api_key.user_id}"
+        except SQLAlchemyError:
+            db.session.rollback()
+            logging.getLogger(__name__).exception("api key lookup for rate limiting failed; counted by address")
+    request.environ[_API_KEY_USER_CACHE] = key
+    return key
+
+
+def budget_key():
+    """Who the request is counted as: the key's owner (the key decides the caller), else the token's user."""
+    return api_key_user_key() or user_key()
+
+
 def rate_limit_key():
-    """The user for a request with a valid access token, else the client address."""
-    return user_key() or get_remote_address()
+    """The user for a request with a valid access token or API key, else the client address."""
+    return budget_key() or get_remote_address()
 
 
 def default_limit():
     """Authenticated requests get the per-user budget; everyone else the per-IP default."""
     config = current_app.config
-    return config["RATELIMIT_PER_USER"] if user_key() else config["RATELIMIT_DEFAULT"]
+    return config["RATELIMIT_PER_USER"] if budget_key() else config["RATELIMIT_DEFAULT"]
 
 
-# Requests without a valid access token share per-IP limits (RATELIMIT_DEFAULT); a request with
+# Requests without a valid access token or API key share per-IP limits (RATELIMIT_DEFAULT); a request with
 # one is counted per user instead (RATELIMIT_PER_USER), so people behind one shared address do
 # not use up each other's budget. Routes that set their own limit (login, register) keep it,
 # counted per user when there is one and per IP otherwise.

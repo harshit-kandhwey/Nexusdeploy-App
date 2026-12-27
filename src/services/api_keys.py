@@ -53,17 +53,21 @@ def _usable(key):
     return key.user is not None and key.owner_token_version == key.user.token_version
 
 
+def find_api_key(plaintext):
+    """The usable ApiKey for plaintext or None. A read only: see resolve_api_key, which also stamps the use."""
+    if not plaintext or not plaintext.startswith(KEY_PREFIX):
+        return None
+    key = ApiKey.query.filter_by(key_hash=hash_key(plaintext), revoked_at=None).first()
+    return key if key is not None and _usable(key) else None
+
+
 def resolve_api_key(plaintext):
     """
     The active (not revoked) ApiKey for plaintext, or None if it is missing, malformed, unknown
     or revoked. Touches last_used_at on a hit — best-effort, like every other usage stamp in
     this app, never raises.
     """
-    if not plaintext or not plaintext.startswith(KEY_PREFIX):
-        return None
-    key = ApiKey.query.filter_by(key_hash=hash_key(plaintext), revoked_at=None).first()
-    if key is not None and not _usable(key):
-        return None
+    key = find_api_key(plaintext)
     if key is not None and _stamp_is_due(key):
         key.last_used_at = utcnow()
         try:
