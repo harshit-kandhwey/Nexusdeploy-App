@@ -217,12 +217,12 @@ def test_jwt_retired_signing_keys_malformed_pair_is_rejected(prod):
 
 def test_jwt_retired_signing_keys_duplicate_kid_is_rejected(prod):
     prod(retired_signing_keys=f"old={GOOD_JWT[::-1]},old={GOOD_SECRET[::-1]}")
-    assert "more than once" in _startup_error()
+    assert "entry #2 repeats the kid" in _startup_error()
 
 
 def test_jwt_retired_signing_keys_same_kid_as_current_is_rejected(prod):
     prod(jwt_key_id="shared-kid", retired_signing_keys=f"shared-kid={GOOD_JWT[::-1]}")
-    assert "the same as the current JWT_SECRET_KEY_ID" in _startup_error()
+    assert "entry #1 has the same kid as JWT_SECRET_KEY_ID" in _startup_error()
 
 
 def test_jwt_retired_signing_keys_placeholder_secret_is_rejected(prod):

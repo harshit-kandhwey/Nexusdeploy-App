@@ -1,5 +1,7 @@
 """Configuration refusals and branches that no test reached."""
 
+import secrets
+
 import pytest
 
 from src import create_app
@@ -29,6 +31,25 @@ def test_a_weak_retired_key_is_refused_in_production_only():
     assert retired == {} and errors
     retired, errors = parse_jwt_signing_keys(environ, "primary", GOOD, production=False)
     assert retired == {"old": "short"} and errors == []
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        "primary={secret}x",  # same kid as the current key
+        "{secret}=old",  # pair swapped: the secret is in the kid position and "old" is a weak secret
+        "{secret}==",  # a bare base64 secret with padding, no kid
+        "{secret}=first,{secret}=second",  # the same kid twice
+    ],
+)
+def test_a_retired_key_error_never_echoes_the_kid(entries):
+    # A misconfigured entry can put the secret where the kid belongs, and these errors are logged.
+    secret = "primary" if entries.startswith("primary") else secrets.token_hex(32)
+    raw = entries.format(secret=secret)
+    _, errors = parse_jwt_signing_keys({"JWT_RETIRED_SIGNING_KEYS": raw}, "primary", GOOD, production=True)
+    assert errors and all("JWT_RETIRED_SIGNING_KEYS" in e and "#" in e for e in errors)
+    echoed = raw.split("=")[0]
+    assert not any(repr(echoed) in e or f"[{echoed}]" in e for e in errors)
 
 
 def test_an_unparseable_url_is_masked_whole():

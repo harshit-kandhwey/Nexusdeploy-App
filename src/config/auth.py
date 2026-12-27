@@ -93,6 +93,8 @@ def parse_jwt_signing_keys(environ, current_kid, current_secret, production=Fals
     JWT_REFRESH_TOKEN_EXPIRES_SECONDS later), remove it from JWT_RETIRED_SIGNING_KEYS entirely.
 
     Returns (retired, errors): retired maps kid -> secret, never including current_kid itself.
+    Errors name an entry by its position and never echo the kid: a swapped or malformed pair
+    puts the secret there, and the errors are logged.
     """
     raw = environ.get("JWT_RETIRED_SIGNING_KEYS", "")
     errors = []
@@ -109,13 +111,13 @@ def parse_jwt_signing_keys(environ, current_kid, current_secret, production=Fals
             errors.append(f"JWT_RETIRED_SIGNING_KEYS entry #{position} must be kid=secret, both non-empty")
             continue
         if kid == current_kid:
-            errors.append(f"JWT_RETIRED_SIGNING_KEYS has kid {kid!r}, the same as the current JWT_SECRET_KEY_ID")
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry #{position} has the same kid as JWT_SECRET_KEY_ID")
             continue
         if kid in retired:
-            errors.append(f"JWT_RETIRED_SIGNING_KEYS has kid {kid!r} more than once")
+            errors.append(f"JWT_RETIRED_SIGNING_KEYS entry #{position} repeats the kid of an earlier entry")
             continue
         if production:
-            problems = secret_problems(f"JWT_RETIRED_SIGNING_KEYS[{kid}]", secret)
+            problems = secret_problems(f"JWT_RETIRED_SIGNING_KEYS entry #{position}", secret)
             if problems:
                 errors.extend(problems)
                 continue
