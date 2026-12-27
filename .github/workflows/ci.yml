@@ -153,6 +153,54 @@ jobs:
           CLAMAV_TEST_HOST: localhost
         run: pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
 
+  # The job above runs on PostgreSQL 15. From 16, creating a role no longer makes the creator a usable member of it,
+  # which broke init_db for a managed-database master. The whole suite runs again here on a newer server. The adapter
+  # tests skip themselves (the job above runs them), and coverage is gated there only.
+  test-postgres-17:
+    name: Run Tests (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: nexusdeploy_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 3s --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+      - name: Generate this run's test credentials
+        run: |
+          for name in SECRET_KEY JWT_SECRET_KEY; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      # The build lock first: see the job above.
+      - run: pip install --require-hashes -r requirements-build.txt
+      - run: pip install --require-hashes --no-build-isolation -r requirements-dev.txt
+      - name: Run tests
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexusdeploy_test
+          REDIS_URL: redis://localhost:6379/15
+          ENV: testing
+          REQUIRE_POSTGRES_TESTS: "1"
+        run: pytest tests/ -v
+
   schemathesis:
     name: Schemathesis (OpenAPI contract fuzz)
     runs-on: ubuntu-latest
@@ -282,7 +330,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     if: always()
-    needs: [changes, lint, test, docker-build, schemathesis]
+    needs: [changes, lint, test, test-postgres-17, docker-build, schemathesis]
     steps:
       - name: Fail if any required job failed
         # Both values go through the environment, so nothing from the expression is spliced into the script text.

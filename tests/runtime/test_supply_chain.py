@@ -221,7 +221,7 @@ def test_ci_jobs_install_the_hashed_build_lock_before_the_dev_lock_without_build
         assert "--require-hashes" in lines[build[0]]
         assert build[0] < dev[0]
         assert "--require-hashes" in lines[dev[0]] and "--no-build-isolation" in lines[dev[0]]
-    assert checked == 2, f"expected the test and schemathesis jobs to install the dev lock, found {checked}"
+    assert checked == 3, f"expected both test jobs and schemathesis to install the dev lock, found {checked}"
 
 
 def test_pip_is_pinned_in_the_hashed_build_lock_and_the_images_do_not_upgrade_it():

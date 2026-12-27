@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The `schemathesis` CI job now blocks: a server error or a response the OpenAPI description does not list fails CI. It does not check that requests fitting the description are accepted, or that requests outside it are refused.
+- CI also runs the tests on PostgreSQL 17, alongside 15.
 
 ### Fixed
 
