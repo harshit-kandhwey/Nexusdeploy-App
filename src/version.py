@@ -1,3 +1,3 @@
 """The one place the version is written. A build stamp (the VERSION environment variable) overrides it."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

@@ -4,14 +4,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+**Upgrading from 0.2:** no database migration and no new or changed settings. Two changes in how API-key requests are handled are listed under _Changed_.
+
 ### Added
 
 - `GET /teams/{id}` and `GET /users/{id}` return a strong `ETag`, and `PUT` on either accepts an optional `If-Match` (`412` on a mismatch). Requests without the header behave as before.
-- **Write-scoped API keys.** `POST /api-keys` accepts `"scope": "write"` (the default stays `read`). A write key can do what a read key can, and also `POST /tasks`, `PUT /tasks/{id}`, `POST /tasks/{id}/comments` and `POST /tasks/{id}/time-entries`, within its owner's role and team. It cannot delete anything or reach any other route. Audit rows written by a key name it in `changes.api_key_id`. On those routes and the read ones, a valid key is rate limited as its owner (`RATELIMIT_PER_USER`, one budget with the owner's tokens) instead of by client address. Because those four routes now read `X-Api-Key`, a request to one of them that sends both a JWT and a key is now handled as the key's: with a read key it is `403`, and with an unknown or ended key `401`, where the header was ignored before.
+- **Write-scoped API keys.** `POST /api-keys` accepts `"scope": "write"` (the default stays `read`). A write key can do what a read key can, and also `POST /tasks`, `PUT /tasks/{id}`, `POST /tasks/{id}/comments` and `POST /tasks/{id}/time-entries`, within its owner's role and team. It cannot delete anything or reach any other route. Audit rows written by a key name it in `changes.api_key_id`.
 - Time entries can be corrected and removed: `PUT /time-entries/{id}` (`minutes`, `note`) and `DELETE /time-entries/{id}`, for the entry's author or a manager/admin, in both cases only with access to the task. The old and new values are written to `audit_logs`; erasing the entry's author removes the note text from those rows.
 
 ### Changed
 
+- A valid API key is rate limited as its owner (`RATELIMIT_PER_USER`, one budget with the owner's access tokens), including existing read keys, instead of by client address under `RATELIMIT_DEFAULT`.
+- The four routes a write key can use now read `X-Api-Key`: a request to one of them that sends both a JWT and a key is handled as the key's. With a read key it is `403`, and with an unknown or ended key `401`, where the header was ignored before.
 - The `schemathesis` CI job now blocks: a server error or a response the OpenAPI description does not list fails CI. It does not check that requests fitting the description are accepted, or that requests outside it are refused.
 - CI also runs the tests on PostgreSQL 17, alongside 15.
 
