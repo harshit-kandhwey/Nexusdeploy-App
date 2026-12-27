@@ -151,7 +151,9 @@ jobs:
           SMTP_TEST_PORT: "1025"
           SMTP_TEST_API: http://localhost:8025
           CLAMAV_TEST_HOST: localhost
-        run: pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85
+          # The faster line tracer (Python 3.12+); the coverage figure is the same.
+          COVERAGE_CORE: sysmon
+        run: pytest tests/ -v -n auto --cov=src --cov-report=term-missing --cov-fail-under=85
 
   # The job above runs on PostgreSQL 15. From 16, creating a role no longer makes the creator a usable member of it,
   # which broke init_db for a managed-database master. The whole suite runs again here on a newer server. The adapter
@@ -199,7 +201,7 @@ jobs:
           REDIS_URL: redis://localhost:6379/15
           ENV: testing
           REQUIRE_POSTGRES_TESTS: "1"
-        run: pytest tests/ -v
+        run: pytest tests/ -v -n auto
 
   schemathesis:
     name: Schemathesis (OpenAPI contract fuzz)

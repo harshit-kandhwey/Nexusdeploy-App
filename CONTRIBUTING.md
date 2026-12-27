@@ -24,7 +24,7 @@ On every commit: whitespace, YAML/TOML/JSON, private-key and secret scans (gitle
 ## Before opening a PR
 
 ```bash
-pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=85   # needs Redis on :6379 (DB 15)
+pytest tests/ -n auto --maxprocesses=8 --cov=src --cov-report=term-missing --cov-fail-under=85   # needs Redis on :6379
 flake8 . --max-line-length=120 --exclude=migrations/ && black --check . && isort --check . && bandit -r src/ -ll
 ```
 
@@ -36,7 +36,7 @@ flake8 . --max-line-length=120 --exclude=migrations/ && black --check . && isort
 ## Dependencies
 
 - `requirements.in` lists the direct runtime dependencies, each pinned exactly. `requirements.txt` is the hash-locked lock generated from it: every package, transitive ones included, with the SHA-256 of every wheel and sdist on PyPI for that version. The images and CI install the lock with `pip install --require-hashes`, so a package or file that is not in it is refused. Never edit `requirements.txt` by hand.
-- `requirements-dev.in` adds the test tools (`pytest`, `pytest-cov`, `schemathesis`) on top of `requirements.in`; `requirements-dev.txt` is its lock, at the same versions as the runtime lock. It is for tests and CI only, so `pytest` never ships in an image. Add a runtime library to `requirements.in` and a test-only tool to `requirements-dev.in`.
+- `requirements-dev.in` adds the test tools (`pytest`, `pytest-cov`, `pytest-xdist`, `schemathesis`) on top of `requirements.in`; `requirements-dev.txt` is its lock, at the same versions as the runtime lock. It is for tests and CI only, so `pytest` never ships in an image. Add a runtime library to `requirements.in` and a test-only tool to `requirements-dev.in`.
 - To update or add a package, change its pin in the `.in` file and regenerate both locks on Python 3.13 (the version of the images), for example in a throwaway container: `pip install pip-tools`, then `pip-compile --generate-hashes --allow-unsafe --strip-extras --output-file=requirements.txt requirements.in` followed by `pip-compile --generate-hashes --allow-unsafe --strip-extras --output-file=requirements-dev.txt requirements-dev.in` (always in this order, the dev lock is constrained by the runtime one). Run the suite and build both images. Keep `boto3` and `botocore` on the same version. Dependabot's pip updater understands the `.in` and `.txt` pair; if it is enabled, check that its pull request changes both and that the hashes were regenerated.
 - `requirements-build.txt` is a small hash-locked file holding `pip` itself and the build backends (`setuptools`, `wheel` and `wheel`'s dependency `packaging`) that sdist-only packages in the lock, such as `flasgger`, need; the images install it first (so pip is the pinned, hashed one, never `--upgrade pip`) and then install `requirements.txt` with `--no-build-isolation`, so nothing is built from an unchecked build environment. To regenerate it, find the current versions with `pip download pip setuptools wheel` on Python 3.13 in a throwaway container and write each pin with its `pip hash` value; add a package there only if a `--no-build-isolation` image build fails for lack of it.
 - CI's `pip-audit` fails the build on a known vulnerability in `requirements.txt`; an accepted finding needs `--ignore-vuln ID` with the reason in a comment. The lint tools CI installs (`flake8`, `black`, `isort`, `bandit`, `pip-audit`) are pinned exactly, and the first four must match the revisions in `.pre-commit-config.yaml`.

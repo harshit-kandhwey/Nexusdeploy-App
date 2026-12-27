@@ -104,7 +104,7 @@ repos:
     hooks:
       - id: pytest
         name: pytest (SQLite)
-        entry: python -m pytest tests -q -x -p no:warnings
+        entry: python -m pytest tests -q -x -p no:warnings -n auto --maxprocesses=8
         language: system
         pass_filenames: false
         always_run: true

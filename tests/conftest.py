@@ -3,14 +3,43 @@ import sys
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 from src import create_app
+from src.config import TestingConfig
 from src.extensions import db
 from src.models.team import Team
 from src.models.user import User
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+def isolate_parallel_worker(worker):
+    """
+    Under pytest-xdist the workers share one Redis and one PostgreSQL server, and every test numbers its users
+    from 1 and drops every table. So each worker takes its own Redis database and its own PostgreSQL database.
+    SQLite is in memory and already private.
+    """
+    # 0 to 14: 15 is what a serial run uses, and what tests that name a Redis address use.
+    TestingConfig.REDIS_URL = f"redis://localhost:6379/{int(worker[2:]) % 15}"
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    if not url.startswith("postgresql"):
+        return
+    base = make_url(url)
+    name = f"test_{worker}_{base.database}"  # still a disposable name, see is_disposable_test_database
+    server = create_engine(base, isolation_level="AUTOCOMMIT")
+    with server.connect() as conn:
+        if not conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name}).first():
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+    server.dispose()
+    own = base.set(database=name).render_as_string(hide_password=False)
+    # Both: the config class has already read the variable, and test modules read it when they are imported.
+    os.environ["TEST_DATABASE_URL"] = TestingConfig.SQLALCHEMY_DATABASE_URI = own
+
+
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    isolate_parallel_worker(os.environ["PYTEST_XDIST_WORKER"])
 
 
 def reset_schema():

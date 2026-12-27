@@ -9,13 +9,13 @@ from prometheus_client import generate_latest
 from redis import Redis
 
 from src import create_app
-from src.config import Config
+from src.config import Config, TestingConfig
 from src.extensions import record_dead_letter
 from src.runtime import queue_metrics
 from src.runtime.queue_metrics import QueueDepthCollector, collector_from_env, queue_list_keys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BROKER = "redis://localhost:6379/15"
+BROKER = TestingConfig.REDIS_URL  # where the app writes: this test worker's database (conftest)
 
 
 @pytest.fixture

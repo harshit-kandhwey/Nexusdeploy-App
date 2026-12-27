@@ -43,11 +43,12 @@ def test_each_process_gets_its_own_directory_and_removes_it_on_exit():
     assert not os.path.exists(first) and not os.path.exists(second)
 
 
-def test_importing_the_configuration_creates_no_directory():
-    # a production process imports the configuration; the directory is made only when the testing root is read
-    before = {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("nexusdeploy-test-storage-")}
+def test_importing_the_configuration_creates_no_directory(tmp_path):
+    # a production process imports the configuration; the directory is made only when the testing root is read.
+    # A temp directory of its own: parallel test workers create theirs in the shared one.
+    env = {**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)}
     subprocess.run(
-        [sys.executable, "-c", "import src.config"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        [sys.executable, "-c", "import src.config"], cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=True
     )
-    after = {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("nexusdeploy-test-storage-")}
-    assert after <= before
+
+    assert not list(tmp_path.glob("nexusdeploy-test-storage-*"))

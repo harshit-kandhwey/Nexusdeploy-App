@@ -89,6 +89,7 @@ def test_entrypoints_use_the_env_variable(monkeypatch, name, entrypoints_restore
 @pytest.mark.parametrize("name", ["src.wsgi", "src.celery_worker"])
 def test_entrypoints_start_as_production_when_env_is_unset(monkeypatch, name, entrypoints_restored):
     """Production validation runs, so a deploy with nothing configured fails instead of running dev settings."""
+    monkeypatch.setenv("ENV", "testing")  # for the first import, which may be this one
     module = importlib.import_module(name)
     for var in ("ENV", "SECRET_KEY", "JWT_SECRET_KEY", "DATABASE_URL"):
         monkeypatch.delenv(var, raising=False)

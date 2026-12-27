@@ -7,6 +7,7 @@
 # Testing
 pytest==9.1.1
 pytest-cov==7.1.0
+pytest-xdist==3.9.0
 
 # CI-only contract fuzzing (G7): fuzzes the live app against its own Flasgger-generated
 # OpenAPI spec. Never imported by the app itself.
