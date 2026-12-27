@@ -199,7 +199,7 @@ Base path `/api/v1`, JSON, `Authorization: Bearer <token>`.
 | Comments | `GET/POST /tasks/{id}/comments` (`@username` notifies a same-team member) |
 | Attachments | `GET/POST /tasks/{id}/attachments` · `GET /attachments/{id}/download` · `DELETE /attachments/{id}` |
 | Watchers | `GET /tasks/{id}/watchers` · `POST/DELETE /tasks/{id}/watch` |
-| Time entries | `GET/POST /tasks/{id}/time-entries` |
+| Time entries | `GET/POST /tasks/{id}/time-entries` · `PUT/DELETE /time-entries/{id}` |
 | Notifications | `GET /notifications` · `PUT /notifications/{id}/read` |
 
 Operational endpoints: `GET /health`, `/live`, `/ready`, `/metrics`.

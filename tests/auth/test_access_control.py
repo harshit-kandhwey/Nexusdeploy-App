@@ -19,6 +19,7 @@ from src.models.notification import Notification
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
+from src.models.time_entry import TimeEntry
 from src.models.user import User
 from src.services.api_keys import hash_key
 
@@ -60,6 +61,8 @@ ROUTES = {
     ("DELETE", "/api/v1/tasks/<int:task_id>/watch"): ANY,
     ("GET", "/api/v1/tasks/<int:task_id>/time-entries"): ANY,
     ("POST", "/api/v1/tasks/<int:task_id>/time-entries"): ANY,
+    ("PUT", "/api/v1/time-entries/<int:entry_id>"): ANY,
+    ("DELETE", "/api/v1/time-entries/<int:entry_id>"): ANY,
     ("GET", "/api/v1/attachments/<int:attachment_id>/download"): ANY,
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"): STAFF,
     ("GET", "/api/v1/search"): ANY,
@@ -149,6 +152,8 @@ def world(app):
         db.session.add(notification)
         api_key = ApiKey(user_id=users["admin"].id, name="k", key_hash=hash_key("world-fixture-key"))
         db.session.add(api_key)
+        entry = TimeEntry(task_id=task.id, user_id=users["developer"].id, minutes=10)
+        db.session.add(entry)
         db.session.commit()
 
         def headers(user):
@@ -167,6 +172,7 @@ def world(app):
             "attachment_id": attachment.id,
             "notification_id": notification.id,
             "api_key_id": api_key.id,
+            "entry_id": entry.id,
         }
         # The sleeper's token was issued while active; the account is disabled afterwards WITHOUT a
         # token_version bump, as a direct database change would.
@@ -293,6 +299,8 @@ SCOPED = [
     ("DELETE", "/api/v1/tasks/<int:task_id>/watch"),
     ("GET", "/api/v1/tasks/<int:task_id>/time-entries"),
     ("POST", "/api/v1/tasks/<int:task_id>/time-entries"),
+    ("PUT", "/api/v1/time-entries/<int:entry_id>"),
+    ("DELETE", "/api/v1/time-entries/<int:entry_id>"),
     ("GET", "/api/v1/attachments/<int:attachment_id>/download"),
     ("DELETE", "/api/v1/attachments/<int:attachment_id>"),
 ]

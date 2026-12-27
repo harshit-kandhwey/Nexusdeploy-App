@@ -1,11 +1,18 @@
-"""G4: time tracking — log minutes against a task, list a task's entries and their total."""
+"""G4: time tracking — log minutes against a task, list a task's entries and their total, correct or delete one."""
+
+import os
+import threading
+import time
+from unittest.mock import patch
 
 import pytest
 
 from src.extensions import db
+from src.models.audit_log import AuditLog
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
+from src.models.time_entry import TimeEntry
 from src.models.user import User
 
 
@@ -121,3 +128,227 @@ def test_another_teams_developer_is_refused(client, world):
 def test_unknown_task_is_404(client, world):
     r = client.post("/api/v1/tasks/999999/time-entries", headers=world["dev"], json={"minutes": 30})
     assert r.status_code == 404
+
+
+# ── correcting and deleting an entry ─────────────────────────────────────────
+
+
+@pytest.fixture
+def logged(app, client, world):
+    """One entry by `dev`, plus a teammate, a manager of the team, an admin and another team's manager."""
+    with app.app_context():
+        team_id = User.query.filter_by(username="dev").one().team_id
+        other_team_id = User.query.filter_by(username="other").one().team_id
+        for name, role, team in (
+            ("peer", "developer", team_id),
+            ("boss", "manager", team_id),
+            ("root", "admin", None),
+            ("rival", "manager", other_team_id),
+        ):
+            user = User(email=f"{name}@x.com", username=name, full_name=name, role=role, team_id=team)
+            user.set_password("password123")
+            db.session.add(user)
+        db.session.commit()
+        ids = {u.username: u.id for u in User.query.all()}
+
+    headers = {"dev": world["dev"], "other": world["other"]}
+    for name in ("peer", "boss", "root", "rival"):
+        r = client.post("/api/v1/auth/login", json={"username": name, "password": "password123"})
+        headers[name] = {"Authorization": f"Bearer {r.json['access_token']}"}
+
+    task_id = world["ids"]["task_id"]
+    r = client.post(
+        f"/api/v1/tasks/{task_id}/time-entries", headers=world["dev"], json={"minutes": 30, "note": "first"}
+    )
+    url = f"/api/v1/time-entries/{r.json['id']}"
+    return {"h": headers, "ids": ids, "task_id": task_id, "entry": r.json, "url": url}
+
+
+def _audit(app, entry_id, action):
+    with app.app_context():
+        rows = AuditLog.query.filter_by(entity_type="time_entry", entity_id=entry_id, action=action)
+        return [(r.user_id, r.changes) for r in rows.order_by(AuditLog.id)]
+
+
+def _stored(app, entry_id):
+    with app.app_context():
+        entry = db.session.get(TimeEntry, entry_id)
+        return None if entry is None else (entry.minutes, entry.note)
+
+
+def _total(client, logged):
+    return client.get(f"/api/v1/tasks/{logged['task_id']}", headers=logged["h"]["root"]).json["total_minutes"]
+
+
+@pytest.mark.parametrize("who", ["dev", "boss", "root"])
+def test_the_author_a_manager_and_an_admin_can_correct_an_entry(app, client, logged, who):
+    r = client.put(logged["url"], headers=logged["h"][who], json={"minutes": 45, "note": "corrected"})
+
+    assert r.status_code == 200, r.json
+    assert (r.json["minutes"], r.json["note"]) == (45, "corrected")
+    assert r.json["user"]["username"] == "dev"  # the entry stays the author's, whoever corrected it
+    assert _total(client, logged) == 45
+    assert _audit(app, logged["entry"]["id"], "updated") == [
+        (
+            logged["ids"][who],
+            {
+                "task_id": logged["task_id"],
+                "user_id": logged["ids"]["dev"],
+                "minutes": {"old": 30, "new": 45},
+                "note": {"old": "first", "new": "corrected"},
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("who", ["dev", "boss", "root"])
+def test_the_author_a_manager_and_an_admin_can_delete_an_entry(app, client, logged, who):
+    r = client.delete(logged["url"], headers=logged["h"][who])
+
+    assert r.status_code == 204 and r.data == b""
+    assert _stored(app, logged["entry"]["id"]) is None
+    assert _total(client, logged) == 0
+    listed = client.get(f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"]["dev"])
+    assert listed.json == {"time_entries": [], "total_minutes": 0}
+    assert _audit(app, logged["entry"]["id"], "deleted") == [
+        (
+            logged["ids"][who],
+            {"task_id": logged["task_id"], "user_id": logged["ids"]["dev"], "minutes": 30, "note": "first"},
+        )
+    ]
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("who, status", [("peer", 403), ("other", 404), ("rival", 404)])
+def test_nobody_else_can_change_an_entry(app, client, logged, method, who, status):
+    r = client.open(logged["url"], method=method, headers=logged["h"][who], json={"minutes": 1})
+
+    assert r.status_code == status, r.json
+    assert _stored(app, logged["entry"]["id"]) == (30, "first")
+    assert _audit(app, logged["entry"]["id"], "updated") == _audit(app, logged["entry"]["id"], "deleted") == []
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("new_team", ["another", None])
+def test_an_author_who_lost_access_to_the_task_cannot_change_their_entry(app, client, logged, method, new_team):
+    with app.app_context():
+        team_id = User.query.filter_by(username="other").one().team_id if new_team else None
+        User.query.filter_by(username="dev").one().team_id = team_id
+        db.session.commit()
+
+    r = client.open(logged["url"], method=method, headers=logged["h"]["dev"], json={"minutes": 1})
+
+    assert r.status_code == 404 and r.json == {"error": "Not found"}
+    assert _stored(app, logged["entry"]["id"]) == (30, "first")
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+def test_a_missing_entry_is_404(client, logged, method):
+    r = client.open("/api/v1/time-entries/999999", method=method, headers=logged["h"]["root"], json={"minutes": 1})
+    assert r.status_code == 404
+
+
+def test_only_the_fields_sent_are_changed_and_audited(app, client, logged):
+    r = client.put(logged["url"], headers=logged["h"]["dev"], json={"minutes": 1440})
+    assert r.status_code == 200 and (r.json["minutes"], r.json["note"]) == (1440, "first")
+
+    r = client.put(logged["url"], headers=logged["h"]["dev"], json={"note": None})
+    assert r.status_code == 200 and (r.json["minutes"], r.json["note"]) == (1440, None)
+
+    rows = [changes for _, changes in _audit(app, logged["entry"]["id"], "updated")]
+    assert [sorted(set(c) - {"task_id", "user_id"}) for c in rows] == [["minutes"], ["note"]]
+    assert rows[1]["note"] == {"old": "first", "new": None}
+
+
+@pytest.mark.parametrize("body", [{}, {"minutes": 30, "note": "first"}, {"task_id": 999999, "user_id": 999999}])
+def test_an_update_that_changes_nothing_writes_no_audit_row(app, client, logged, body):
+    r = client.put(logged["url"], headers=logged["h"]["dev"], json=body)
+
+    assert r.status_code == 200
+    assert (r.json["task_id"], r.json["user"]["id"]) == (logged["task_id"], logged["ids"]["dev"])
+    assert _audit(app, logged["entry"]["id"], "updated") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"minutes": 0},
+        {"minutes": 1441},
+        {"minutes": None},
+        {"minutes": "ten"},
+        {"note": "x" * 501},
+        {"note": 5},
+        {"minutes": 45, "note": "x" * 501},  # one bad field: nothing is applied
+        [],
+    ],
+)
+def test_a_bad_correction_is_400_and_changes_nothing(app, client, logged, body):
+    r = client.put(logged["url"], headers=logged["h"]["dev"], json=body)
+
+    assert r.status_code == 400, r.json
+    assert _stored(app, logged["entry"]["id"]) == (30, "first")
+    assert _audit(app, logged["entry"]["id"], "updated") == []
+
+
+def test_the_export_shows_entries_as_they_now_are(client, logged):
+    url = f"/api/v1/users/{logged['ids']['dev']}/export"
+    client.put(logged["url"], headers=logged["h"]["boss"], json={"minutes": 5})
+    assert [e["minutes"] for e in client.get(url, headers=logged["h"]["dev"]).json["time_entries"]] == [5]
+
+    client.delete(logged["url"], headers=logged["h"]["boss"])
+    assert client.get(url, headers=logged["h"]["dev"]).json["time_entries"] == []
+
+
+def _race(app, logged, second_method):
+    """
+    A correction to 45 minutes, and `second_method` sent while the first still holds its transaction open
+    (slowed just after it has read the old values). Returns both statuses, the first one's first.
+    """
+    from src.api.v1 import time_entries as module
+
+    real_values = module._audited_values
+    reading = threading.Event()
+
+    def slow_values(entry):
+        values = real_values(entry)
+        if not reading.is_set():
+            reading.set()
+            time.sleep(0.6)
+        return values
+
+    results = {}
+
+    def send(name, method, body):
+        with app.test_client() as own_client:
+            response = own_client.open(logged["url"], method=method, headers=logged["h"]["dev"], json=body)
+            results[name] = response.status_code
+
+    with patch.object(module, "_audited_values", slow_values):
+        first = threading.Thread(target=send, args=("first", "PUT", {"minutes": 45}))
+        first.start()
+        assert reading.wait(timeout=30)
+        send("second", second_method, {"minutes": 60})
+        first.join(timeout=30)
+    return results["first"], results["second"]
+
+
+needs_row_locks = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"), reason="row locks need PostgreSQL"
+)
+
+
+@needs_row_locks
+def test_concurrent_corrections_audit_an_unbroken_chain_of_old_values(app, logged):
+    assert _race(app, logged, "PUT") == (200, 200)
+
+    minutes = [changes["minutes"] for _, changes in _audit(app, logged["entry"]["id"], "updated")]
+    assert minutes == [{"old": 30, "new": 45}, {"old": 45, "new": 60}]
+    assert _stored(app, logged["entry"]["id"]) == (60, "first")
+
+
+@needs_row_locks
+def test_a_delete_during_a_correction_waits_and_audits_the_corrected_value(app, logged):
+    assert _race(app, logged, "DELETE") == (200, 204)
+
+    assert [c["minutes"] for _, c in _audit(app, logged["entry"]["id"], "deleted")] == [45]
+    assert _stored(app, logged["entry"]["id"]) is None

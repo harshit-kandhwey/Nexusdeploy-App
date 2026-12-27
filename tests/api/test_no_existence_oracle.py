@@ -11,6 +11,7 @@ from src.models.notification import Notification
 from src.models.project import Project
 from src.models.task import Task
 from src.models.team import Team
+from src.models.time_entry import TimeEntry
 from src.models.user import User
 
 MISSING = 999999
@@ -34,6 +35,8 @@ ROUTES = [
     ("DELETE", "/tasks/{task}/watch", None),
     ("GET", "/tasks/{task}/time-entries", None),
     ("POST", "/tasks/{task}/time-entries", {"minutes": 5}),
+    ("PUT", "/time-entries/{entry}", {"minutes": 5}),
+    ("DELETE", "/time-entries/{entry}", None),
     ("PUT", "/notifications/{notification}/read", None),
     ("DELETE", "/api-keys/{apikey}", None),
     ("GET", "/teams/{team}", None),
@@ -72,12 +75,14 @@ def world(app, client):
         )
         note = Notification(user_id=other.id, event_type="comment_added", title="t")
         key = ApiKey(user_id=other.id, name="k", key_hash="h" * 64)
-        db.session.add_all([attachment, note, key])
+        entry = TimeEntry(task_id=task.id, user_id=other.id, minutes=10)
+        db.session.add_all([attachment, note, key, entry])
         db.session.commit()
         ids = {
             "project": project.id,
             "task": task.id,
             "attachment": attachment.id,
+            "entry": entry.id,
             "notification": note.id,
             "apikey": key.id,
             "team": beta.id,
