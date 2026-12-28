@@ -210,3 +210,15 @@ def test_cors_grants_only_a_listed_origin(monkeypatch):
 
     assert allowed.headers.get("Access-Control-Allow-Origin") == "https://console.example"
     assert "Access-Control-Allow-Origin" not in denied.headers
+
+
+def test_cors_lets_a_listed_origin_read_the_etag(monkeypatch):
+    """Without Access-Control-Expose-Headers a browser hides ETag from another origin, so it cannot send If-Match."""
+    monkeypatch.setattr(TestingConfig, "CORS_ORIGINS", ["https://console.example"])
+    client = create_app("testing").test_client()
+
+    allowed = client.get("/api/v1/auth/me", headers={"Origin": "https://console.example"})
+    denied = client.get("/api/v1/auth/me", headers={"Origin": "https://evil.example"})
+
+    assert allowed.headers.get("Access-Control-Expose-Headers") == "ETag"
+    assert "Access-Control-Expose-Headers" not in denied.headers

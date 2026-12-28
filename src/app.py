@@ -427,7 +427,8 @@ def create_app(config_name):
     # CORS is scoped to the configured origin allowlist (empty by default).
     # The monitoring console is same-origin via the nginx reverse proxy, so it
     # needs no grant; a bare CORS() would send Allow-Origin: * on an authed API.
-    cors.init_app(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
+    # ETag is exposed so a listed origin can read it and send it back in If-Match.
+    cors.init_app(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"], "expose_headers": ["ETag"]}})
 
     init_redis(app)
     init_celery(app)

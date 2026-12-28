@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A browser on an origin listed in `CORS_ORIGINS` can read the `ETag` response header (`Access-Control-Expose-Headers`), so it can send `If-Match`.
+
 ### Changed
 
 - The tests run in parallel (`pytest-xdist`) in CI and in the pre-push hook. Each worker has its own Redis database and, on PostgreSQL, its own database. Install `requirements-dev.txt` again: the pre-push hook needs the new package.

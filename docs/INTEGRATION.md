@@ -86,7 +86,7 @@ Numeric settings (`SMTP_PORT`, `CLAMAV_PORT`, the circuit-breaker, digest, reten
 | `CELERY_RESULT_BACKEND` | May embed credentials | `redis://localhost:6379/0` (not in production, where it is required) | Celery results |
 | `CELERY_TASK_QUEUE` | No | `celery` | Queue this deployment publishes to and its worker consumes. Set a distinct value per blue/green slot or per tenant to isolate versions. |
 | `RATELIMIT_REDIS_URL` | May embed credentials | derived from `REDIS_URL` | Rate-limit storage |
-| `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist for `/api/*`. Empty = no cross-origin access (no `Access-Control-Allow-Origin` header is sent). In production a `*` entry stops startup. |
+| `CORS_ORIGINS` | No | _(empty)_ | Comma-separated browser origin allowlist for `/api/*`. Empty = no cross-origin access (no `Access-Control-Allow-Origin` header is sent). A listed origin can also read the `ETag` response header. In production a `*` entry stops startup. |
 | `MAX_CONTENT_LENGTH` | No | `1048576` | Largest accepted request body in bytes (at least 1024). A larger body gets `413 {"error": "Request body too large", "max_bytes": N}`. |
 | `BCRYPT_ROUNDS` | No | `12` | Password-hashing cost, 4 to 20; each +1 doubles the time to hash and to check a password. Production requires at least 10. Existing hashes keep their own cost and keep working. |
 | `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | No | `3600` | Access-token lifetime, at least 60. |
