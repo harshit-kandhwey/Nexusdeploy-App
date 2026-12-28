@@ -7,9 +7,11 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - A browser on an origin listed in `CORS_ORIGINS` can read the `ETag` response header (`Access-Control-Expose-Headers`), so it can send `If-Match`.
+- The `ETag` of a task or project now changes when a returned value that comes from another record changes. It stayed the same before, so a cache could keep an old body and `If-Match` accepted a tag read before the change.
 
 ### Changed
 
+- `PUT /tasks/{id}` and `PUT /projects/{id}` with `If-Match` can now answer `412` because something other than the record itself changed: for a task a comment, attachment, watcher, subtask or time entry, or a renamed project, creator or assignee; for a project its `task_count` or team name. Read it again and retry with the new `ETag`. Tags issued before the upgrade no longer match.
 - The tests run in parallel (`pytest-xdist`) in CI and in the pre-push hook. Each worker has its own Redis database and, on PostgreSQL, its own database. Install `requirements-dev.txt` again: the pre-push hook needs the new package.
 
 ## [0.3.0] - 2026-12-28

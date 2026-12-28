@@ -15,7 +15,7 @@ from ...schemas.tasks import TaskCreate, TaskUpdate
 from ...services import idempotency
 from ...services.storage_cleanup import remove_objects
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required, not_found, role_required
-from ...utils.etag import compute_etag, if_match_mismatch
+from ...utils.etag import body_fingerprint, compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import (
     TASK_PRIORITIES,
@@ -65,6 +65,15 @@ def _check_parent_task(parent, task, project):
         raise ValidationError("parent_task_id cannot itself be a subtask")
     if task is not None and task.subtasks:
         raise ValidationError("a task with subtasks cannot itself become a subtask")
+
+
+def _etag_parts(task):
+    """
+    What a task's ETag covers besides id and updated_at: everything GET /tasks/{id} returns, comments and
+    attachments included, since counts, names and those lists change without moving the task's updated_at.
+    PUT answers without the two lists but must give the same tag as the next GET.
+    """
+    return body_fingerprint(task.to_dict(include_comments=True))
 
 
 def _queue_assignment_email(task_id, assignee_id):
@@ -231,7 +240,7 @@ def get_task(task_id):
         required: true
     responses:
       200:
-        description: Task details
+        description: Task details, with its ETag (it changes when any returned field does, comments and counts included)
       404:
         description: Task not found
     """
@@ -244,8 +253,9 @@ def get_task(task_id):
     if user.role != "admin" and (not user.team or task.project.team_id != user.team.id):
         return not_found()
 
-    response = jsonify(task.to_dict(include_comments=True))
-    response.headers["ETag"] = compute_etag(task)
+    body = task.to_dict(include_comments=True)
+    response = jsonify(body)
+    response.headers["ETag"] = compute_etag(task, body_fingerprint(body))
     return response, 200
 
 
@@ -461,7 +471,10 @@ def update_task(task_id):
         in: header
         type: string
         required: false
-        description: The task's current ETag (from GET). A mismatch means someone else changed it since you read it.
+        description: >
+          The task's current ETag (from GET). A mismatch means something GET returns has changed since you read it:
+          the task itself, or a value taken from another record (comments, attachments, the counts, total_minutes,
+          project_name, the creator's or assignee's name).
       - name: body
         in: body
         schema:
@@ -489,7 +502,8 @@ def update_task(task_id):
       200:
         description: Task updated
       412:
-        description: If-Match did not match the task's current ETag
+        description: >
+          If-Match did not match the task's current ETag (also when only a comment, a count or a name changed)
       400:
         description: Validation error
       403:
@@ -514,7 +528,7 @@ def update_task(task_id):
     except InvalidRequestError:  # deleted since the read above
         return not_found()
 
-    if if_match_mismatch(request, task):
+    if if_match_mismatch(request, task, _etag_parts(task)):
         return jsonify({"error": "If-Match did not match the current version of this task"}), 412
 
     # Everything is validated before the task is touched, so a bad field late in the body
@@ -599,7 +613,7 @@ def update_task(task_id):
         _queue_webhook_task_assigned(task)
 
     response = jsonify(task.to_dict())
-    response.headers["ETag"] = compute_etag(task)
+    response.headers["ETag"] = compute_etag(task, _etag_parts(task))
     return response, 200
 
 

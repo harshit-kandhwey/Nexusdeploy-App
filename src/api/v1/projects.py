@@ -11,7 +11,7 @@ from ...schemas import load_body
 from ...schemas.projects import ProjectCreate, ProjectUpdate
 from ...services import idempotency
 from ...utils.decorators import get_current_user_or_401, not_found, role_required
-from ...utils.etag import compute_etag, if_match_mismatch
+from ...utils.etag import body_fingerprint, compute_etag, if_match_mismatch
 from ...utils.pagination import cursor_paginate, encode_cursor, parse_pagination
 from ...utils.validation import read_json, resolve_entity
 from . import api_v1
@@ -26,6 +26,14 @@ def _get_real_ip():
     set that header.
     """
     return request.remote_addr
+
+
+def _project_response(project):
+    # The ETag covers the whole body: task_count and team_name change without moving the project's updated_at.
+    body = project.to_dict()
+    response = jsonify(body)
+    response.headers["ETag"] = compute_etag(project, body_fingerprint(body))
+    return response
 
 
 @api_v1.route("/projects", methods=["GET"])
@@ -108,7 +116,7 @@ def get_project(project_id):
         required: true
     responses:
       200:
-        description: The project, with its ETag
+        description: The project, with its ETag (it changes when any returned field does, task_count included)
       404:
         description: No such record, or it belongs to another team
     """
@@ -122,9 +130,7 @@ def get_project(project_id):
     if user.role != "admin" and (not user.team or project.team_id != user.team.id):
         return not_found()
 
-    response = jsonify(project.to_dict())
-    response.headers["ETag"] = compute_etag(project)
-    return response, 200
+    return _project_response(project), 200
 
 
 @api_v1.route("/projects", methods=["POST"])
@@ -254,7 +260,9 @@ def update_project(project_id):
         in: header
         type: string
         required: false
-        description: The project's current ETag (from GET). A mismatch means someone else changed it since you read it.
+        description: >
+          The project's current ETag (from GET). A mismatch means something GET returns has changed since you read
+          it: the project itself, or a value taken from another record (task_count, team_name).
       - name: body
         in: body
         schema:
@@ -270,7 +278,7 @@ def update_project(project_id):
       200:
         description: Project updated
       412:
-        description: If-Match did not match the project's current ETag
+        description: If-Match did not match the project's current ETag (also when only task_count or team_name changed)
       400:
         description: Validation error
     """
@@ -294,7 +302,7 @@ def update_project(project_id):
     except InvalidRequestError:  # deleted since the read above
         return not_found()
 
-    if if_match_mismatch(request, project):
+    if if_match_mismatch(request, project, body_fingerprint(project.to_dict())):
         return jsonify({"error": "If-Match did not match the current version of this project"}), 412
 
     data = load_body(ProjectUpdate, partial=True)
@@ -325,6 +333,4 @@ def update_project(project_id):
         db.session.add(audit)
 
     db.session.commit()
-    response = jsonify(project.to_dict())
-    response.headers["ETag"] = compute_etag(project)
-    return response, 200
+    return _project_response(project), 200
