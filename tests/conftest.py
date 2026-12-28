@@ -100,8 +100,11 @@ def fresh_digest_dedup():
 
 
 @pytest.fixture(autouse=True)
-def fresh_register_throttle():
-    """A registration or reset email per address per ten minutes lives in the shared Redis; each test starts clean."""
+def fresh_shared_redis_keys():
+    """
+    The email throttles (ten minutes) and Idempotency-Key results (a day) live in the shared Redis, and outlive the
+    run that wrote them; each test starts clean.
+    """
     from src import extensions
 
     def clear():
@@ -109,7 +112,7 @@ def fresh_register_throttle():
             try:
                 keys = [
                     key
-                    for pattern in ("register_email:*", "reset_email:*")
+                    for pattern in ("register_email:*", "reset_email:*", "idempotency:*")
                     for key in extensions.redis_client.scan_iter(pattern)
                 ]
                 if keys:
