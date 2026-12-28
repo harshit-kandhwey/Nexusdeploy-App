@@ -10,8 +10,9 @@ import pytest
 from flask_jwt_extended import create_refresh_token
 
 from src import extensions
-from src.config import parse_security_options
+from src.config import TestingConfig, parse_security_options
 from src.models.audit_log import AuditLog
+from src.services import sessions
 
 
 @pytest.fixture
@@ -144,24 +145,46 @@ def test_a_replay_inside_the_grace_window_is_refused_but_does_not_end_the_sessio
 # ── concurrency ──────────────────────────────────────────────────────────────
 
 
-def _race(app, refresh_token, threads=2):
+@pytest.fixture
+def connection_per_thread(monkeypatch, tmp_path):
+    """
+    In-memory SQLite is a single connection that every thread shares, so two requests at once corrupt each
+    other's queries (IndexError, InterfaceError, a spurious 401 or 403). A throwaway file gives each request its
+    own connection, as a server database does. Request this fixture before `app`.
+    """
+    if TestingConfig.SQLALCHEMY_DATABASE_URI != "sqlite:///:memory:":
+        return
+    monkeypatch.setattr(TestingConfig, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{tmp_path / 'race.db'}")
+    # The testing config refuses any SQLite file, to protect the development one; this file is the test's own.
+    monkeypatch.setattr("src.app.is_disposable_test_database", lambda uri: True)
+
+
+def _race(app, refresh_token):
+    """Two refreshes with one token, both past the revocation check before either consumes it."""
     results = []
-    start = threading.Barrier(threads)
+    meet = threading.Barrier(2)
+    claim = sessions.claim_refresh
+
+    def claim_together(payload, fid):
+        meet.wait(timeout=10)
+        return claim(payload, fid)
 
     def go():
-        client = app.test_client()
-        start.wait()
-        results.append(_refresh(client, refresh_token))
+        results.append(_refresh(app.test_client(), refresh_token))
 
-    workers = [threading.Thread(target=go) for _ in range(threads)]
-    for w in workers:
-        w.start()
-    for w in workers:
-        w.join(timeout=30)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(sessions, "claim_refresh", claim_together)
+        workers = [threading.Thread(target=go) for _ in range(2)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(timeout=30)
     return results
 
 
-def test_two_simultaneous_refreshes_with_one_token_have_exactly_one_winner(app, client, auth_headers):
+def test_two_simultaneous_refreshes_with_one_token_have_exactly_one_winner(
+    connection_per_thread, app, client, auth_headers
+):
     _, refresh = _login(client)
 
     results = _race(app, refresh)
@@ -171,7 +194,9 @@ def test_two_simultaneous_refreshes_with_one_token_have_exactly_one_winner(app, 
     assert _refresh(client, winner.json["refresh_token"]).status_code == 200  # the loser did not end the session
 
 
-def test_a_simultaneous_replay_after_the_grace_ends_the_session(no_grace, app, client, auth_headers):
+def test_a_simultaneous_replay_after_the_grace_ends_the_session(
+    no_grace, connection_per_thread, app, client, auth_headers
+):
     _, refresh = _login(client)
 
     results = _race(app, refresh)
