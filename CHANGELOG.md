@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+**Upgrading from 0.3:** no database migration and no new or changed settings. Task and project `ETag` values change, and `If-Match` on them can now answer `412` in more cases; see _Changed_.
+
 ### Added
 
 - `PUT` and `DELETE /time-entries/{id}` accept an optional `If-Match` (`412` on a mismatch). The tag comes from the `etag` field of each item of `GET /tasks/{id}/time-entries`, or the `ETag` header that creating or updating an entry now returns. Requests without the header behave as before.
