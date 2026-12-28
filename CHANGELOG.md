@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `PUT` and `DELETE /time-entries/{id}` accept an optional `If-Match` (`412` on a mismatch). The tag comes from the `etag` field of each item of `GET /tasks/{id}/time-entries`, or the `ETag` header that creating or updating an entry now returns. Requests without the header behave as before.
+
 ### Fixed
 
 - A browser on an origin listed in `CORS_ORIGINS` can read the `ETag` response header (`Access-Control-Expose-Headers`), so it can send `If-Match`.

@@ -1,8 +1,8 @@
 """
-G6: ETag / If-Match for optimistic concurrency on PUT. A strong ETag derived from the row's id and
-updated_at (both already exist on every model this applies to), plus whatever the response takes from
-other rows — no new column, so nothing to migrate. Strong, not weak: RFC 9110 says If-Match must use strong
-comparison, and a weak tag can never match one.
+G6: ETag / If-Match for optimistic concurrency on PUT (and on DELETE of a time entry). A strong ETag derived
+from the row's id and updated_at or, for a row with no updated_at (a time entry), its id, created_at and the
+values that can change; plus whatever the response takes from other rows. No new column, so nothing to migrate.
+Strong, not weak: RFC 9110 says If-Match must use strong comparison, and a weak tag can never match one.
 """
 
 import hashlib
@@ -17,9 +17,11 @@ _ENTITY_TAG = re.compile(r'(W/)?"[^"]*"')
 def compute_etag(entity, *derived):
     """
     A strong ETag that changes whenever entity's row does (id + updated_at). Pass as `derived` any returned value
-    that is counted from other rows, so that a change to it moves the tag as well.
+    that is counted from other rows, so that a change to it moves the tag as well. A model with no updated_at is
+    stamped with created_at, so its caller must pass every column that can change.
     """
-    raw = ":".join([str(entity.id), entity.updated_at.isoformat(), *map(str, derived)])
+    stamp = entity.updated_at if hasattr(entity, "updated_at") else entity.created_at
+    raw = ":".join([str(entity.id), stamp.isoformat(), *map(str, derived)])
     return '"' + hashlib.sha256(raw.encode()).hexdigest()[:16] + '"'
 
 

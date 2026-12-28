@@ -41,7 +41,7 @@ A project-management REST API (teams, projects, tasks, comments, role-based acce
 | Task export (CSV/JSON) and CSV import with row-level errors | Current |
 | Workload analytics per team, cached and refreshed by beat | Current |
 | Project activity feed from the audit log | Current |
-| ETag/If-Match on task, project, team and user updates (optimistic concurrency) | Current |
+| ETag/If-Match on task, project, team, user and time-entry updates, and time-entry deletes (optimistic concurrency) | Current |
 | Scoped, revocable API keys (`X-Api-Key`): `read` (search, task export) or `write` (also create/update tasks, create comments and time entries; never delete) | Current |
 | Cycle-time analytics per team (count, average, median hours to done), cached and refreshed by beat | Current |
 | Team archive (`PUT /teams/{id} {"status": "archived"}`), matching the existing project archive | Current |

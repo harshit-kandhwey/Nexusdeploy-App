@@ -403,3 +403,113 @@ def test_a_delete_during_a_correction_waits_and_audits_the_corrected_value(app, 
 
     assert [c["minutes"] for _, c in _audit(app, logged["entry"]["id"], "deleted")] == [45]
     assert _stored(app, logged["entry"]["id"]) is None
+
+
+# ── ETag / If-Match ──────────────────────────────────────────────────────────
+
+
+def _listed_etag(client, logged, who="dev"):
+    r = client.get(f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"][who])
+    return {e["id"]: e["etag"] for e in r.json["time_entries"]}[logged["entry"]["id"]]
+
+
+def _change(client, logged, method, if_match, who="dev", body=None):
+    headers = {**logged["h"][who], "If-Match": if_match}
+    return client.open(logged["url"], method=method, headers=headers, json=body or {"minutes": 45})
+
+
+def test_create_list_and_update_hand_out_the_same_etag(client, logged):
+    created = client.post(
+        f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"]["dev"], json={"minutes": 5}
+    )
+    listed = client.get(f"/api/v1/tasks/{logged['task_id']}/time-entries", headers=logged["h"]["dev"])
+    etags = {e["id"]: e["etag"] for e in listed.json["time_entries"]}
+
+    assert created.headers["ETag"].startswith('"') and created.headers["ETag"] == etags[created.json["id"]]
+    assert len(set(etags.values())) == 2
+
+    updated = client.put(logged["url"], headers=logged["h"]["dev"], json={"minutes": 45})
+    assert updated.headers["ETag"] == _listed_etag(client, logged) != etags[logged["entry"]["id"]]
+
+
+@pytest.mark.parametrize("method, status", [("PUT", 200), ("DELETE", 204)])
+@pytest.mark.parametrize("form", ["current", "star", "list"])
+def test_a_matching_if_match_lets_the_change_through(client, logged, method, status, form):
+    etag = _listed_etag(client, logged)
+    if_match = {"current": etag, "star": "*", "list": f'"other", {etag}'}[form]
+
+    assert _change(client, logged, method, if_match).status_code == status
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("correction", [{"minutes": 31}, {"note": "second"}, {"note": None}])
+def test_a_stale_if_match_is_412_and_changes_nothing(app, client, logged, method, correction):
+    stale = _listed_etag(client, logged)
+    client.put(logged["url"], headers=logged["h"]["boss"], json=correction)
+    before = _stored(app, logged["entry"]["id"])
+
+    r = _change(client, logged, method, stale)
+
+    assert r.status_code == 412 and "error" in r.json
+    assert _stored(app, logged["entry"]["id"]) == before
+    assert len(_audit(app, logged["entry"]["id"], "updated")) == 1
+    assert _audit(app, logged["entry"]["id"], "deleted") == []
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("form", ["weak", "empty"])
+def test_a_weak_or_empty_if_match_is_412(app, client, logged, method, form):
+    if_match = {"weak": "W/" + _listed_etag(client, logged), "empty": ""}[form]
+
+    assert _change(client, logged, method, if_match).status_code == 412
+    assert _stored(app, logged["entry"]["id"]) == (30, "first")
+
+
+def test_no_note_and_the_note_none_have_different_etags(client, logged):
+    cleared = client.put(logged["url"], headers=logged["h"]["dev"], json={"note": None}).headers["ETag"]
+    worded = client.put(logged["url"], headers=logged["h"]["dev"], json={"note": "None"}).headers["ETag"]
+
+    assert cleared != worded
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("who, status", [("peer", 403), ("other", 404), ("rival", 404)])
+def test_if_match_tells_nothing_to_someone_who_may_not_change_the_entry(client, logged, method, who, status):
+    assert _change(client, logged, method, '"stale"', who=who).status_code == status
+
+
+@needs_row_locks
+@pytest.mark.parametrize("second_method", ["PUT", "DELETE"])
+def test_two_concurrent_changes_with_one_etag_one_wins_and_the_other_is_412(app, client, logged, second_method):
+    """
+    The entry is locked before If-Match is compared. The check is slowed, so the first request's transaction is
+    still open when the second arrives: without the lock the second passes the same check.
+    """
+    from src.api.v1 import time_entries as module
+
+    real_check = module.if_match_mismatch
+    checking = threading.Event()
+
+    def slow_check(*args, **kwargs):
+        result = real_check(*args, **kwargs)
+        if not checking.is_set():
+            checking.set()
+            time.sleep(0.6)
+        return result
+
+    etag = _listed_etag(client, logged)
+    results = {}
+
+    def send(name, method, minutes):
+        with app.test_client() as own_client:
+            results[name] = _change(own_client, logged, method, etag, body={"minutes": minutes}).status_code
+
+    with patch.object(module, "if_match_mismatch", slow_check):
+        first = threading.Thread(target=send, args=("first", "PUT", 45))
+        first.start()
+        assert checking.wait(timeout=30)
+        send("second", second_method, 60)
+        first.join(timeout=30)
+
+    assert (results["first"], results["second"]) == (200, 412), results
+    assert _stored(app, logged["entry"]["id"]) == (45, "first")

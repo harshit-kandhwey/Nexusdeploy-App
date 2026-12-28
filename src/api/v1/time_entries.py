@@ -1,3 +1,5 @@
+import json
+
 from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 from sqlalchemy.exc import InvalidRequestError
@@ -10,6 +12,7 @@ from ...models.time_entry import TimeEntry
 from ...schemas import load_body
 from ...schemas.time_entries import TimeEntryCreate, TimeEntryUpdate
 from ...utils.decorators import get_current_user_or_401, jwt_or_api_key_required, not_found
+from ...utils.etag import compute_etag, if_match_mismatch
 from . import api_v1
 
 
@@ -50,6 +53,21 @@ def _audited_values(entry):
     return {"minutes": entry.minutes, "note": entry.note}
 
 
+def _versioned(entry):
+    """The values that can change, for the ETag. As JSON, so that no note and the note "None" differ."""
+    return json.dumps(_audited_values(entry))
+
+
+def _entry_response(entry, status):
+    response = jsonify(entry.to_dict())
+    response.headers["ETag"] = compute_etag(entry, _versioned(entry))
+    return response, status
+
+
+def _precondition_failed():
+    return jsonify({"error": "If-Match did not match the current version of this time entry"}), 412
+
+
 def _without_an_erased_note(entry, changes):
     """Erasure removes the author's note text from the trail; a later edit must not write it back."""
     if "note" in changes and entry.user.is_erased:
@@ -74,7 +92,7 @@ def get_time_entries(task_id):
         required: true
     responses:
       200:
-        description: The task's time entries
+        description: The task's time entries, each with an etag to send as If-Match when correcting or deleting it
       403:
         description: Access denied (not your team)
       404:
@@ -91,7 +109,10 @@ def get_time_entries(task_id):
     return (
         jsonify(
             {
-                "time_entries": time_entries_to_dicts(task.time_entries),
+                "time_entries": [
+                    {**body, "etag": compute_etag(entry, _versioned(entry))}
+                    for entry, body in zip(task.time_entries, time_entries_to_dicts(task.time_entries))
+                ],
                 "total_minutes": sum(e.minutes for e in task.time_entries),
             }
         ),
@@ -131,7 +152,7 @@ def create_time_entry(task_id):
               type: string
     responses:
       201:
-        description: Time entry logged
+        description: Time entry logged, with its ETag
       400:
         description: Validation error
       403:
@@ -164,7 +185,7 @@ def create_time_entry(task_id):
     )
     db.session.commit()
 
-    return jsonify(entry.to_dict()), 201
+    return _entry_response(entry, 201)
 
 
 @api_v1.route("/time-entries/<int:entry_id>", methods=["PUT"])
@@ -182,6 +203,11 @@ def update_time_entry(entry_id):
         in: path
         type: integer
         required: true
+      - name: If-Match
+        in: header
+        type: string
+        required: false
+        description: The entry's current ETag. A mismatch means it changed since you read it.
       - name: body
         in: body
         required: true
@@ -196,7 +222,7 @@ def update_time_entry(entry_id):
               description: Pass null to clear the note.
     responses:
       200:
-        description: The entry as it now is
+        description: The entry as it now is, with its new ETag
       400:
         description: Validation error
       403:
@@ -205,6 +231,8 @@ def update_time_entry(entry_id):
         description: No such record, or it belongs to another team
       409:
         description: The change conflicted with a concurrent one; retry the request
+      412:
+        description: If-Match did not match the entry's current ETag
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -215,9 +243,13 @@ def update_time_entry(entry_id):
     if error_response:
         return error_response
 
-    data = load_body(TimeEntryUpdate, partial=True)
+    # Locked (and re-read) before the If-Match check, so two requests cannot both pass it.
     if not _lock_entry(entry):
         return not_found()
+    if if_match_mismatch(request, entry, _versioned(entry)):
+        return _precondition_failed()
+
+    data = load_body(TimeEntryUpdate, partial=True)
 
     old = _audited_values(entry)
     changes = {field: {"old": old[field], "new": value} for field, value in data.items() if old[field] != value}
@@ -240,7 +272,7 @@ def update_time_entry(entry_id):
         )
     db.session.commit()
 
-    return jsonify(entry.to_dict()), 200
+    return _entry_response(entry, 200)
 
 
 @api_v1.route("/time-entries/<int:entry_id>", methods=["DELETE"])
@@ -259,6 +291,11 @@ def delete_time_entry(entry_id):
         in: path
         type: integer
         required: true
+      - name: If-Match
+        in: header
+        type: string
+        required: false
+        description: The entry's current ETag. A mismatch means it changed since you read it.
     responses:
       204:
         description: Deleted
@@ -268,6 +305,8 @@ def delete_time_entry(entry_id):
         description: No such record, or it belongs to another team
       409:
         description: The change conflicted with a concurrent one; retry the request
+      412:
+        description: If-Match did not match the entry's current ETag
     """
     user, error_response = get_current_user_or_401()
     if error_response:
@@ -279,6 +318,8 @@ def delete_time_entry(entry_id):
         return error_response
     if not _lock_entry(entry):
         return not_found()
+    if if_match_mismatch(request, entry, _versioned(entry)):
+        return _precondition_failed()
 
     db.session.add(
         AuditLog(
